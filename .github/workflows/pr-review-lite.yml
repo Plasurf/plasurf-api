@@ -1,7 +1,11 @@
 # 원본: https://github.com/jha0313/skills_repo (pr-review-lite/kit/pr-review-lite.yml, 커밋 7047d5e, MIT). 자동 머지 끔.
+# plasurf-api 변경: 원본의 pull_request_target을 pull_request로 바꿨다.
+#   이유: GitHub가 public 레포의 pull_request_target을 기본 정책으로 막아 PR #7에서 startup_failure가 났다.
+#   근거: GitHub 문서 "Securely using pull_request_target" (default policy, "If additional secret access is not needed, use pull_request").
+#   같은 레포 브랜치의 pull_request 실행은 시크릿을 받는다(CI의 PLASURF_INFRA_DEPLOY_KEY로 확인, PR #7). 포크 PR은 아래 if로 거른다.
 name: PR Review Lite
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize, ready_for_review, edited]
 
 permissions:
@@ -17,8 +21,8 @@ concurrency:
 jobs:
   review:
     name: pr-review-lite
-    # plasurf-api: public 레포라 포크에서 온 PR은 리뷰하지 않는다. pull_request_target은 포크 PR에도 시크릿을 넘겨서,
-    # 막지 않으면 외부인 PR로 OpenAI 키 비용이 나가고 그 diff가 OpenAI로 전송된다.
+    # plasurf-api: public 레포라 포크에서 온 PR은 리뷰하지 않는다. 포크 PR은 시크릿을 받지 못해 어차피 Codex 리뷰가 빠지고,
+    # 읽기 전용 토큰이라 코멘트도 달 수 없다.
     if: >-
       github.event.pull_request.base.ref == github.event.repository.default_branch &&
       !github.event.pull_request.draft &&
@@ -26,10 +30,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # Only the trusted commit that supplied this workflow is checked out.
+      # 리뷰 스크립트는 PR 쪽이 아니라 기준 브랜치 커밋에서 가져온다. PR이 스크립트를 고쳐 자기 리뷰를 바꾸지 못하게 한다.
+      # 주의: pull_request에서는 이 워크플로 파일 자체는 PR 쪽 것이 돈다. `.github/` 변경은 위험 점수 HIGH라 사람이 리뷰하고 머지한다(REVIEW.md "위험 경로").
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: ${{ github.workflow_sha }}
+          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
           sparse-checkout: .github/pr-review-lite
       - name: Classify and review the PR diff
