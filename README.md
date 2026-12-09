@@ -2,7 +2,7 @@
 
 Plasurf 회원 API 서버. Java 25, Spring Boot 4.2.0, Gradle.
 
-관리자 API, DB 스키마(마이그레이션), 주기 작업(worker)은 이 레포에 없다. 각각 별도 레포가 맡는다. worker는 plasurf-infra 레포에 있다.
+관리자 API는 별도 레포가 맡는다. DB 스키마(마이그레이션)와 주기 작업(worker)은 plasurf-infra 레포가 맡는다. 근거: plasurf-docs `design/system-architecture.md` "요청과 권한", `projects/plasurf-infra.md` "책임"
 
 ## 이 레포가 만드는 것
 
@@ -97,7 +97,7 @@ PR과 `main`, `dev` push마다 `.github/workflows/ci.yml`이 돈다.
 
 ## 아직 없는 것
 
-- DB 연결(JPA, PostgreSQL)과 로컬 DB용 `docker-compose.yml`: DB 레포가 생기면 추가한다.
+- DB 연결(JPA, PostgreSQL)과 로컬 DB용 `docker-compose.yml`: 스키마의 원본은 plasurf-infra `migrations/`다. 받아 오는 방법은 DB 연결을 추가할 때 정한다.
 - 인증(Spring Security): 인증 작업을 시작할 때 추가한다.
 
 ## 문서

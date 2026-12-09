@@ -70,7 +70,7 @@ chore: plasurf-docs 기준 커밋을 abc1234로 갱신
 - 작업 브랜치에서 `dev`로 올린다. 제목은 커밋 메시지 형식을 따른다.
 - 본문은 `.github/pull_request_template.md`를 따른다. 작업 내용의 항목마다 근거 문서(plasurf-docs 경로#절)를 달고, 기준 plasurf-docs 커밋은 확인 절에 적는다.
 - 합치기 전에 `./gradlew build`가 통과해야 한다.
-- 스키마 변경이 필요하면 이 레포가 아니라 DB 레포에서 먼저 한다.
+- 스키마 변경이 필요하면 이 레포가 아니라 plasurf-infra 레포(`migrations/`)에서 먼저 한다.
 - 셀프 머지는 피한다. 리뷰어가 없으면 PR 본문에 변경 내용을 분명히 남긴다.
 
 ## 커밋하지 않는 것

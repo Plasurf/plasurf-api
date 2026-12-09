@@ -47,7 +47,7 @@ class UsernameTest {
 | 웹 | 요청부터 응답까지 | `@SpringBootTest(RANDOM_PORT)`로 실제 서버를 띄워 HTTP로 확인 | `ErrorResponseTest` |
 | 구조 | 패키지 의존 | ArchUnit | `ArchitectureTest` |
 | 계약 | API 문서와 실제 응답 | 문서 예시대로 요청해 응답 확인 | 아직 없음 |
-| DB | 저장소, 쿼리 | DB 레포가 생기면 정한다 | 아직 없음 |
+| DB | 저장소, 쿼리 | DB 연결을 추가할 때 정한다. 스키마 원본은 plasurf-infra `migrations/` | 아직 없음 |
 
 - 계약 테스트 대상은 plasurf-docs `design/api/README.md` "구현 전 확인"에 정해져 있다(가입 재개, 게시글 중복 방지 등).
 
