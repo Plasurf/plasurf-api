@@ -68,10 +68,19 @@ chore: plasurf-docs 기준 커밋을 abc1234로 갱신
 ## PR
 
 - 작업 브랜치에서 `dev`로 올린다. 제목은 커밋 메시지 형식을 따른다.
-- 본문은 `.github/pull_request_template.md`를 따른다. 작업 내용의 항목마다 근거 문서(plasurf-docs 경로#절)를 달고, 기준 plasurf-docs 커밋은 확인 절에 적는다.
-- 합치기 전에 `./gradlew build`가 통과해야 한다.
+- 본문은 `.github/pull_request_template.md`를 따른다. "의도"에 푸는 문제와 왜 지금인지 쓰고, 작업 내용의 항목마다 근거 문서(plasurf-docs 경로#절)를 단다. "테스트 계획"에는 실제로 실행한 명령과 결과를 적는다. 기준 plasurf-docs 커밋은 확인 절에 적는다.
+- 합치기 전에 CI 3개(빌드와 테스트, 비밀값 검사, Co-Authored-By 검사)가 통과해야 한다. main과 dev 룰셋이 이를 강제한다.
 - 스키마 변경이 필요하면 이 레포가 아니라 plasurf-infra 레포(`migrations/`)에서 먼저 한다.
 - 셀프 머지는 피한다. 리뷰어가 없으면 PR 본문에 변경 내용을 분명히 남긴다.
+
+### PR 리뷰
+
+리뷰 규칙은 [REVIEW.md](REVIEW.md)에 있다. 리뷰는 의도 → 필요성 → 설계 → 코드 → 테스트 순서로 본다.
+
+- dev로 가는 PR에는 PR Review Lite(GitHub Actions)가 위험 점수와 `risk:low`, `risk:medium`, `risk:high` 라벨을 붙이고, 의도, 아키텍처, 테스트, 줄 단위 지적을 🟢🟠🔴 표로 남긴다. 포크에서 온 PR은 리뷰하지 않는다. 자동 머지는 쓰지 않는다.
+- 전체 판정이 🔴이면 머지하지 않는다. 위험 점수가 HIGH(인증, 보안 설정, 엔티티, 빌드 재료, plasurf-docs 기준 커밋, CI와 리뷰 설정)면 전체 판정이 🔴로 나오므로, 사람이 리뷰한 뒤 머지한다.
+- 엔티티(`*/entity/`)를 바꾸면 CODEOWNERS로 리뷰 요청이 간다. worker가 그 테이블을 정리하기 때문이다.
+- Claude Code에서는 `pr-write` 스킬로 본문을 쓰고, `pr-review` 스킬로 같은 규칙의 로컬 리뷰를 돌린다(`.claude/skills/`).
 
 ## 커밋하지 않는 것
 
