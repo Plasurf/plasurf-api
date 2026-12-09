@@ -22,10 +22,10 @@ class ArchitectureTest {
         "..feed..", "..social..", "..report..", "..media.."
     };
 
-    /** worker와 media-processor는 HTTP 요청 처리와 보안 설정에 기대지 않는다. */
+    /** media-processor는 HTTP 요청 처리와 보안 설정에 기대지 않는다. */
     @ArchTest
     static final ArchRule batchDoesNotUseWebLayer = noClasses()
-            .that().resideInAnyPackage("com.plasurf.api.worker..", "com.plasurf.api.mediaprocessor..")
+            .that().resideInAPackage("com.plasurf.api.mediaprocessor..")
             .should().dependOnClassesThat().resideInAnyPackage("..controller..", "com.plasurf.api.config..")
             .allowEmptyShould(true);
 

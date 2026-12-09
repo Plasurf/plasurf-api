@@ -1,13 +1,13 @@
 # plasurf-api 작업 지침
 
 ## 이 레포
-Plasurf 회원 API(api.plasurf.com), worker, media-processor(담당 미정)를 만든다.
+Plasurf 회원 API(api.plasurf.com)와 media-processor(담당 미정)를 만든다. 주기 작업(worker)은 plasurf-infra 레포가 맡는다.
 Java 25, Spring Boot 4.2.0, Gradle, PostgreSQL.
 
 - 관리자 API는 다른 레포다.
 - DB 쓰기 범위는 plasurf-docs `infrastructure/postgresql.md`의 "접근과 권한"을 따른다.
   - 회원 백엔드: 회원 계정, 프로필, 인증, 장소 기록, 게시글, 미디어, 소셜 관계, 알림, 신고, 스냅샷, 담당 파일 삭제 작업 등록, 감사 이벤트 기록
-  - worker: 계정 파기, 만료 정리, 파일 삭제와 작업 상태 갱신, 감사 이벤트 전송 상태 갱신
+  - worker(plasurf-infra 레포): 계정 파기, 만료 정리, 파일 삭제와 작업 상태 갱신, 감사 이벤트 전송 상태 갱신. 이 레포에서 구현하지 않는다.
   - 관리자 테이블, 노출 제한과 해제, 장소, 카테고리, 레이블은 관리자 백엔드가 쓴다.
   - 예외: 회원 백엔드와 파기 작업자는 영구 삭제하는 대상의 기존 제한을 DB 함수로만 종료할 수 있다.
 - DB 스키마와 마이그레이션(migrate Job 포함)은 별도 DB 레포가 관리한다. 이 레포에는 마이그레이션 파일을 두지 않는다.
@@ -27,7 +27,7 @@ plasurf-docs는 이 레포의 git 서브모듈(`plasurf-docs/`)로 들어 있다
 | `design/authentication.md` | 가입, 로그인, 토큰, 재설정, 탈퇴와 복구 |
 | `design/external-integrations.md` | 소셜 로그인(OAuth) 공급자 연동 |
 | `design/data-lifecycle.md` | 이미지, 신고 증빙, 프로필 삭제, 탈퇴와 파기, 감사 이벤트 |
-| `infrastructure/*.md` | worker, DB 계정과 권한, 버킷, 메일 발송, 로그 |
+| `infrastructure/*.md` | DB 계정과 권한, 버킷, 메일 발송, 로그. worker가 쓰는 테이블을 바꿀 때 (`operations.md` "주기 작업 (worker)") |
 | `design/api/admin.md` | 관리자 백엔드와 같이 쓰는 테이블을 건드릴 때 (장소, 노출 제한, 로그인 실패 집계, 감사 이벤트) |
 | `policies/product-policy.md` | 규칙과 수치 확인 |
 | `product/features/place-discovery-and-records.md` | 장소 탐색, 저장, 대표 리뷰 작업 (신규 구현 범위와 완료 기준) |

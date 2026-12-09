@@ -1,6 +1,6 @@
 # plasurf-api 기여 가이드
 
-이 레포는 Plasurf 회원 API, worker, media-processor를 담당한다.
+이 레포는 Plasurf 회원 API와 media-processor를 담당한다. 주기 작업(worker)은 plasurf-infra 레포가 맡는다.
 API 계약과 정책의 원본은 plasurf-docs(서브모듈)다. AI 작업 지침은 `CLAUDE.md`에 있다.
 
 ## 처음 받을 때
