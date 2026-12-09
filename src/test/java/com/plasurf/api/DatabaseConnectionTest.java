@@ -5,15 +5,19 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.sql.SQLException;
+import java.util.UUID;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 앱이 회원 백엔드 계정으로 DB에 붙고, plasurf-infra 마이그레이션이 적용됐는지 확인한다.
+ * 권한 기대값은 회원 백엔드의 쓰기 범위를 흉내 낸 docker/postgres/flyway-callbacks/afterMigrate__member_grants.sql을 따른다.
  * 기준: plasurf-docs infrastructure/postgresql.md "접근과 권한", plasurf-infra migrations/README.md
  */
 @SpringBootTest
@@ -24,8 +28,12 @@ class DatabaseConnectionTest {
     /** PostgreSQL 권한 부족 오류 코드 insufficient_privilege */
     private static final String INSUFFICIENT_PRIVILEGE = "42501";
 
+    private final JdbcTemplate jdbc;
+
     @Autowired
-    JdbcTemplate jdbc;
+    DatabaseConnectionTest(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
 
     @Test
     @DisplayName("회원 백엔드 계정으로 접속해 마이그레이션이 만든 signup_sessions를 조회할 수 있다")
@@ -37,10 +45,42 @@ class DatabaseConnectionTest {
         assertThat(rows).isZero();
     }
 
+    /** 장소는 관리자 백엔드가 쓴다. 회원 백엔드는 읽기만 한다. */
     @Test
     @DisplayName("회원 백엔드 계정은 관리자 백엔드가 쓰는 테이블에 쓸 수 없다")
     void memberCannotWriteAdminOwnedTable() {
-        assertThatThrownBy(() -> jdbc.update("DELETE FROM places"))
+        assertPermissionDenied(() -> jdbc.update("DELETE FROM places"));
+    }
+
+    /** 관리자 테이블 5개는 관리자 인증 정보라 회원 백엔드는 읽지도 못한다. */
+    @Test
+    @DisplayName("회원 백엔드 계정은 관리자 계정 테이블을 조회할 수 없다")
+    void memberCannotReadAdminAccounts() {
+        assertPermissionDenied(() -> jdbc.queryForList("SELECT id FROM admin_accounts"));
+    }
+
+    /**
+     * 회원 백엔드는 담당 파일 삭제 작업을 등록만 한다. 상태 갱신은 worker 몫이다.
+     * 등록한 행은 테스트가 끝나면 되돌린다(@Transactional). 컨테이너를 다른 테스트와 같이 쓰기 때문이다.
+     */
+    @Test
+    @Transactional
+    @DisplayName("회원 백엔드 계정은 파일 삭제 작업을 등록할 수 있지만 상태를 바꿀 수 없다")
+    void memberCanQueueButNotUpdateMediaDeletionJob() {
+        UUID jobId = UUID.randomUUID();
+
+        int inserted = jdbc.update("""
+                INSERT INTO media_deletion_jobs (id, object_key, status, created_at, updated_at)
+                VALUES (?, 'test/object', 'QUEUED', now(), now())
+                """, jobId);
+
+        assertThat(inserted).isEqualTo(1);
+        assertPermissionDenied(() ->
+                jdbc.update("UPDATE media_deletion_jobs SET status = 'RUNNING' WHERE id = ?", jobId));
+    }
+
+    private static void assertPermissionDenied(ThrowingCallable query) {
+        assertThatThrownBy(query)
                 .rootCause()
                 .isInstanceOfSatisfying(SQLException.class, e ->
                         assertThat(e.getSQLState()).isEqualTo(INSUFFICIENT_PRIVILEGE));
