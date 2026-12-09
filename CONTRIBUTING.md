@@ -1,0 +1,83 @@
+# plasurf-api 기여 가이드
+
+이 레포는 Plasurf 회원 API, worker, media-processor를 담당한다.
+API 계약과 정책의 원본은 plasurf-docs(서브모듈)다. AI 작업 지침은 `CLAUDE.md`에 있다.
+
+## 처음 받을 때
+
+```bash
+git clone --recurse-submodules https://github.com/Plasurf/plasurf-api.git
+```
+
+이미 받았다면 `git submodule update --init`을 실행한다.
+plasurf-docs는 private 레포라 접근 권한이 필요하다.
+
+## 브랜치 전략
+
+`main` ← `dev` ← 작업 브랜치
+
+| 브랜치 | 용도 |
+| --- | --- |
+| `main` | 배포 기준. 직접 push하지 않고 `dev`에서 PR로만 합친다 |
+| `dev` | 통합 브랜치. 직접 push하지 않고 작업 브랜치에서 PR로만 합친다 |
+| 작업 브랜치 | 항상 최신 `dev`에서 만든다 |
+
+- 브랜치 이름은 `{타입}/{작업내용}`. 영문 소문자를 쓰고 단어는 하이픈(`-`)으로 잇는다.
+  - 예: `feat/signup-session`, `fix/refresh-rotation`, `test/profile-limit`, `ref/error-response`, `chore/gradle-setup`, `docs/code-guide`
+
+### 최초 1회
+첫 커밋은 `main`에 만들고, 그 커밋에서 `dev`를 만든다. 그다음부터는 위 규칙을 따른다.
+
+## 커밋 메시지
+
+형식: `타입: 작업 내용` (한국어)
+
+| 타입 | 쓰는 경우 |
+| --- | --- |
+| `feat` | 기능 추가, 변경 |
+| `fix` | 버그나 문서와 다른 동작 수정 |
+| `test` | 테스트만 추가, 수정 |
+| `ref` | 동작을 바꾸지 않는 구조 개선 |
+| `docs` | 문서만 수정 |
+| `chore` | 빌드 설정, 의존성, 서브모듈 포인터 등 그 밖의 변경 |
+
+```
+feat: 가입 세션 발급 API 추가
+fix: 갱신 토큰 회전 시 이전 토큰이 남는 문제 수정
+test: 활성 프로필 5개 상한 테스트 추가
+ref: 오류 응답 생성을 공통 처리기로 이동
+docs: 테스트 작성 기준 추가
+chore: plasurf-docs 기준 커밋을 abc1234로 갱신
+```
+
+- 하나의 커밋에는 하나의 목적만 담는다. 섞였으면 나누고, 나눌 수 없으면 비중이 큰 타입을 쓴다.
+- plasurf-docs 서브모듈 포인터를 올리는 커밋은 다른 변경과 섞지 않는다.
+- `Co-Authored-By` 줄에 Claude 이름이나 Anthropic 주소(`noreply@anthropic.com`)를 넣지 않는다. AI 도구가 자동으로 붙이는 줄도 지우고 커밋한다. CI가 검사해서 있으면 실패한다.
+
+## 이슈
+
+이슈는 `.github/ISSUE_TEMPLATE`의 템플릿(작업, 문서 불일치, 결정 필요)으로 만든다.
+아래 라벨은 GitHub 레포에 먼저 만들어 둔다. 문서 불일치와 결정 필요 템플릿은 라벨을 자동으로 붙인다.
+
+| 라벨 | 붙일 때 |
+| --- | --- |
+| `feat`, `fix`, `test`, `ref`, `docs`, `chore` | 커밋 타입과 같은 기준 |
+| `문서 불일치` | plasurf-docs 문서끼리 다르거나 문서대로 구현할 수 없을 때 |
+| `결정 필요` | 문서에 값이 없거나 "구현에서 정한다", 미결정으로 남은 항목 |
+
+## PR
+
+- 작업 브랜치에서 `dev`로 올린다. 제목은 커밋 메시지 형식을 따른다.
+- 본문은 `.github/pull_request_template.md`를 따른다. 작업 내용의 항목마다 근거 문서(plasurf-docs 경로#절)를 달고, 기준 plasurf-docs 커밋은 확인 절에 적는다.
+- 합치기 전에 `./gradlew build`가 통과해야 한다.
+- 스키마 변경이 필요하면 이 레포가 아니라 DB 레포에서 먼저 한다.
+- 셀프 머지는 피한다. 리뷰어가 없으면 PR 본문에 변경 내용을 분명히 남긴다.
+
+## 커밋하지 않는 것
+
+`.env`, 키 파일, 비밀값 (토큰 서명 키, OAuth 클라이언트 비밀, DB 비밀번호, HMAC 키)
+
+## 함께 보는 문서
+
+- 코드 작성 기준: `docs/code-guide.md`
+- 테스트 작성 기준: `docs/test-guide.md`

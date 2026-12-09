@@ -1,0 +1,183 @@
+package com.plasurf.api.common.error;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.plasurf.api.common.web.RequestIdFilter;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * 실제 서버를 띄워 필터, 컨트롤러, 오류 처리기를 모두 거친 응답을 확인한다.
+ * 기준: plasurf-docs design/api/README.md "오류와 재시도", openapi/common.yaml "Error"
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+// 테스트 클래스 안의 클래스는 자동 등록되지 않아서 직접 넣는다.
+@Import(ErrorResponseTest.ErrorTestController.class)
+@DisplayName("공통 오류 응답과 요청 ID")
+class ErrorResponseTest {
+
+    @Value("${local.server.port}")
+    int port;
+
+    private final HttpClient http = HttpClient.newHttpClient();
+    private final JsonMapper json = JsonMapper.builder().build();
+
+    @Test
+    @DisplayName("없는 주소는 404 NOT_FOUND를 공통 형식으로 응답한다")
+    void notFoundForUnknownPath() throws Exception {
+        HttpResponse<String> res = send(get("/no-such-path"));
+
+        assertThat(res.statusCode()).isEqualTo(404);
+        assertErrorBody(res, "NOT_FOUND");
+    }
+
+    @Test
+    @DisplayName("성공 응답에도 요청 ID 헤더가 붙는다")
+    void requestIdOnSuccess() throws Exception {
+        HttpResponse<String> res = send(get("/test/errors/ok"));
+
+        assertThat(res.statusCode()).isEqualTo(200);
+        assertThat(res.headers().firstValue(RequestIdFilter.HEADER)).hasValueSatisfying(id -> assertThat(id).startsWith("req_"));
+    }
+
+    @Test
+    @DisplayName("클라이언트가 보낸 요청 ID는 쓰지 않는다")
+    void ignoresClientRequestId() throws Exception {
+        HttpResponse<String> res = send(get("/test/errors/ok").header(RequestIdFilter.HEADER, "client-sent-id"));
+
+        assertThat(res.headers().firstValue(RequestIdFilter.HEADER)).hasValueSatisfying(id ->
+                assertThat(id).startsWith("req_").isNotEqualTo("client-sent-id"));
+    }
+
+    @Test
+    @DisplayName("깨진 JSON은 400 VALIDATION_FAILED")
+    void validationFailedForBrokenJson() throws Exception {
+        HttpResponse<String> res = send(post("/test/errors/body", "application/json", "{not json"));
+
+        assertThat(res.statusCode()).isEqualTo(400);
+        assertErrorBody(res, "VALIDATION_FAILED");
+    }
+
+    @Test
+    @DisplayName("필수 값이 비면 400 VALIDATION_FAILED")
+    void validationFailedForBlankField() throws Exception {
+        HttpResponse<String> res = send(post("/test/errors/body", "application/json", "{\"name\":\"  \"}"));
+
+        assertThat(res.statusCode()).isEqualTo(400);
+        assertErrorBody(res, "VALIDATION_FAILED");
+    }
+
+    @Test
+    @DisplayName("지원하지 않는 메서드는 405와 Allow 헤더를 응답한다")
+    void methodNotAllowedWithAllowHeader() throws Exception {
+        HttpResponse<String> res = send(HttpRequest.newBuilder(uri("/test/errors/ok")).DELETE());
+
+        assertThat(res.statusCode()).isEqualTo(405);
+        assertErrorBody(res, "METHOD_NOT_ALLOWED");
+        assertThat(res.headers().firstValue("Allow")).hasValueSatisfying(v -> assertThat(v).contains("GET"));
+    }
+
+    @Test
+    @DisplayName("지원하지 않는 형식은 415")
+    void unsupportedMediaType() throws Exception {
+        HttpResponse<String> res = send(post("/test/errors/body", "text/plain", "name=a"));
+
+        assertThat(res.statusCode()).isEqualTo(415);
+        assertErrorBody(res, "UNSUPPORTED_MEDIA_TYPE");
+    }
+
+    @Test
+    @DisplayName("예상하지 못한 오류는 500이고 내부 원인을 응답에 넣지 않는다")
+    void internalErrorHidesCause() throws Exception {
+        HttpResponse<String> res = send(get("/test/errors/boom"));
+
+        assertThat(res.statusCode()).isEqualTo(500);
+        assertErrorBody(res, "INTERNAL_ERROR");
+        assertThat(res.body()).doesNotContain("db-password-1234").doesNotContain("Exception");
+    }
+
+    @Test
+    @DisplayName("ApiException은 지정한 상태와 코드로 응답한다")
+    void apiExceptionUsesGivenStatusAndCode() throws Exception {
+        HttpResponse<String> res = send(get("/test/errors/api"));
+
+        assertThat(res.statusCode()).isEqualTo(409);
+        assertErrorBody(res, "USERNAME_UNAVAILABLE");
+    }
+
+    private void assertErrorBody(HttpResponse<String> res, String code) throws Exception {
+        JsonNode body = json.readTree(res.body());
+        String headerId = res.headers().firstValue(RequestIdFilter.HEADER).orElseThrow();
+
+        assertThat(body.get("code").asString()).isEqualTo(code);
+        assertThat(body.get("message").asString()).isNotBlank();
+        assertThat(body.get("requestId").asString()).isEqualTo(headerId).startsWith("req_");
+        // 해당할 때만 보내는 값이므로 빈 값으로 나가지 않아야 한다.
+        assertThat(body.has("fieldErrors")).isFalse();
+        assertThat(body.has("details")).isFalse();
+        assertThat(res.headers().firstValue("Cache-Control")).hasValueSatisfying(v ->
+                assertThat(v).contains("no-store").contains("private"));
+    }
+
+    private HttpResponse<String> send(HttpRequest.Builder builder) throws Exception {
+        return http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpRequest.Builder get(String path) {
+        return HttpRequest.newBuilder(uri(path)).GET().header("Accept", "application/json");
+    }
+
+    private HttpRequest.Builder post(String path, String contentType, String body) {
+        return HttpRequest.newBuilder(uri(path))
+                .header("Content-Type", contentType)
+                .header("Accept", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body));
+    }
+
+    private URI uri(String path) {
+        return URI.create("http://localhost:" + port + path);
+    }
+
+    /** 오류 상황을 만들기 위한 테스트 전용 컨트롤러. */
+    @RestController
+    static class ErrorTestController {
+
+        record Body(@NotBlank String name) {
+        }
+
+        @GetMapping("/test/errors/ok")
+        String ok() {
+            return "ok";
+        }
+
+        @PostMapping("/test/errors/body")
+        String body(@Valid @RequestBody Body body) {
+            return body.name();
+        }
+
+        @GetMapping("/test/errors/boom")
+        String boom() {
+            throw new IllegalStateException("db-password-1234");
+        }
+
+        @GetMapping("/test/errors/api")
+        String api() {
+            throw new ApiException(org.springframework.http.HttpStatus.CONFLICT, "USERNAME_UNAVAILABLE", "이미 사용 중인 사용자명입니다.");
+        }
+    }
+}

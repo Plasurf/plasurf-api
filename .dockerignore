@@ -1,0 +1,21 @@
+.git
+.gradle
+build
+plasurf-docs
+.idea
+.claude
+
+# 비밀값 (.gitignore와 같은 기준)
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.jks
+*service-account*.json
+*credentials*.json
+*-key.json
+secrets/
+config/
+**/application-local.yml
+*.log

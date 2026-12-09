@@ -1,0 +1,6 @@
+# worker. Cloud Run Job 5개로 나눠 실행하고, 작업 종류는 실행 인자로 받는다.
+# 근거: plasurf-docs infrastructure/operations.md "주기 작업 (worker)"
+spring:
+  main:
+    # Job은 요청을 받지 않는다. 웹 서버를 띄우지 않고 작업이 끝나면 종료한다.
+    web-application-type: none

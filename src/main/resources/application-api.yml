@@ -1,0 +1,5 @@
+# 회원 API(api.plasurf.com). Cloud Run 서비스로 실행한다.
+# 근거: plasurf-docs infrastructure/deployment.md "실행 환경"
+server:
+  # Cloud Run이 PORT 환경 변수로 포트를 알려 준다. 로컬에서는 8080.
+  port: ${PORT:8080}

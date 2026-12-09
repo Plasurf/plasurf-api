@@ -1,0 +1,4 @@
+# media-processor. Pub/Sub 푸시만 받는 내부 전용 Cloud Run 서비스다.
+# 근거: plasurf-docs infrastructure/deployment.md "실행 환경"
+server:
+  port: ${PORT:8080}

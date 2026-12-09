@@ -1,0 +1,123 @@
+# plasurf-api
+
+Plasurf 회원 API 서버. Java 25, Spring Boot 4.2.0, Gradle.
+
+관리자 API와 DB 스키마(마이그레이션)는 이 레포에 없다. 각각 별도 레포가 맡는다.
+
+## 이 레포가 만드는 것
+
+이미지 하나를 실행 프로필로 나눠 세 가지로 띄운다. 근거: plasurf-docs `infrastructure/deployment.md` "실행 환경"
+
+| 프로필 | 배포 형태 | 하는 일 |
+|---|---|---|
+| `api` | Cloud Run 서비스 | `api.plasurf.com` 회원 API. 웹이 호출한다 |
+| `worker` | Cloud Run Job 5개 | 주기 작업. 웹 서버 없이 돌고 끝나면 종료한다 |
+| `mediaprocessor` | Cloud Run 서비스 (내부 전용) | Pub/Sub 푸시를 받아 업로드된 이미지를 처리한다 |
+
+## 시작
+
+```bash
+git clone --recurse-submodules https://github.com/Plasurf/plasurf-api.git
+cd plasurf-api
+./gradlew build
+```
+
+`plasurf-docs/`가 비어 있으면 `git submodule update --init`.
+
+## 실행
+
+```bash
+./gradlew bootRun --args='--spring.profiles.active=api'
+```
+
+- 다른 프로필은 `api` 자리에 `worker`, `mediaprocessor`를 넣는다.
+- 로컬 비밀값을 쓸 때는 `api,local`로 실행한다(아래 "비밀값").
+- Docker: `docker build -t plasurf-api .` 후 `docker run plasurf-api --spring.profiles.active=api`
+
+## 레포 구조
+
+```
+plasurf-api/
+├── src/main/java/com/plasurf/api/
+│   ├── auth/ profile/ place/ ...   기능 도메인 9개 (아래 표)
+│   ├── worker/                     주기 작업 5개
+│   ├── mediaprocessor/             이미지 처리
+│   ├── common/                     도메인과 무관한 공통 코드 (오류 응답, 요청 ID)
+│   ├── infra/                      외부 연동 (mail, storage)
+│   └── config/                     Spring 설정
+├── src/main/resources/             application.yml과 프로필별 yml
+├── src/test/java/.../architecture/ 패키지 의존 규칙 테스트 (ArchUnit)
+├── docs/                           코드와 테스트 작성 기준
+├── plasurf-docs/                   API 계약, 정책, 설계 문서 (git 서브모듈, 읽기만)
+├── .github/                        CI, PR 템플릿, 이슈 템플릿
+└── Dockerfile
+```
+
+### 기능 도메인
+
+각 도메인 폴더 안은 `controller`, `service`, `repository`, `entity`, `dto`로 나눈다. API 계약은 `plasurf-docs/design/api/openapi/member/`의 파일이다.
+
+| 패키지 | 맡는 기능 | 계약 파일 |
+|---|---|---|
+| `auth` | 가입, 로그인, OAuth, 토큰 갱신, 프로필 전환, 비밀번호 재설정, 탈퇴와 복구 | `signup`, `authentication`, `account-recovery` |
+| `profile` | 프로필 생성과 삭제, 사용자명, 기본 프로필, 프로필 조회 | `profiles` |
+| `place` | 장소 검색, 지도, 상세 | `places` |
+| `record` | 내 장소 기록(저장)과 대표 리뷰 | `records` |
+| `post` | 게시글 작성과 조회 | `posts-and-feeds` |
+| `feed` | 홈 피드, 탐색 목록 | `posts-and-feeds` |
+| `social` | 팔로우, 친한 친구, 차단, 알림 | `social` |
+| `report` | 신고 | `reports` |
+| `media` | 이미지 업로드 발급과 상태 조회 | `images` |
+
+### 주기 작업 (`worker/`)
+
+근거: plasurf-docs `infrastructure/operations.md` "주기 작업 (worker)"
+
+| 패키지 | 하는 일 | 주기 |
+|---|---|---|
+| `audit` | 감사 이벤트를 audit 버킷으로 전송 | 5분 |
+| `media` | 삭제 예약된 이미지 파일 삭제 | 10분 |
+| `purge` | 복구 기한이 지난 계정 파기 | 1시간 |
+| `expire` | 인증, 세션, 토큰 등 만료된 행 정리 | 매일 04:00 KST |
+| `metrics` | 작업 적체와 이미지 처리 지연 집계 | 5분 |
+
+### 패키지 의존 규칙
+
+`ArchitectureTest`가 빌드 때 검사한다. 어기면 빌드가 실패한다.
+
+- controller는 repository를 직접 쓰지 않는다.
+- `common`은 기능 도메인에 의존하지 않는다.
+- `worker`와 `mediaprocessor`는 controller와 `config`에 의존하지 않는다.
+- 최상위 패키지끼리 순환 의존이 없다.
+
+## 공통 규칙
+
+- 모든 응답에 `X-Request-Id`가 붙는다. 오류 본문의 `requestId`, 로그의 요청 ID와 같은 값이다.
+- 오류 응답은 `{ code, message, requestId }` 형식이다. 기능 코드에서는 `ApiException`을 던진다.
+- 로그에 남기면 안 되는 값은 [docs/code-guide.md](docs/code-guide.md) "로그"를 따른다.
+
+## 비밀값
+
+- 로컬 비밀값은 `config/application-local.yml`에만 둔다. `config/`는 git과 Docker 이미지에서 빠진다.
+- `src/main/resources`의 yml에는 비밀값을 넣지 않는다. jar와 이미지에 그대로 들어간다.
+- 운영 비밀값은 Secret Manager에 있다.
+
+## CI
+
+PR과 `main`, `dev` push마다 `.github/workflows/ci.yml`이 돈다.
+
+- 비밀값 검사: gitleaks로 전체 커밋 기록을 검사하고, 찾으면 실패한다.
+- 빌드와 테스트: `./gradlew build`
+
+## 아직 없는 것
+
+- DB 연결(JPA, PostgreSQL)과 로컬 DB용 `docker-compose.yml`: DB 레포가 생기면 추가한다.
+- 인증(Spring Security): 인증 작업을 시작할 때 추가한다.
+
+## 문서
+
+- 작업 지침: [CLAUDE.md](CLAUDE.md)
+- 브랜치, 커밋, PR: [CONTRIBUTING.md](CONTRIBUTING.md)
+- 코드 작성 기준: [docs/code-guide.md](docs/code-guide.md)
+- 테스트 작성 기준: [docs/test-guide.md](docs/test-guide.md)
+- API 계약과 정책: [plasurf-docs](plasurf-docs/README.md)

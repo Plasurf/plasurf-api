@@ -1,0 +1,89 @@
+package com.plasurf.api.common.error;
+
+import com.plasurf.api.common.web.RequestIdFilter;
+import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
+
+/**
+ * 컨트롤러까지 온 요청의 오류를 문서의 공통 오류 형식으로 바꾼다.
+ *
+ * 근거: plasurf-docs design/api/README.md "오류와 재시도", design/api/openapi/common.yaml "ApiError"
+ * 주의: 필터 단계에서 난 오류(앞으로 붙일 보안 필터 등)는 여기로 오지 않는다. 그때 따로 맞춘다.
+ */
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    @ExceptionHandler(ApiException.class)
+    ResponseEntity<ErrorResponse> handleApi(ApiException e, HttpServletRequest request) {
+        return respond(e.status(), e.code(), e.clientMessage(), request, new HttpHeaders());
+    }
+
+    /** 문서: 필수 값이 빠졌거나 값의 타입이 틀리면 공통 400 VALIDATION_FAILED. */
+    @ExceptionHandler({
+        MethodArgumentNotValidException.class,
+        HandlerMethodValidationException.class,
+        HttpMessageNotReadableException.class,
+        MissingServletRequestParameterException.class,
+        MissingRequestHeaderException.class,
+        MethodArgumentTypeMismatchException.class
+    })
+    ResponseEntity<ErrorResponse> handleValidation(Exception e, HttpServletRequest request) {
+        return respond(ErrorCode.VALIDATION_FAILED, request, new HttpHeaders());
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    ResponseEntity<ErrorResponse> handleNotFound(NoResourceFoundException e, HttpServletRequest request) {
+        return respond(ErrorCode.NOT_FOUND, request, new HttpHeaders());
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    ResponseEntity<ErrorResponse> handleMethod(HttpRequestMethodNotSupportedException e, HttpServletRequest request) {
+        HttpHeaders headers = new HttpHeaders();
+        if (e.getSupportedHttpMethods() != null) {
+            headers.setAllow(e.getSupportedHttpMethods());
+        }
+        return respond(ErrorCode.METHOD_NOT_ALLOWED, request, headers);
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    ResponseEntity<ErrorResponse> handleMediaType(HttpMediaTypeNotSupportedException e, HttpServletRequest request) {
+        return respond(ErrorCode.UNSUPPORTED_MEDIA_TYPE, request, new HttpHeaders());
+    }
+
+    @ExceptionHandler(Exception.class)
+    ResponseEntity<ErrorResponse> handleUnexpected(Exception e, HttpServletRequest request) {
+        // 원인은 서버 로그에만 남기고 응답에는 공통 메시지만 보낸다.
+        log.error("처리하지 못한 오류", e);
+        return respond(ErrorCode.INTERNAL_ERROR, request, new HttpHeaders());
+    }
+
+    private ResponseEntity<ErrorResponse> respond(ErrorCode code, HttpServletRequest request, HttpHeaders headers) {
+        return respond(code.status(), code.name(), code.message(), request, headers);
+    }
+
+    private ResponseEntity<ErrorResponse> respond(
+            HttpStatus status, String code, String message, HttpServletRequest request, HttpHeaders headers) {
+        // 문서: 오류 응답에는 Cache-Control: private, no-store
+        headers.setCacheControl(CacheControl.noStore().cachePrivate());
+        ErrorResponse body = ErrorResponse.of(code, message, RequestIdFilter.current(request));
+        return ResponseEntity.status(status).headers(headers).body(body);
+    }
+}

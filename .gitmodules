@@ -1,0 +1,3 @@
+[submodule "plasurf-docs"]
+	path = plasurf-docs
+	url = https://github.com/Plasurf/plasurf-docs.git

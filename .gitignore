@@ -1,0 +1,36 @@
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# IDE
+.idea/
+*.iml
+.vscode/
+out/
+
+# OS
+.DS_Store
+
+# 비밀값과 로컬 환경 변수 (CLAUDE.md: 비밀값은 저장소에 넣지 않는다)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+# GCP 서비스 계정 키 등 인증 JSON
+*service-account*.json
+*credentials*.json
+*-key.json
+secrets/
+# 로컬 전용 비밀 설정. 프로젝트 루트의 config/에 둔다 (README 참고)
+/config/
+**/application-local.yml
+
+# 로그
+*.log
+
+# Claude Code 개인 설정
+.claude/settings.local.json

@@ -1,0 +1,9 @@
+spring:
+  application:
+    name: plasurf-api
+
+logging:
+  pattern:
+    # 로그 줄마다 요청 ID를 붙인다. 응답의 X-Request-Id와 같은 값이다.
+    # 근거: plasurf-docs infrastructure/operations.md "로그"
+    correlation: "[%X{requestId:-}] "
