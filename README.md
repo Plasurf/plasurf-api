@@ -104,6 +104,7 @@ PR과 `main`, `dev` push마다 `.github/workflows/ci.yml`이 돈다.
 
 - 작업 지침: [CLAUDE.md](CLAUDE.md)
 - 브랜치, 커밋, PR: [CONTRIBUTING.md](CONTRIBUTING.md)
+- PR 리뷰 규칙: [REVIEW.md](REVIEW.md)
 - 코드 작성 기준: [docs/code-guide.md](docs/code-guide.md)
 - 테스트 작성 기준: [docs/test-guide.md](docs/test-guide.md)
 - API 계약과 정책: [plasurf-docs](plasurf-docs/README.md)
