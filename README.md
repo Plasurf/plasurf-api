@@ -126,13 +126,12 @@ PR과 `main`, `dev` push마다 `.github/workflows/ci.yml`이 돈다. 세 검사�
 
 - 비밀값 검사: gitleaks로 전체 커밋 기록을 검사하고, 찾으면 실패한다.
 - Co-Authored-By 검사: 커밋에 Claude 이름이나 Anthropic 주소가 든 `Co-Authored-By` 줄이 있으면 실패한다.
-- 빌드와 테스트: `./gradlew build`
+- 빌드와 테스트: plasurf-infra 서브모듈을 읽기 전용 배포 키(시크릿 `PLASURF_INFRA_DEPLOY_KEY`)로 받은 뒤 `./gradlew build`. 포크에서 온 PR은 시크릿이 없어 실패한다.
 
 dev로 가는 PR에는 `.github/workflows/pr-review-lite.yml`이 위험 점수와 `risk:*` 라벨, Codex 리뷰(🟢🟠🔴 표)를 남긴다. 규칙은 [REVIEW.md](REVIEW.md), 읽는 법은 [CONTRIBUTING.md](CONTRIBUTING.md) "PR 리뷰"에 있다. 포크에서 온 PR은 리뷰하지 않는다.
 
 ## 아직 없는 것
 
-- CI에서 plasurf-infra 서브모듈 받기: 지금 CI는 서브모듈을 받지 않아서 DB 테스트가 실패한다.
 - `login_throttles` 행 수준 보안과 영구 삭제 대상의 제한 종료 함수: plasurf-infra에 아직 없어서 로컬 계정도 흉내 내지 않는다.
 - 인증(Spring Security): 인증 작업을 시작할 때 추가한다.
 
