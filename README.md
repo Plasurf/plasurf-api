@@ -116,7 +116,9 @@ plasurf-api/
 
 ## 비밀값
 
-- 로컬 비밀값은 `config/application-local.yml`에만 둔다. `config/`는 git과 Docker 이미지에서 빠진다.
+- 로컬 비밀값은 `config/application-local.yml`과 `.env`에만 둔다. 둘 다 git과 Docker 이미지에서 빠진다.
+  - `config/application-local.yml`: `local` 프로필로 읽는 Spring 설정
+  - `.env`: docker compose와 앱의 `DB_*` 환경 변수가 읽는 값(위 "실행"). 항목은 `.env.example`을 따르고, `.env.example`의 비밀번호 칸은 비워 둔다.
 - `src/main/resources`의 yml에는 비밀값을 넣지 않는다. jar와 이미지에 그대로 들어간다.
 - 운영 비밀값은 Secret Manager에 있다.
 
