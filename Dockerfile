@@ -1,6 +1,5 @@
-# api, worker, media-processor가 이 이미지 하나를 같이 쓴다.
-# 무엇으로 뜰지는 실행할 때 프로필로 정한다. 예: --spring.profiles.active=worker
-# 근거: plasurf-docs infrastructure/operations.md "주기 작업 (worker)" (이미지 하나로 빌드)
+# api와 media-processor가 이 이미지 하나를 같이 쓴다. worker는 plasurf-infra 레포가 따로 빌드한다.
+# 무엇으로 뜰지는 실행할 때 프로필로 정한다. 예: --spring.profiles.active=mediaprocessor
 
 # 기본 이미지는 버전과 digest로 고정한다. 같은 태그라도 내용이 바뀔 수 있어서다.
 # 올릴 때: docker buildx imagetools inspect eclipse-temurin:<태그> 로 digest를 확인해 같이 바꾼다.

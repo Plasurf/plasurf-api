@@ -2,16 +2,15 @@
 
 Plasurf 회원 API 서버. Java 25, Spring Boot 4.2.0, Gradle.
 
-관리자 API와 DB 스키마(마이그레이션)는 이 레포에 없다. 각각 별도 레포가 맡는다.
+관리자 API는 별도 레포가 맡는다. DB 스키마(마이그레이션)와 주기 작업(worker)은 plasurf-infra 레포가 맡는다. 근거: plasurf-docs `design/system-architecture.md` "요청과 권한", `projects/plasurf-infra.md` "책임"
 
 ## 이 레포가 만드는 것
 
-이미지 하나를 실행 프로필로 나눠 세 가지로 띄운다. 근거: plasurf-docs `infrastructure/deployment.md` "실행 환경"
+이미지 하나를 실행 프로필로 나눠 두 가지로 띄운다. 근거: plasurf-docs `infrastructure/deployment.md` "실행 환경"
 
 | 프로필 | 배포 형태 | 하는 일 |
 |---|---|---|
 | `api` | Cloud Run 서비스 | `api.plasurf.com` 회원 API. 웹이 호출한다 |
-| `worker` | Cloud Run Job 5개 | 주기 작업. 웹 서버 없이 돌고 끝나면 종료한다 |
 | `mediaprocessor` | Cloud Run 서비스 (내부 전용) | Pub/Sub 푸시를 받아 업로드된 이미지를 처리한다 |
 
 ## 시작
@@ -30,7 +29,7 @@ cd plasurf-api
 ./gradlew bootRun --args='--spring.profiles.active=api'
 ```
 
-- 다른 프로필은 `api` 자리에 `worker`, `mediaprocessor`를 넣는다.
+- 이미지 처리는 `api` 자리에 `mediaprocessor`를 넣는다.
 - 로컬 비밀값을 쓸 때는 `api,local`로 실행한다(아래 "비밀값").
 - Docker: `docker build -t plasurf-api .` 후 `docker run plasurf-api --spring.profiles.active=api`
 
@@ -40,7 +39,6 @@ cd plasurf-api
 plasurf-api/
 ├── src/main/java/com/plasurf/api/
 │   ├── auth/ profile/ place/ ...   기능 도메인 9개 (아래 표)
-│   ├── worker/                     주기 작업 5개
 │   ├── mediaprocessor/             이미지 처리
 │   ├── common/                     도메인과 무관한 공통 코드 (오류 응답, 요청 ID)
 │   ├── infra/                      외부 연동 (mail, storage)
@@ -69,25 +67,13 @@ plasurf-api/
 | `report` | 신고 | `reports` |
 | `media` | 이미지 업로드 발급과 상태 조회 | `images` |
 
-### 주기 작업 (`worker/`)
-
-근거: plasurf-docs `infrastructure/operations.md` "주기 작업 (worker)"
-
-| 패키지 | 하는 일 | 주기 |
-|---|---|---|
-| `audit` | 감사 이벤트를 audit 버킷으로 전송 | 5분 |
-| `media` | 삭제 예약된 이미지 파일 삭제 | 10분 |
-| `purge` | 복구 기한이 지난 계정 파기 | 1시간 |
-| `expire` | 인증, 세션, 토큰 등 만료된 행 정리 | 매일 04:00 KST |
-| `metrics` | 작업 적체와 이미지 처리 지연 집계 | 5분 |
-
 ### 패키지 의존 규칙
 
 `ArchitectureTest`가 빌드 때 검사한다. 어기면 빌드가 실패한다.
 
 - controller는 repository를 직접 쓰지 않는다.
 - `common`은 기능 도메인에 의존하지 않는다.
-- `worker`와 `mediaprocessor`는 controller와 `config`에 의존하지 않는다.
+- `mediaprocessor`는 controller와 `config`에 의존하지 않는다.
 - 최상위 패키지끼리 순환 의존이 없다.
 
 ## 공통 규칙
@@ -111,7 +97,7 @@ PR과 `main`, `dev` push마다 `.github/workflows/ci.yml`이 돈다.
 
 ## 아직 없는 것
 
-- DB 연결(JPA, PostgreSQL)과 로컬 DB용 `docker-compose.yml`: DB 레포가 생기면 추가한다.
+- DB 연결(JPA, PostgreSQL)과 로컬 DB용 `docker-compose.yml`: 스키마의 원본은 plasurf-infra `migrations/`다. 받아 오는 방법은 DB 연결을 추가할 때 정한다.
 - 인증(Spring Security): 인증 작업을 시작할 때 추가한다.
 
 ## 문서
