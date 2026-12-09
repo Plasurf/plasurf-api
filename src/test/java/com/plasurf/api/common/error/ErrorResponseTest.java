@@ -3,6 +3,7 @@ package com.plasurf.api.common.error;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.plasurf.api.common.web.RequestIdFilter;
+import com.plasurf.api.support.PostgresTestDatabase;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.net.URI;
@@ -27,7 +28,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 // 테스트 클래스 안의 클래스는 자동 등록되지 않아서 직접 넣는다.
-@Import(ErrorResponseTest.ErrorTestController.class)
+@Import({ErrorResponseTest.ErrorTestController.class, PostgresTestDatabase.class})
 @DisplayName("공통 오류 응답과 요청 ID")
 class ErrorResponseTest {
 

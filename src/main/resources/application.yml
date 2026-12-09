@@ -1,6 +1,17 @@
 spring:
   application:
     name: plasurf-api
+  datasource:
+    # 접속 정보는 환경 변수로만 받는다. 운영 값은 Secret Manager, 로컬 값은 .env(README "로컬 DB").
+    # 기본값을 두지 않는다. 빠지면 잘못된 DB에 붙지 않고 시작할 때 실패한다.
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  jpa:
+    hibernate:
+      # 스키마는 plasurf-infra의 migrations가 만든다. 앱은 테이블을 만들거나 바꾸지 않고, 엔티티가 스키마와 맞는지만 확인한다.
+      # 근거: plasurf-docs infrastructure/postgresql.md "접근과 권한" ("스키마 변경 권한은 migrate Job 전용 계정에 둔다")
+      ddl-auto: validate
 
 logging:
   pattern:

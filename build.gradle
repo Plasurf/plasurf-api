@@ -20,6 +20,8 @@ repositories {
 dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    runtimeOnly 'org.postgresql:postgresql'
 
     compileOnly 'org.projectlombok:lombok'
     annotationProcessor 'org.projectlombok:lombok'
@@ -28,6 +30,12 @@ dependencies {
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'com.tngtech.archunit:archunit-junit5:1.5.1'
+    // 스키마는 plasurf-infra 서브모듈의 migrations/sql을 테스트에서 Flyway로 적용한다.
+    // 운영 마이그레이션은 plasurf-infra의 migrate Job이 하므로 앱 본체에는 Flyway를 넣지 않는다.
+    // 버전은 Spring Boot BOM이 고정한다.
+    testImplementation 'org.testcontainers:testcontainers-postgresql'
+    testImplementation 'org.flywaydb:flyway-core'
+    testImplementation 'org.flywaydb:flyway-database-postgresql'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
