@@ -1,0 +1,13 @@
+# 엔티티(테이블 매핑)를 바꾸는 PR에는 두 사람을 자동으로 리뷰어로 지정한다.
+# PR을 연 본인은 지정되지 않으므로, 한 사람이 올리면 다른 사람에게 리뷰 요청이 간다.
+#
+# 이유: worker(plasurf-infra)가 이 테이블들을 직접 정리한다. 계정 파기는 계정과 프로필의
+# 콘텐츠, 관계, 알림, 인증 수단과 인증 기록을 모두 정리하므로, 엔티티의 상태 값이나 규칙이
+# 바뀌면 worker도 맞춰야 한다.
+# 근거: plasurf-docs design/data-lifecycle.md "계정 파기", infrastructure/operations.md "주기 작업 (worker)"
+#
+# 주의: 테이블 구조 변경은 이 레포가 아니라 plasurf-infra migrations/에서 먼저 한다.
+# 이 파일은 dev(PR의 대상 브랜치)에 있어야 동작한다.
+
+/src/main/java/com/plasurf/api/*/entity/ @kohyunseok518 @yunhyeokd
+/.github/CODEOWNERS @kohyunseok518 @yunhyeokd
