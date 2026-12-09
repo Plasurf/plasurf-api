@@ -47,7 +47,9 @@ plasurf-api/
 ├── src/test/java/.../architecture/ 패키지 의존 규칙 테스트 (ArchUnit)
 ├── docs/                           코드와 테스트 작성 기준
 ├── plasurf-docs/                   API 계약, 정책, 설계 문서 (git 서브모듈, 읽기만)
-├── .github/                        CI, PR 템플릿, 이슈 템플릿
+├── .github/                        CI, PR 리뷰 워크플로, PR 템플릿, 이슈 템플릿, CODEOWNERS
+├── .claude/skills/                 Claude Code 스킬: pr-write(PR 본문), pr-review(로컬 리뷰)
+├── REVIEW.md                       PR 리뷰 규칙 (R-01~R-12)
 └── Dockerfile
 ```
 
@@ -90,10 +92,13 @@ plasurf-api/
 
 ## CI
 
-PR과 `main`, `dev` push마다 `.github/workflows/ci.yml`이 돈다.
+PR과 `main`, `dev` push마다 `.github/workflows/ci.yml`이 돈다. 세 검사는 `main`, `dev` 룰셋의 필수 검사라 통과해야 머지된다.
 
 - 비밀값 검사: gitleaks로 전체 커밋 기록을 검사하고, 찾으면 실패한다.
+- Co-Authored-By 검사: 커밋에 Claude 이름이나 Anthropic 주소가 든 `Co-Authored-By` 줄이 있으면 실패한다.
 - 빌드와 테스트: `./gradlew build`
+
+dev로 가는 PR에는 `.github/workflows/pr-review-lite.yml`이 위험 점수와 `risk:*` 라벨, Codex 리뷰(🟢🟠🔴 표)를 남긴다. 규칙은 [REVIEW.md](REVIEW.md), 읽는 법은 [CONTRIBUTING.md](CONTRIBUTING.md) "PR 리뷰"에 있다. 포크에서 온 PR은 리뷰하지 않는다.
 
 ## 아직 없는 것
 

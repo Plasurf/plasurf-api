@@ -52,7 +52,8 @@ plasurf-docs는 이 레포의 git 서브모듈(`plasurf-docs/`)로 들어 있다
 4. **마무리**: 커밋, 푸시, 이슈, PR은 사용자가 요청할 때만 한다.
    - 요청이 없으면 `CONTRIBUTING.md` 형식에 맞춘 커밋 단위 제안과 메시지 초안만 보고에 붙인다.
    - 요청을 받으면 `CONTRIBUTING.md`에 따라 브랜치, 커밋, 이슈, PR을 만든다.
-     PR 본문에도 기준 plasurf-docs 커밋을 적는다.
+     PR 본문은 `pr-write` 스킬로 쓰고, 기준 plasurf-docs 커밋을 적는다.
+5. **리뷰**: PR이나 브랜치 리뷰를 요청받으면 `pr-review` 스킬로 `REVIEW.md` 규칙에 따라 본다.
 
 ## 항상 지킬 것
 - `main`과 `dev`에 직접 커밋하거나 푸시하지 않는다. 브랜치 규칙은 `CONTRIBUTING.md`를 따른다.
