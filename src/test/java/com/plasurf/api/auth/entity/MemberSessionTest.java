@@ -70,4 +70,18 @@ class MemberSessionTest {
         assertThat(session.getLastSeenAt()).isEqualTo(Instant.parse("2026-12-11T03:00:00.123456Z"));
         assertThat(session.getIdleExpiresAt()).isEqualTo(Instant.parse("2026-12-18T03:00:00.123456Z"));
     }
+
+    /** 근거: plasurf-docs design/api/authentication.md "로그아웃", design/data-model.md member_sessions.revoke_reason */
+    @Test
+    @DisplayName("로그아웃으로 폐기하면 만료 전이어도 쓸 수 없고, 폐기 시각은 마이크로초까지, 사유는 LOGOUT이다")
+    void revokeByLogoutEndsSession() {
+        MemberSession session = MemberSession.open(ACCOUNT, LOGIN);
+        Instant at = LOGIN.plusNanos(1_234_567);
+
+        session.revokeByLogout(at);
+
+        assertThat(session.isUsableAt(at)).isFalse();
+        assertThat(session.getRevokedAt()).isEqualTo(LOGIN.plusNanos(1_234_000));
+        assertThat(session.getRevokeReason()).isEqualTo("LOGOUT");
+    }
 }

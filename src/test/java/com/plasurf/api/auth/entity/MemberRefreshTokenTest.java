@@ -36,4 +36,14 @@ class MemberRefreshTokenTest {
 
         assertThat(token.isUsableAt(NOW)).isFalse();
     }
+
+    @Test
+    @DisplayName("폐기한 토큰은 만료 전이어도 쓸 수 없다")
+    void revokedTokenIsNotUsable() {
+        MemberRefreshToken token = MemberRefreshToken.issue(UUID.randomUUID(), new byte[32], NOW, EXPIRES);
+
+        token.revoke(NOW);
+
+        assertThat(token.isUsableAt(NOW)).isFalse();
+    }
 }

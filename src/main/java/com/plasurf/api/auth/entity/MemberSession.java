@@ -15,7 +15,7 @@ import org.hibernate.annotations.UuidGenerator;
 
 /**
  * 회원의 로그인 한 번. id가 Access JWT의 sid다. 근거: plasurf-docs design/data-model.md member_sessions
- * 폐기 사유와 폐기하는 메서드는 로그아웃, 비밀번호 재설정을 만들 때 넣는다. 갱신은 폐기 시각만 읽는다.
+ * 폐기는 지금 로그아웃만 한다. 비밀번호 재설정은 만들 때 사유를 더한다.
  */
 @Entity
 @Table(name = "member_sessions")
@@ -26,6 +26,9 @@ public class MemberSession {
     /** 근거: design/authentication.md "회원 세션과 갱신" (로그인 또는 마지막 성공한 갱신부터 7일, 로그인부터 최대 30일) */
     public static final Duration IDLE_LIFETIME = Duration.ofDays(7);
     public static final Duration MAX_LIFETIME = Duration.ofDays(30);
+
+    /** 근거: design/data-model.md member_sessions.revoke_reason (일반 로그아웃은 LOGOUT) */
+    private static final String LOGOUT = "LOGOUT";
 
     @Id
     @UuidGenerator(style = UuidGenerator.Style.VERSION_7)
@@ -46,9 +49,12 @@ public class MemberSession {
     @Column(nullable = false, updatable = false)
     private Instant absoluteExpiresAt;
 
-    /** 갱신에서는 읽기만 한다. 로그아웃과 비밀번호 재설정이 채운다. */
-    @Column(insertable = false, updatable = false)
+    /** 로그아웃과 비밀번호 재설정이 채운다. 열 때는 비어 있다. */
+    @Column(insertable = false)
     private Instant revokedAt;
+
+    @Column(insertable = false)
+    private String revokeReason;
 
     public static MemberSession open(UUID accountId, Instant now) {
         MemberSession session = new MemberSession();
@@ -81,5 +87,15 @@ public class MemberSession {
         lastSeenAt = now.truncatedTo(ChronoUnit.MICROS);
         Instant idle = lastSeenAt.plus(IDLE_LIFETIME);
         idleExpiresAt = idle.isBefore(absoluteExpiresAt) ? idle : absoluteExpiresAt;
+    }
+
+    /**
+     * 일반 로그아웃으로 세션을 폐기한다. 이미 끝난 세션인지는 부르는 쪽이 isUsableAt으로 먼저 본다
+     * (쿠키로 찾으면 401, Access JWT로 찾으면 바꾸지 않고 204라서 판단이 다르다).
+     * 근거: design/api/authentication.md "로그아웃", design/data-model.md member_sessions.revoke_reason (일반 로그아웃은 LOGOUT, plasurf-docs PR #7)
+     */
+    public void revokeByLogout(Instant now) {
+        revokedAt = now.truncatedTo(ChronoUnit.MICROS);
+        revokeReason = LOGOUT;
     }
 }

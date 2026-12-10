@@ -100,6 +100,54 @@ public class MemberSessionService {
     }
 
     /**
+     * 갱신 쿠키로 찾은 세션을 로그아웃한다. 근거: design/api/authentication.md "로그아웃" (plasurf-docs PR #7)
+     *
+     * 잠금 순서와 시각은 refresh와 같다: 토큰 해시로 세션 ID(잠금 없음) → 세션 FOR UPDATE → 토큰 FOR UPDATE, 그 직후 시각.
+     *   같은 쿠키로 갱신이 먼저 커밋되면 이 토큰은 USED라 401이다. 브라우저는 새 쿠키로 다시 로그아웃한다.
+     * 토큰이 ACTIVE가 아니거나 만료, 세션이 폐기나 만료면 401 SESSION_UNAVAILABLE이고 아무것도 바꾸지 않는다.
+     *   쿠키 제거는 컨트롤러가 한다(문서: 이 응답에도 쿠키 제거).
+     * 계정 상태는 보지 않는다. 문서의 로그아웃 처리 조건에 없고, 쓸 수 없는 계정의 세션을 닫아도 잃는 것이 없다.
+     */
+    @Transactional
+    public void logout(String refreshToken) {
+        if (refreshToken == null || refreshToken.isEmpty()) {
+            throw sessionUnavailable();
+        }
+        byte[] tokenHash = RandomToken.hashOf(refreshToken);
+        UUID sessionId = memberRefreshTokenRepository.findSessionIdByTokenHash(tokenHash).orElseThrow(MemberSessionService::sessionUnavailable);
+        MemberSession session = memberSessionRepository.findByIdForUpdate(sessionId).orElseThrow(MemberSessionService::sessionUnavailable);
+        MemberRefreshToken current = memberRefreshTokenRepository.findByTokenHashForUpdate(tokenHash)
+                .orElseThrow(MemberSessionService::sessionUnavailable);
+        Instant now = clock.instant();
+        if (!current.isUsableAt(now) || !session.isUsableAt(now)) {
+            throw sessionUnavailable();
+        }
+        revoke(session, now);
+    }
+
+    /**
+     * Access JWT의 sid 세션을 로그아웃한다. 토큰, 계정, 프로필 확인은 MemberPrincipalResolver가 먼저 했다.
+     * 이미 폐기나 만료된 세션은 바꾸지 않고 끝낸다(문서: 204). 로그아웃 뒤에도 그 JWT는 만료(최대 5분)까지 유효하므로
+     *   같은 JWT로 다시 와도 성공이어야 한다. 세션 행이 없을 때도 같이 끝낸다: 서명한 sid라 계정 파기 말고는 없어지지 않는다.
+     * 근거: design/api/authentication.md "로그아웃" (plasurf-docs PR #7)
+     */
+    @Transactional
+    public void logoutSession(UUID sessionId) {
+        memberSessionRepository.findByIdForUpdate(sessionId).ifPresent(session -> {
+            Instant now = clock.instant();
+            if (session.isUsableAt(now)) {
+                revoke(session, now);
+            }
+        });
+    }
+
+    /** 세션을 잠근 뒤에 부른다. 세션의 ACTIVE 토큰을 잠가 함께 폐기한다(잠금 순서 세션 → 토큰). */
+    private void revoke(MemberSession session, Instant now) {
+        session.revokeByLogout(now);
+        memberRefreshTokenRepository.findActiveBySessionIdForUpdate(session.getId()).ifPresent(token -> token.revoke(now));
+    }
+
+    /**
      * 근거: design/api/authentication.md "세션 사용 규칙" (다른 계정 소유이거나 없는 프로필은 404, 그 계정의 삭제된 프로필은 409)
      * 활성 계정에 활성 기본 프로필이 없으면 데이터가 깨진 것이라 500으로 둔다(GET /me/account와 같다).
      */

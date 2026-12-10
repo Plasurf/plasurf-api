@@ -48,7 +48,16 @@ public class MemberPrincipalResolver implements HandlerMethodArgumentResolver {
     @Override
     public MemberPrincipal resolveArgument(MethodParameter parameter, ModelAndViewContainer mavContainer,
             NativeWebRequest request, WebDataBinderFactory binderFactory) {
-        String header = request.getHeader(HttpHeaders.AUTHORIZATION);
+        return resolve(request.getHeader(HttpHeaders.AUTHORIZATION));
+    }
+
+    /**
+     * Authorization 헤더 값으로 같은 확인을 한다. 인자로 받을 수 없는 경로가 직접 부른다:
+     * 로그아웃은 갱신 쿠키가 없을 때만 Access JWT를 보므로(design/api/authentication.md "로그아웃"), 인자로 받으면 쿠키 요청도 JWT 검증에 걸린다.
+     *
+     * @param header 없으면 null
+     */
+    public MemberPrincipal resolve(String header) {
         if (header == null || !header.regionMatches(true, 0, BEARER, 0, BEARER.length())) {
             throw new ApiException(ErrorCode.AUTHENTICATION_REQUIRED);
         }
