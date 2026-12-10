@@ -1,10 +1,17 @@
 package com.plasurf.api.auth.service;
 
+import com.plasurf.api.auth.dto.ConsentDocumentResponse;
+import com.plasurf.api.auth.dto.SignupStatusResponse;
 import com.plasurf.api.auth.dto.StartedSignupSession;
 import com.plasurf.api.auth.entity.SignupSession;
+import com.plasurf.api.auth.repository.ConsentDocumentVersionRepository;
 import com.plasurf.api.auth.repository.SignupSessionRepository;
+import com.plasurf.api.common.error.ApiException;
+import com.plasurf.api.common.error.ErrorCode;
 import com.plasurf.api.common.token.RandomToken;
 import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class SignupSessionService {
 
     private final SignupSessionRepository signupSessionRepository;
+    private final ConsentDocumentVersionRepository consentDocumentVersionRepository;
     private final Clock clock;
 
     /**
@@ -27,5 +35,28 @@ public class SignupSessionService {
         RandomToken token = RandomToken.generate();
         SignupSession session = signupSessionRepository.save(SignupSession.start(token.hash(), clock.instant()));
         return new StartedSignupSession(token.value(), session.getExpiresAt());
+    }
+
+    /**
+     * 가입 쿠키의 세션과 지금 적용 중인 필수 동의 문서. 쿠키 없음, 모르는 토큰, 만료, 소비는 모두 같은 401이다.
+     * 근거: plasurf-docs design/api/authentication.md "회원 가입", "가입 진행 상태 조회"
+     */
+    @Transactional(readOnly = true)
+    public SignupStatusResponse findCurrent(String token) {
+        Instant now = clock.instant();
+        SignupSession session = findUsable(token, now);
+        List<ConsentDocumentResponse> consents = consentDocumentVersionRepository.findInEffectAt(now).stream()
+                .map(ConsentDocumentResponse::from)
+                .toList();
+        return SignupStatusResponse.beforeEmailVerification(session, consents);
+    }
+
+    private SignupSession findUsable(String token, Instant now) {
+        if (token == null || token.isEmpty()) {
+            throw new ApiException(ErrorCode.SIGNUP_SESSION_UNAVAILABLE);
+        }
+        return signupSessionRepository.findBySessionTokenHash(RandomToken.hashOf(token))
+                .filter(session -> session.isUsableAt(now))
+                .orElseThrow(() -> new ApiException(ErrorCode.SIGNUP_SESSION_UNAVAILABLE));
     }
 }
