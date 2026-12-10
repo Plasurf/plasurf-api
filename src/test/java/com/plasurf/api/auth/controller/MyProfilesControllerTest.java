@@ -116,20 +116,19 @@ class MyProfilesControllerTest {
         assertThat(photo.get("accessPath").asString()).isEqualTo("/profiles/" + profile + "/photo/" + media);
     }
 
+    /** 무작위 UUID면 정렬 없이도 우연히 맞을 수 있어(PR #44 리뷰) 고정 UUID를 큰 것부터 넣는다. */
     @Test
-    @DisplayName("같은 시각에 만든 프로필은 id 순서로 고정된다")
+    @DisplayName("같은 시각에 만든 프로필은 id 오름차순으로 고정된다")
     void breaksTiesById() throws Exception {
         UUID account = insertAccount();
         UUID main = insertProfile(account, true, "ACTIVE", NOW, null);
-        List<String> others = new ArrayList<>();
-        for (int i = 0; i < 3; i++) {
-            others.add(insertProfile(account, false, "ACTIVE", NOW.minus(Duration.ofDays(1)), null).toString());
-        }
-        others.sort(null);
+        List<UUID> others = List.of(UUID.fromString("00000000-0000-7000-8000-000000000003"),
+                UUID.fromString("00000000-0000-7000-8000-000000000002"), UUID.fromString("00000000-0000-7000-8000-000000000001"));
+        others.forEach(id -> insertProfile(id, account, false, "ACTIVE", NOW.minus(Duration.ofDays(1)), null));
 
         List<String> listed = ids(json.readTree(get(bearer(account, main)).body()).get("items"));
 
-        assertThat(listed.subList(1, 4)).isEqualTo(others);
+        assertThat(listed).containsExactly(main.toString(), others.get(2).toString(), others.get(1).toString(), others.get(0).toString());
     }
 
     @Test
@@ -176,11 +175,14 @@ class MyProfilesControllerTest {
     }
 
     private UUID insertProfile(UUID account, boolean isDefault, String status, Instant createdAt, String nickname) {
-        UUID id = UUID.randomUUID();
+        return insertProfile(UUID.randomUUID(), account, isDefault, status, createdAt, nickname);
+    }
+
+    private UUID insertProfile(UUID id, UUID account, boolean isDefault, String status, Instant createdAt, String nickname) {
         boolean active = status.equals("ACTIVE");
         jdbc.update("INSERT INTO profiles (id, account_id, status, is_default, username, nickname, visibility, deleted_at, created_at, updated_at) "
                         + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                id, account, status, isDefault, active ? "u" + id.toString().substring(0, 8) : null, active ? nickname : null,
+                id, account, status, isDefault, active ? "u" + id.toString().substring(24) : null, active ? nickname : null,
                 active ? "PUBLIC" : null, active ? null : ts(NOW), ts(createdAt), ts(createdAt));
         return id;
     }
