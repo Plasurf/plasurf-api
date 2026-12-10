@@ -3,6 +3,7 @@ package com.plasurf.api.common.error;
 import com.plasurf.api.common.web.CacheHeaders;
 import com.plasurf.api.common.web.RequestIdFilter;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -42,7 +43,7 @@ public class GlobalExceptionHandler {
             long seconds = wait.toSeconds() + (wait.toNanosPart() > 0 ? 1 : 0);
             headers.set(HttpHeaders.RETRY_AFTER, Long.toString(Math.max(seconds, 0)));
         });
-        return respond(e.status(), e.code(), e.clientMessage(), request, headers);
+        return respond(e.status(), e.code(), e.clientMessage(), e.fieldErrors(), request, headers);
     }
 
     /** 문서: 필수 값이 빠졌거나 값의 타입이 틀리면 공통 400 VALIDATION_FAILED. */
@@ -85,14 +86,14 @@ public class GlobalExceptionHandler {
     }
 
     private ResponseEntity<ErrorResponse> respond(ErrorCode code, HttpServletRequest request, HttpHeaders headers) {
-        return respond(code.status(), code.name(), code.message(), request, headers);
+        return respond(code.status(), code.name(), code.message(), null, request, headers);
     }
 
-    private ResponseEntity<ErrorResponse> respond(
-            HttpStatus status, String code, String message, HttpServletRequest request, HttpHeaders headers) {
+    private ResponseEntity<ErrorResponse> respond(HttpStatus status, String code, String message,
+            List<ErrorResponse.FieldError> fieldErrors, HttpServletRequest request, HttpHeaders headers) {
         // 문서: 오류 응답에는 Cache-Control: private, no-store
         headers.setCacheControl(CacheHeaders.PRIVATE_NO_STORE);
-        ErrorResponse body = ErrorResponse.of(code, message, RequestIdFilter.current(request));
+        ErrorResponse body = new ErrorResponse(code, message, RequestIdFilter.current(request), fieldErrors, null);
         return ResponseEntity.status(status).headers(headers).body(body);
     }
 }

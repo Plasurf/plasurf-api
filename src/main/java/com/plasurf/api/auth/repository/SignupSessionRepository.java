@@ -20,4 +20,12 @@ public interface SignupSessionRepository extends JpaRepository<SignupSession, UU
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from SignupSession s where s.id = :id")
     Optional<SignupSession> lockById(UUID id);
+
+    /**
+     * 쿠키의 세션 행을 FOR UPDATE로 잠가 읽는다. 같은 가입 쿠키의 완료를 한 번에 하나만 하려고 쓴다.
+     * 이 트랜잭션에서 세션을 처음 읽을 때 불러야 한다. 이미 읽은 세션이면 Hibernate가 잠금을 걸고도 읽어 둔 객체를 돌려준다.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from SignupSession s where s.sessionTokenHash = :sessionTokenHash")
+    Optional<SignupSession> lockBySessionTokenHash(byte[] sessionTokenHash);
 }

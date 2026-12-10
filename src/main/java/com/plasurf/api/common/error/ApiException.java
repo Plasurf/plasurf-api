@@ -1,6 +1,7 @@
 package com.plasurf.api.common.error;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.http.HttpStatus;
 
@@ -15,9 +16,11 @@ public class ApiException extends RuntimeException {
     private final String clientMessage;
     /** 다시 요청할 수 있을 때까지 남은 시간. 알 때만 둔다. 응답의 Retry-After가 된다. */
     private final Duration retryAfter;
+    /** 입력 필드별 오류. 있을 때만 둔다. 응답의 fieldErrors가 된다. */
+    private final List<ErrorResponse.FieldError> fieldErrors;
 
     public ApiException(HttpStatus status, String code, String clientMessage) {
-        this(status, code, clientMessage, null);
+        this(status, code, clientMessage, null, null);
     }
 
     public ApiException(ErrorCode errorCode) {
@@ -26,15 +29,22 @@ public class ApiException extends RuntimeException {
 
     /** 근거: plasurf-docs design/api/README.md "오류와 재시도" (429는 재시도 가능 시점을 제공할 수 있으면 Retry-After 전달) */
     public ApiException(ErrorCode errorCode, Duration retryAfter) {
-        this(errorCode.status(), errorCode.name(), errorCode.message(), retryAfter);
+        this(errorCode.status(), errorCode.name(), errorCode.message(), retryAfter, null);
     }
 
-    private ApiException(HttpStatus status, String code, String clientMessage, Duration retryAfter) {
+    /** 근거: plasurf-docs design/api/README.md "비밀번호와 사용자명 오류" (fieldErrors의 password, username 항목) */
+    public ApiException(ErrorCode errorCode, String field, String fieldCode) {
+        this(errorCode.status(), errorCode.name(), errorCode.message(), null, List.of(new ErrorResponse.FieldError(field, fieldCode)));
+    }
+
+    private ApiException(HttpStatus status, String code, String clientMessage, Duration retryAfter,
+            List<ErrorResponse.FieldError> fieldErrors) {
         super(code);
         this.status = status;
         this.code = code;
         this.clientMessage = clientMessage;
         this.retryAfter = retryAfter;
+        this.fieldErrors = fieldErrors;
     }
 
     public HttpStatus status() {
@@ -51,5 +61,10 @@ public class ApiException extends RuntimeException {
 
     public Optional<Duration> retryAfter() {
         return Optional.ofNullable(retryAfter);
+    }
+
+    /** 없으면 null이라 응답에서 fieldErrors가 빠진다. */
+    public List<ErrorResponse.FieldError> fieldErrors() {
+        return fieldErrors;
     }
 }

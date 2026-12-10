@@ -16,8 +16,8 @@ import org.hibernate.annotations.UuidGenerator;
 /**
  * 가입이 끝나기 전 이메일 확인과 최종 제출을 묶는 임시 세션. 근거: plasurf-docs design/data-model.md signup_sessions
  *
- * provider_subject(소셜 가입)는 그 기능을 만들 때 매핑한다. provider와 consumed_at은 조회 판단에 필요해 읽기만 한다.
- * 이 앱이 만드는 행에서는 둘 다 NULL이다(소셜 가입과 가입 완료가 아직 없다).
+ * provider_subject(소셜 가입)는 그 기능을 만들 때 매핑한다. provider는 조회 판단에 필요해 읽기만 한다.
+ * provider는 이 앱이 만드는 행에서 NULL이다(소셜 가입이 아직 없다). consumed_at은 가입 완료가 쓴다.
  * 만료된 행은 worker-expire(plasurf-infra)가 지운다. 조회할 때는 expires_at을 직접 비교해야 한다.
  */
 @Entity
@@ -47,7 +47,7 @@ public class SignupSession {
     @Column(insertable = false, updatable = false)
     private String provider;
 
-    @Column(insertable = false, updatable = false)
+    @Column(insertable = false)
     private Instant consumedAt;
 
     private SignupSession(byte[] sessionTokenHash, Instant createdAt) {
@@ -70,6 +70,11 @@ public class SignupSession {
      */
     public boolean isUsableAt(Instant now) {
         return consumedAt == null && now.isBefore(expiresAt);
+    }
+
+    /** 가입 완료가 계정 생성과 같은 트랜잭션에서 부른다. 근거: design/authentication.md "회원 가입과 동의" 2 */
+    public void consume(Instant now) {
+        consumedAt = now.truncatedTo(ChronoUnit.MICROS);
     }
 
     /** 근거: plasurf-docs design/authentication.md "회원 가입과 동의" (소셜 가입이면 임시 세션에 제공자를 기록한다) */

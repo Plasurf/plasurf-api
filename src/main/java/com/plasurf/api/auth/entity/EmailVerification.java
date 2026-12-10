@@ -81,7 +81,7 @@ public class EmailVerification {
     @Column(insertable = false)
     private Instant verifiedAt;
 
-    @Column(insertable = false, updatable = false)
+    @Column(insertable = false)
     private Instant consumedAt;
 
     private Instant invalidatedAt;
@@ -182,5 +182,10 @@ public class EmailVerification {
      */
     public boolean hasUsableVerification() {
         return verifiedAt != null && invalidatedAt == null && consumedAt == null;
+    }
+
+    /** 가입 완료가 계정 생성과 같은 트랜잭션에서 부른다. 근거: design/authentication.md "회원 가입과 동의" 2 */
+    public void consume(Instant now) {
+        consumedAt = now.truncatedTo(ChronoUnit.MICROS);
     }
 }
