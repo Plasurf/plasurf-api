@@ -1,5 +1,6 @@
 package com.plasurf.api.auth.service;
 
+import com.plasurf.api.auth.dto.AccessSessionResponse;
 import com.plasurf.api.auth.dto.IssuedLogin;
 import com.plasurf.api.auth.dto.RefreshedSession;
 import com.plasurf.api.auth.entity.Account;
@@ -145,6 +146,37 @@ public class MemberSessionService {
     private void revoke(MemberSession session, Instant now) {
         session.revokeByLogout(now);
         memberRefreshTokenRepository.findActiveBySessionIdForUpdate(session.getId()).ifPresent(token -> token.revoke(now));
+    }
+
+    /**
+     * 현재 탭의 행위 프로필을 바꿔 그 프로필의 Access JWT를 발급한다. 근거: design/api/authentication.md "현재 탭의 프로필 전환"(plasurf-docs 611036d),
+     * "세션 사용 규칙"
+     *
+     * 세션은 읽기만 하고 잠그지 않는다: 전환은 세션 유휴 만료, last_seen_at, 갱신 토큰을 바꾸지 않는다(문서). 바꾸는 것이 없으니
+     *   로그아웃과 동시에 와도 지킬 순서가 없다. 로그아웃 직전에 읽어 발급한 토큰은 로그아웃 뒤 남는 다른 Access JWT와 같이 만료(최대 5분)까지 쓸 수 있다.
+     * 오류 순서는 갱신과 같다: 세션, 계정(401) → 프로필(404, 409). 계정은 해석기(MemberPrincipalResolver)가 이미 봤지만
+     *   발급에 쓸 현재 auth_version을 이 트랜잭션에서 읽으면서 상태도 다시 본다.
+     * 만료는 갱신과 같이 지금 + 5분과 세션 만료 중 이른 시각이다(AccessTokenIssuer). 세션을 늘리지 않으므로 세션 만료가 가까우면 그만큼 짧다.
+     * 값을 돌려주는 이유: JWT는 저장하지 않아 여기서 돌려주지 않으면 응답에 실을 방법이 없다(조회 메서드는 MyAccountService.find처럼 응답 DTO를 돌려준다).
+     *
+     * @param sessionId 요청 Access JWT의 sid
+     * @param tokenAuthVersion 요청 Access JWT의 auth_version(해석기가 확인한 값)
+     */
+    @Transactional(readOnly = true)
+    public AccessSessionResponse switchProfile(UUID accountId, UUID sessionId, long tokenAuthVersion, UUID requestedProfileId) {
+        Instant now = clock.instant();
+        MemberSession session = memberSessionRepository.findById(sessionId)
+                .filter(found -> found.getAccountId().equals(accountId) && found.isUsableAt(now))
+                .orElseThrow(MemberSessionService::sessionUnavailable);
+        // 요청 토큰의 버전과 지금 계정의 버전이 같아야 발급한다. 해석기가 확인한 뒤 버전이 올라갔으면(비밀번호 변경 등으로 기존 토큰 무효화)
+        //   옛 토큰으로 새 버전의 토큰을 받는 길이 되므로 401이다(PR #42 리뷰).
+        Account account = accountRepository.findById(accountId).filter(Account::isActive)
+                .filter(found -> found.getAuthVersion() == tokenAuthVersion)
+                .orElseThrow(MemberSessionService::sessionUnavailable);
+        UUID profileId = chooseProfile(accountId, requestedProfileId);
+        AccessTokenIssuer.AccessToken access =
+                accessTokenIssuer.issue(accountId, sessionId, profileId, tokenAuthVersion, now, session.expiresAt());
+        return new AccessSessionResponse(access.value(), access.expiresAt(), profileId);
     }
 
     /**

@@ -26,7 +26,7 @@ class MemberStateTest {
     void acceptsActiveMember() {
         MemberState state = new MemberState("ACTIVE", 2L, account, "ACTIVE");
 
-        assertThat(state.toPrincipal(token)).isEqualTo(new MemberPrincipal(account, session, profile));
+        assertThat(state.toPrincipal(token)).isEqualTo(new MemberPrincipal(account, session, profile, token.authVersion()));
     }
 
     @Test
