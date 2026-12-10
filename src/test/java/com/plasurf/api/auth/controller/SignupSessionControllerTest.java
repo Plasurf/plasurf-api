@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -33,6 +34,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.cors.DefaultCorsProcessor;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -43,7 +45,11 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "plasurf.allowed-origins=" + SignupSessionControllerTest.ALLOWED_ORIGIN)
+        properties = {
+            "plasurf.allowed-origins=" + SignupSessionControllerTest.ALLOWED_ORIGIN,
+            // Spring CORS 처리기의 DEBUG 로그에도 Origin 원문이 남지 않는지 보려고 켠다.
+            "logging.level.org.springframework.web.cors=DEBUG"
+        })
 @Import({PostgresTestDatabase.class, SignupSessionControllerTest.FixedClock.class})
 @DisplayName("가입 세션 시작")
 class SignupSessionControllerTest {
@@ -167,7 +173,11 @@ class SignupSessionControllerTest {
 
         /** 리뷰 지적 확인용 회귀 테스트: 형식이 깨진 Origin도 Spring 기본 403이 아니라 공통 오류 형식이어야 한다. */
         @ParameterizedTest
-        @ValueSource(strings = {"null", "http://[bad", "not a url"})
+        @ValueSource(strings = {
+            "null", "http://[bad", "not a url",
+            // Spring이 Origin을 URI로 읽다 실패하는 값. 기본 처리는 본문 "Invalid CORS request"를 직접 쓴다.
+            "http://example.com:abc", "http://exa mple.com", "http://example.com:-1", "http://%zz", "http://a b@evil.example"
+        })
         @DisplayName("Origin 형식이 깨졌을 때도 공통 오류 형식이다")
         void malformedOrigin(String origin) throws Exception {
             assertForbidden(send(start(origin)));
@@ -189,10 +199,13 @@ class SignupSessionControllerTest {
     /** 기준: docs/code-guide.md "9. 로그" (이메일, 인증 비밀을 로그에 남기지 않는다). Origin 헤더에는 무엇이든 담을 수 있다. */
     @Test
     @ExtendWith(OutputCaptureExtension.class)
-    @DisplayName("거절한 Origin이 출처 형식이 아니면 그 원문을 로그에 남기지 않는다")
+    @DisplayName("거절한 Origin이 출처 형식이 아니면 preflight와 실제 요청 모두 DEBUG 로그까지 원문을 남기지 않는다")
     void doesNotLogMalformedOrigin(CapturedOutput output) throws Exception {
+        assertThat(LoggerFactory.getLogger(DefaultCorsProcessor.class).isDebugEnabled()).isTrue();
         assertThat(send(start("http://evil.example/path?email=leak@example.com")).statusCode()).isEqualTo(403);
         assertThat(send(start("http://user:secret-pw@evil.example")).statusCode()).isEqualTo(403);
+        assertThat(send(preflight("http://evil.example/p?email=leak@example.com")).statusCode()).isEqualTo(403);
+        assertThat(send(preflight("http://a b@leak@example.com")).statusCode()).isEqualTo(403);
 
         assertThat(output.getAll())
                 .doesNotContain("leak@example.com")
@@ -217,6 +230,16 @@ class SignupSessionControllerTest {
     @DisplayName("허용하지 않은 출처의 preflight에는 CORS 헤더를 붙이지 않는다")
     void preflightFromOtherOrigin() throws Exception {
         HttpResponse<String> res = send(preflight("http://evil.test"));
+
+        assertThat(res.statusCode()).isEqualTo(403);
+        assertThat(res.headers().map().keySet()).noneMatch(name -> name.toLowerCase().startsWith("access-control-"));
+    }
+
+    /** preflight 거절은 Spring 기본 응답으로 둔다(CorsConfig). 파싱에 실패하는 Origin에서도 500이 나지 않아야 한다. */
+    @Test
+    @DisplayName("형식이 깨진 Origin의 preflight는 CORS 헤더 없이 403이다")
+    void preflightFromMalformedOrigin() throws Exception {
+        HttpResponse<String> res = send(preflight("http://example.com:abc"));
 
         assertThat(res.statusCode()).isEqualTo(403);
         assertThat(res.headers().map().keySet()).noneMatch(name -> name.toLowerCase().startsWith("access-control-"));

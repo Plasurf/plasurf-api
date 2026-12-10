@@ -5,6 +5,8 @@ import com.plasurf.api.common.error.ErrorCode;
 import com.plasurf.api.common.web.AllowedOrigins;
 import com.plasurf.api.common.web.ApiPaths;
 import com.plasurf.api.common.web.RequestIdFilter;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,6 +18,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.http.server.ServerHttpResponse;
 import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsUtils;
 import org.springframework.web.cors.DefaultCorsProcessor;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
@@ -69,29 +72,54 @@ class CorsConfig implements WebMvcConfigurer {
     /**
      * Spring 기본 처리는 거절할 때 403과 본문 "Invalid CORS request"를 직접 써서 공통 오류 형식을 건너뛴다.
      * 실제 요청은 예외를 던져 GlobalExceptionHandler가 403 FORBIDDEN 본문과 Cache-Control을 붙이게 한다.
-     * preflight는 기본 처리(CORS 헤더 없는 403)를 그대로 둔다. preflight에서 던지면 컨트롤러 밖(PreFlightHandler)이라
+     * preflight는 기본 거절(CORS 헤더 없는 403)을 그대로 쓴다. preflight에서 던지면 컨트롤러 밖(PreFlightHandler)이라
      * 예외 처리기가 받지 못해 500이 된다(테스트로 확인). 브라우저는 preflight 본문을 읽지 않는다.
+     * 거절 로그는 여기서만 남긴다. Spring의 거절 DEBUG 로그는 Origin 원문을 찍어서 그 경로를 타지 않는다 (docs/code-guide.md "9. 로그").
      */
     static class RejectingCorsProcessor extends DefaultCorsProcessor {
 
         private static final Logger log = LoggerFactory.getLogger(RejectingCorsProcessor.class);
 
+        /**
+         * Spring은 Origin을 URI로 읽다 실패하면 handleInternal을 거치지 않고 기본 거절(text 403)로 간다
+         * (spring-web 7.1.0 processRequest, CorsUtils.isCorsRequest의 IllegalArgumentException). 실제 요청은 그 전에 막는다.
+         */
         @Override
-        protected boolean handleInternal(ServerHttpRequest request, ServerHttpResponse response,
-                CorsConfiguration config, boolean preFlightRequest) throws IOException {
-            if (!preFlightRequest && checkOrigin(config, request.getHeaders().getOrigin()) == null) {
-                throw new ApiException(ErrorCode.FORBIDDEN);
+        public boolean processRequest(CorsConfiguration config, HttpServletRequest request, HttpServletResponse response)
+                throws IOException {
+            if (config != null && !CorsUtils.isPreFlightRequest(request) && isMalformedOrigin(request)) {
+                throw reject(request.getHeader(HttpHeaders.ORIGIN));
             }
-            return super.handleInternal(request, response, config, preFlightRequest);
+            return super.processRequest(config, request, response);
         }
 
         @Override
-        protected String checkOrigin(CorsConfiguration config, String requestOrigin) {
-            String allowed = super.checkOrigin(config, requestOrigin);
-            if (allowed == null && requestOrigin != null) {
-                log.warn("허용하지 않은 출처의 CORS 요청을 거절했다: origin={}", AllowedOrigins.forLog(requestOrigin));
+        protected boolean handleInternal(ServerHttpRequest request, ServerHttpResponse response,
+                CorsConfiguration config, boolean preFlightRequest) throws IOException {
+            String origin = request.getHeaders().getOrigin();
+            if (checkOrigin(config, origin) != null) {
+                return super.handleInternal(request, response, config, preFlightRequest);
             }
-            return allowed;
+            ApiException rejected = reject(origin);
+            if (!preFlightRequest) {
+                throw rejected;
+            }
+            rejectRequest(response);
+            return false;
+        }
+
+        private static boolean isMalformedOrigin(HttpServletRequest request) {
+            try {
+                CorsUtils.isCorsRequest(request);
+                return false;
+            } catch (IllegalArgumentException e) {
+                return true;
+            }
+        }
+
+        private static ApiException reject(String origin) {
+            log.warn("허용하지 않은 출처의 CORS 요청을 거절했다: origin={}", AllowedOrigins.forLog(origin));
+            return new ApiException(ErrorCode.FORBIDDEN);
         }
     }
 }
