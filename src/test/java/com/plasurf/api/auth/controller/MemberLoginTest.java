@@ -11,6 +11,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.plasurf.api.auth.controller.MemberSessionControllerTest.MovableClock;
+import com.plasurf.api.auth.service.LoginConcurrencyLimiter;
 import com.plasurf.api.auth.service.LoginThrottleDigester;
 import com.plasurf.api.auth.service.PasswordHasher;
 import com.plasurf.api.support.PostgresTestDatabase;
@@ -72,6 +73,9 @@ class MemberLoginTest {
     /** 차단과 동시 요청에서 비밀번호 검증 횟수를 세려고 감싼다. 해시와 검증 동작은 그대로다. */
     @MockitoSpyBean
     PasswordHasher passwordHasher;
+
+    @Autowired
+    LoginConcurrencyLimiter concurrencyLimiter;
 
     @Autowired
     LoginThrottleDigester digester;
@@ -158,6 +162,49 @@ class MemberLoginTest {
 
         assertThat(statuses).containsExactly(401, 401, 401, 401, 401, 429, 429, 429);
         verify(passwordHasher, times(5)).matches(any(), any());
+    }
+
+    @Test
+    @DisplayName("같은 이메일을 출처 8곳에서 동시에 보내도 이메일 잠금으로 검증은 5번이다")
+    void limitsConcurrentAttemptsAcrossSources() throws Exception {
+        insertProfile(insertMember(EMAIL, "ACTIVE", PASSWORD));
+        clearInvocations(passwordHasher);
+
+        List<CompletableFuture<HttpResponse<String>>> sent = IntStream.range(0, 8)
+                .mapToObj(i -> http.sendAsync(HttpRequest.newBuilder(URI.create("http://" + LOCAL + ":" + port + "/api/v1/auth/session"))
+                        .header("Content-Type", "application/json").header("Origin", ORIGIN)
+                        .header("X-Forwarded-For", "198.51.100." + (i + 1) + ", 10.0.0.1")
+                        .POST(HttpRequest.BodyPublishers.ofString(body(EMAIL, "wrong password"))).build(), HttpResponse.BodyHandlers.ofString()))
+                .toList();
+        List<Integer> statuses = sent.stream().map(CompletableFuture::join).map(HttpResponse::statusCode).sorted().toList();
+
+        assertThat(statuses).containsExactly(401, 401, 401, 401, 401, 429, 429, 429);
+        verify(passwordHasher, times(5)).matches(any(), any());
+    }
+
+    @Test
+    @DisplayName("동시 처리 자리가 2초 안에 나지 않으면 DB를 쓰지 않고 429와 Retry-After 1이다")
+    void rejectsWhenBusy() throws Exception {
+        insertProfile(insertMember(EMAIL, "ACTIVE", PASSWORD));
+        clearInvocations(passwordHasher);
+        int held = 0;
+        try {
+            while (held < 4 && concurrencyLimiter.tryAcquire()) {
+                held++;
+            }
+
+            HttpResponse<String> busy = login(body(EMAIL, PASSWORD));
+
+            assertError(busy, 429, "LOGIN_RATE_LIMITED");
+            assertThat(busy.headers().firstValue("Retry-After")).contains("1");
+            verify(passwordHasher, never()).matches(any(), any());
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM login_throttles", Integer.class)).isZero();
+        } finally {
+            for (int i = 0; i < held; i++) {
+                concurrencyLimiter.release();
+            }
+        }
+        assertThat(held).isEqualTo(4);
     }
 
     @Test

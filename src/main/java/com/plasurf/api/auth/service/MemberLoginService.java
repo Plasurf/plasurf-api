@@ -9,6 +9,7 @@ import com.plasurf.api.auth.repository.PasswordCredentialRepository;
 import com.plasurf.api.common.error.ApiException;
 import com.plasurf.api.common.error.ErrorCode;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -24,6 +25,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  *   같은 키의 시도는 앞 시도의 커밋을 기다린 뒤 차단을 확인하므로, 동시에 와도 검증은 차단 기준 횟수까지만 일어난다.
  * 401은 트랜잭션이 커밋된 뒤에 던진다. 안에서 던지면 실패 기록도 롤백된다.
  * 대가: 잠금을 쥔 채 Argon2id 검증(수십 ms)을 하므로 그동안 DB 연결 하나를 붙잡는다. 같은 출처의 동시 로그인도 한 줄로 선다.
+ *   그래서 트랜잭션(DB 연결)을 열기 전에 LoginConcurrencyLimiter로 인스턴스당 동시 로그인 수를 제한한다.
  * 범위: 탈퇴 예약 계정의 409 WITHDRAWAL_PENDING과 복구 쿠키는 탈퇴 기능과 함께 만든다(이슈 #35). 그때까지 ACTIVE가 아니면 모두 401이다.
  * 시각은 잠금을 얻은 뒤에 Clock에서 읽는다(앞 시도를 기다린 시간만큼 늦을 수 있어서).
  */
@@ -38,6 +40,10 @@ public class MemberLoginService {
     private final MemberSessionService memberSessionService;
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
+    private final LoginConcurrencyLimiter concurrencyLimiter;
+
+    /** 동시 처리 자리를 기다리다 넘친 요청의 Retry-After. 차단이 아니라 순간 혼잡이라 짧게 둔다. */
+    private static final Duration BUSY_RETRY_AFTER = Duration.ofSeconds(1);
 
     /** 로그인으로 발급한 토큰과 기본 프로필. 토큰 원문은 IssuedLogin.toString이 가린다. */
     public record SignedIn(UUID profileId, IssuedLogin login) {
@@ -46,7 +52,15 @@ public class MemberLoginService {
     public SignedIn login(String rawEmail, String password, SourceAddress source) {
         String email = EmailVerification.normalizeEmail(rawEmail);
         LoginThrottleService.Keys keys = loginThrottleService.keysOf(email, source);
-        SignedIn signedIn = transactionTemplate.execute(status -> attempt(email, password, keys));
+        if (!concurrencyLimiter.tryAcquire()) {
+            throw new ApiException(ErrorCode.LOGIN_RATE_LIMITED, BUSY_RETRY_AFTER);
+        }
+        SignedIn signedIn;
+        try {
+            signedIn = transactionTemplate.execute(status -> attempt(email, password, keys));
+        } finally {
+            concurrencyLimiter.release();
+        }
         if (signedIn == null) {
             throw new ApiException(ErrorCode.INVALID_CREDENTIALS);
         }
