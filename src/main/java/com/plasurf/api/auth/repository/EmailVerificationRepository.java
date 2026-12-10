@@ -38,29 +38,17 @@ public interface EmailVerificationRepository extends JpaRepository<EmailVerifica
     @Query(value = "SELECT 1 FROM pg_advisory_xact_lock(:key)", nativeQuery = true)
     Integer lockSignupEmail(long key);
 
-    /** 이 가입 세션에서 활성화된 뒤 무효화되지 않은 코드. 활성화를 세션 행 잠금 안에서만 하므로 많아야 하나다. */
+    /**
+     * 이 가입 세션에서 활성화된 뒤 무효화되지 않은 코드. 활성화를 세션 행 잠금 안에서만 하므로 많아야 하나다.
+     * 확인한 행도 돌려준다. 그래서 새 코드를 활성화하면 이전 확인 결과도 함께 무효화된다.
+     * 직접 정함(2026-12-10, C4 작업 지시): 같은 이메일이어도 새 코드를 요청했다면 새 확인을 받는다. 단순하고 안전하다.
+     */
     @Query("""
             select v from EmailVerification v
             where v.purpose = 'SIGNUP' and v.targetId = :signupSessionId
               and v.issuedAt is not null and v.invalidatedAt is null
             """)
     List<EmailVerification> findIssuedForSignup(UUID signupSessionId);
-
-    default Optional<EmailVerification> findAwaitingForSignup(UUID signupSessionId, Instant now) {
-        return findIssuedForSignup(signupSessionId).stream()
-                .filter(verification -> verification.isAwaitingVerificationAt(now))
-                .findFirst();
-    }
-
-    /**
-     * 가입에 쓸 수 있는 확인 결과. findIssuedForSignup은 확인한 행도 돌려주므로 새 코드를 활성화하면 이 결과도 무효화된다.
-     * 직접 정함(2026-12-10, C4 작업 지시): 같은 이메일이어도 새 코드를 요청했다면 새 확인을 받는다. 단순하고 안전하다.
-     */
-    default Optional<EmailVerification> findVerifiedForSignup(UUID signupSessionId) {
-        return findIssuedForSignup(signupSessionId).stream()
-                .filter(EmailVerification::hasUsableVerification)
-                .findFirst();
-    }
 
     /**
      * 코드 확인 동안 행을 FOR UPDATE로 잠근다.
