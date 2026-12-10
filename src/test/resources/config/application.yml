@@ -14,3 +14,5 @@ plasurf:
     sender: fake
   # Access JWT 서명 키. 32바이트 이상. 테스트 전용 값이다.
   access-token-signing-key: test-only-access-token-signing-key-000000
+  # 로그인 실패 집계 HMAC 키. 32바이트 이상. 테스트 전용 값이다.
+  login-throttle-hmac-key: test-only-login-throttle-hmac-key-00000000

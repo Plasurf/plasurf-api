@@ -41,6 +41,9 @@ public enum ErrorCode {
     ACCESS_TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED, "로그인 정보가 만료됐습니다."),
     SESSION_UNAVAILABLE(HttpStatus.UNAUTHORIZED, "로그인 정보를 확인할 수 없습니다. 다시 로그인해 주세요."),
     PROFILE_UNAVAILABLE(HttpStatus.CONFLICT, "사용할 수 없는 프로필입니다."),
+    // 근거: design/api/authentication.md "이메일과 비밀번호로 로그인", design/authentication.md "로그인 실패 제한"(plasurf-docs PR #5).
+    // 메시지는 문서에 없어 정했다. 이메일 차단인지 출처 차단인지 말하지 않는다.
+    LOGIN_RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "로그인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요."),
     NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 대상을 찾을 수 없습니다."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식입니다."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 요청 형식입니다."),

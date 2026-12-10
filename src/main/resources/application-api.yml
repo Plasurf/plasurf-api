@@ -17,6 +17,10 @@ plasurf:
   # 회원 Access JWT(HS256) 서명 키. 32바이트 이상. 기본값을 두지 않아 빠지거나 짧으면 시작할 때 실패한다.
   # 운영 값은 Secret Manager의 토큰 서명 키, 로컬 값은 .env(.env.example). 근거: common/token/AccessTokenIssuer
   access-token-signing-key: ${PLASURF_ACCESS_TOKEN_SIGNING_KEY}
+
+  # 로그인 실패 집계(login_throttles.scope_key)의 HMAC 키. 다른 용도와 나눈 전용 키, 32바이트 이상. 기본값이 없어 빠지면 시작할 때 실패한다.
+  # 운영 값은 Secret Manager, 로컬 값은 .env(.env.example). 근거: auth/service/LoginThrottleDigester
+  login-throttle-hmac-key: ${PLASURF_LOGIN_THROTTLE_HMAC_KEY}
   mail:
     # 쓸 메일 발송기. fake면 보내지 않고 메모리에만 둔다(로컬). 값이 없으면 발송이 늘 503으로 실패한다.
     # 운영 발송기(SES)는 별도 작업이다. 근거: infra/mail/InMemoryEmailCodeSender
