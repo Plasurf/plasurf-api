@@ -207,6 +207,20 @@ class LoginThrottleServiceTest {
         assertThat(row("SOURCE", keys.source()).get("failure_count")).isEqualTo(4);
     }
 
+    @Test
+    @DisplayName("늦은 시각의 실패가 먼저 반영돼도 마지막 실패 시각과 정리 시각은 뒤로 가지 않는다")
+    void keepsLatestFailureTimeWhenOutOfOrder() {
+        Instant later = T.plusSeconds(10);
+        fail(keys, 1, later);
+
+        fail(keys, 1, T);
+
+        Map<String, Object> row = row("ACCOUNT", keys.account());
+        assertThat(row.get("failure_count")).isEqualTo(2);
+        assertThat(instant(row, "last_failed_at")).isEqualTo(later);
+        assertThat(instant(row, "expires_at")).isEqualTo(later.plus(Duration.ofHours(24)));
+    }
+
     private void fail(LoginThrottleService.Keys target, int times, Instant at) {
         for (int i = 0; i < times; i++) {
             service.recordFailure(target, at);
