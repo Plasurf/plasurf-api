@@ -42,7 +42,7 @@ import tools.jackson.databind.json.JsonMapper;
  * 갱신 테스트(MemberSessionControllerTest)와 클래스를 나눈 이유: 로그인, 로그아웃이 같은 테스트 클래스에 동시에 들어가는 중이라 충돌을 줄인다.
  * 토큰 자체의 검증(만료, 서명, 계정 상태, 토큰 프로필)은 MyAccountControllerTest가 본다. 여기서는 전환의 처리 조건을 본다.
  * 주의: Access JWT와 갱신 토큰 원문이 실패 출력에 나오지 않게, 토큰은 클레임과 고정 설명으로 확인한다.
- * 기준: plasurf-docs fc9ca35 design/api/authentication.md "현재 탭의 프로필 전환", "세션 사용 규칙",
+ * 기준: plasurf-docs 611036d design/api/authentication.md "현재 탭의 프로필 전환", "세션 사용 규칙",
  *       design/api/openapi/member/authentication.yaml switchActiveProfile, AccessSession
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -179,6 +179,25 @@ class MemberSessionProfileSwitchTest {
 
         assertThat(rejected).isNotNull();
         assertThat(rejected.code()).isEqualTo("SESSION_UNAVAILABLE");
+    }
+
+    /**
+     * 세션은 살아 있지만 다른 계정의 것인 경우. 서명된 토큰에서는 sid와 sub가 어긋나지 않아 HTTP로 만들 수 없으므로 서비스를 직접 부른다.
+     * 근거: plasurf-docs 611036d "다른 계정의 세션이면 401 SESSION_UNAVAILABLE"(PR #42 리뷰)
+     */
+    @Test
+    @DisplayName("사용 가능한 세션이라도 다른 계정의 세션이면 발급하지 않고 401 SESSION_UNAVAILABLE")
+    void rejectsSessionOfAnotherAccount() {
+        Login owner = login();
+        Login other = login();
+        Map<String, Object> before = sessionRow(owner);
+
+        ApiException rejected = catchThrowableOfType(ApiException.class,
+                () -> memberSessionService.switchProfile(other.account(), owner.session(), 1L, other.profile()));
+
+        assertThat(rejected).isNotNull();
+        assertThat(rejected.code()).isEqualTo("SESSION_UNAVAILABLE");
+        assertThat(sessionRow(owner)).as("세션 행").isEqualTo(before);
     }
 
     /** 만료 시각 정각부터 발급할 수 없다(MemberSession.isUsableAt). 경계로 정각을 쓴다. */
