@@ -7,7 +7,8 @@ import org.springframework.http.HttpStatus;
  *
  * VALIDATION_FAILED: plasurf-docs design/api/README.md "오류와 재시도"
  * SIGNUP_SESSION_UNAVAILABLE: plasurf-docs design/api/authentication.md "회원 가입"
- * EMAIL_CHALLENGE_*: plasurf-docs design/api/README.md "이메일 코드 오류"
+ * EMAIL_CHALLENGE_*, EMAIL_CODE_INVALID: plasurf-docs design/api/README.md "이메일 코드 오류"
+ * SIGNUP_EMAIL_IN_USE: plasurf-docs design/api/authentication.md "가입 인증 코드 확인"
  * 나머지: 문서에 코드가 없어 HTTP 상태 이름으로 정했다 (2026-12-09 결정, FORBIDDEN은 2026-12-10).
  */
 public enum ErrorCode {
@@ -21,6 +22,12 @@ public enum ErrorCode {
     EMAIL_CHALLENGE_RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "인증 코드 요청이 너무 많습니다. 잠시 후 다시 요청해 주세요."),
     // 기존 활성 코드는 원래 만료 시각까지 유효하다(문서). 메시지는 문서에 없어 정했다.
     EMAIL_CHALLENGE_DELIVERY_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "인증 코드를 보내지 못했습니다. 잠시 후 다시 요청해 주세요."),
+    // 같은 코드의 입력 화면을 유지한다(문서). 메시지는 문서에 없어 정했다.
+    EMAIL_CODE_INVALID(HttpStatus.BAD_REQUEST, "인증 코드가 일치하지 않습니다."),
+    // 새 코드를 요청하도록 안내한다(문서). 메시지는 문서에 없어 정했다.
+    EMAIL_CHALLENGE_UNAVAILABLE(HttpStatus.CONFLICT, "인증 코드를 사용할 수 없습니다. 새 코드를 요청해 주세요."),
+    // 근거: design/api/authentication.md "가입 인증 코드 확인". 화면 문구는 문서에 있고("이미 가입된 이메일이에요."), 응답 메시지는 다른 메시지처럼 "~습니다"로 쓴다.
+    SIGNUP_EMAIL_IN_USE(HttpStatus.CONFLICT, "이미 가입된 이메일입니다."),
     NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 대상을 찾을 수 없습니다."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식입니다."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 요청 형식입니다."),

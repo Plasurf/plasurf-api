@@ -18,17 +18,18 @@ public record SignupStatusResponse(
         List<ConsentDocumentResponse> requiredConsents) {
 
     /**
-     * email과 challenge는 확인을 기다리는 활성 코드가 있을 때만 채운다. emailVerified는 코드 확인 작업 전이라 늘 false다.
-     * 근거: design/api/authentication.md "가입 진행 상태 조회" ("두 가입 방식 모두 email: null, emailVerified: false, challenge: null로 시작한다",
+     * email은 확인을 기다리는 활성 코드나 가입에 쓸 수 있는 확인 결과의 주소, challenge는 활성 코드가 있을 때만 채운다.
+     * 새 코드를 활성화하면 이전 확인 결과를 무효화하므로 둘이 함께 있을 수 없다(EmailVerificationRepository.findVerifiedForSignup).
+     * 근거: design/api/authentication.md "가입 진행 상태 조회" ("email은 확인 대기 중인 활성 코드나 가입에 사용할 수 있는 확인 결과의 주소",
      *       "challenge는 확인 대기 중인 활성 코드가 있을 때 { challengeId, expiresAt }, 그 외에는 null")
      */
-    public static SignupStatusResponse of(
-            SignupSession session, Optional<EmailVerification> awaiting, List<ConsentDocumentResponse> requiredConsents) {
+    public static SignupStatusResponse of(SignupSession session, Optional<EmailVerification> awaiting,
+            Optional<EmailVerification> verified, List<ConsentDocumentResponse> requiredConsents) {
         return new SignupStatusResponse(
                 session.getExpiresAt(),
                 session.method().value(),
-                awaiting.map(EmailVerification::getEmail).orElse(null),
-                false,
+                awaiting.or(() -> verified).map(EmailVerification::getEmail).orElse(null),
+                verified.isPresent(),
                 awaiting.map(SignupChallengeResponse::from).orElse(null),
                 requiredConsents);
     }

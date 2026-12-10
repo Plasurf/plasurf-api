@@ -3,10 +3,13 @@ package com.plasurf.api.auth.controller;
 import com.plasurf.api.auth.dto.LinkStatusResponse;
 import com.plasurf.api.auth.dto.SignupChallengeResponse;
 import com.plasurf.api.auth.dto.SignupEmailRequest;
+import com.plasurf.api.auth.dto.SignupEmailVerificationRequest;
+import com.plasurf.api.auth.dto.SignupEmailVerifiedResponse;
 import com.plasurf.api.auth.dto.SignupStatusResponse;
 import com.plasurf.api.auth.dto.StartedSignupSession;
 import com.plasurf.api.auth.entity.SignupSession;
 import com.plasurf.api.auth.service.SignupEmailChallengeService;
+import com.plasurf.api.auth.service.SignupEmailVerificationService;
 import com.plasurf.api.auth.service.SignupSessionService;
 import com.plasurf.api.common.web.AllowedOrigins;
 import com.plasurf.api.common.web.ApiPaths;
@@ -39,6 +42,7 @@ public class SignupSessionController {
 
     private final SignupSessionService signupSessionService;
     private final SignupEmailChallengeService signupEmailChallengeService;
+    private final SignupEmailVerificationService signupEmailVerificationService;
     private final AllowedOrigins allowedOrigins;
 
     /** 근거: startSignup. Origin이 없거나 허용 출처가 아니면 403 (infrastructure/deployment.md "쿠키와 요청 출처 검증") */
@@ -76,6 +80,18 @@ public class SignupSessionController {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .header(HttpHeaders.CACHE_CONTROL, CacheHeaders.PRIVATE_NO_STORE)
                 .body(signupEmailChallengeService.send(token, request.email()));
+    }
+
+    /** 근거: verifySignupCode. 쿠키로 인증하는 상태 변경이라 출처를 검증한다(sendEmailChallenge와 같은 이유). */
+    @PostMapping("/current/email-verifications")
+    ResponseEntity<SignupEmailVerifiedResponse> verifyEmail(
+            @RequestHeader(name = HttpHeaders.ORIGIN, required = false) String origin,
+            @CookieValue(name = COOKIE_NAME, required = false) String token,
+            @Valid @RequestBody SignupEmailVerificationRequest request) {
+        allowedOrigins.verify(origin);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, CacheHeaders.PRIVATE_NO_STORE)
+                .body(signupEmailVerificationService.verify(token, request.challengeId(), request.code()));
     }
 
     /**

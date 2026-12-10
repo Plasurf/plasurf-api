@@ -7,6 +7,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -23,7 +24,7 @@ import org.hibernate.annotations.UuidGenerator;
  * 이메일 인증 코드 하나의 발송과 활성 상태. 지금은 가입(SIGNUP) 용도만 만든다.
  *
  * 근거: plasurf-docs design/data-model.md email_verifications, design/authentication.md "이메일 확인과 발송"
- * session_id(로그인 세션)는 가입에서 쓰지 않아 매핑하지 않는다. verified_at, consumed_at은 코드 확인과 가입 완료 작업이 쓴다.
+ * session_id(로그인 세션)는 가입에서 쓰지 않아 매핑하지 않는다. consumed_at은 가입 완료 작업이 쓴다.
  * 시각은 PostgreSQL timestamptz가 저장하는 마이크로초까지만 쓴다(SignupSession과 같은 이유).
  */
 @Entity
@@ -37,6 +38,8 @@ public class EmailVerification {
     /** 근거: design/authentication.md "이메일 확인과 발송" 1 (직전 10분의 accepted_at을 집계해 최대 5건) */
     public static final int SEND_LIMIT = 5;
     public static final Duration SEND_WINDOW = Duration.ofMinutes(10);
+    /** 근거: design/api/authentication.md "코드와 링크의 사용 범위" (최대 10회 입력할 수 있다) */
+    public static final int MAX_ATTEMPTS = 10;
 
     private static final String SIGNUP = "SIGNUP";
 
@@ -75,7 +78,7 @@ public class EmailVerification {
 
     private Instant expiresAt;
 
-    @Column(insertable = false, updatable = false)
+    @Column(insertable = false)
     private Instant verifiedAt;
 
     @Column(insertable = false, updatable = false)
@@ -153,11 +156,35 @@ public class EmailVerification {
         return id.compareTo(other.id) > 0;
     }
 
-    /**
-     * 확인을 기다리는 활성 코드인가. 만료 시각과 같으면 이미 아니다.
-     * 입력 횟수(최대 10회) 소진은 코드 확인 작업이 failed_attempts를 쓰기 시작할 때 더한다.
-     */
+    /** 확인을 기다리는 활성 코드인가. 만료 시각과 같거나 입력 횟수를 다 썼으면 이미 아니다. */
     public boolean isAwaitingVerificationAt(Instant now) {
-        return issuedAt != null && invalidatedAt == null && verifiedAt == null && consumedAt == null && now.isBefore(expiresAt);
+        return issuedAt != null && invalidatedAt == null && verifiedAt == null && consumedAt == null && now.isBefore(expiresAt)
+                && failedAttempts < MAX_ATTEMPTS;
+    }
+
+    /** 다른 세션의 코드는 없는 코드와 같게 다룬다. 근거: design/authentication.md "이메일 확인과 발송" (발급과 사용 시 대상과 시작 세션을 확인한다) */
+    public boolean isForSignupSession(UUID signupSessionId) {
+        return SIGNUP.equals(purpose) && targetId.equals(signupSessionId);
+    }
+
+    /** 제출한 코드의 다이제스트와 비교한다. 이유: 일반 equals는 앞에서부터 다른 바이트에서 멈춰 걸린 시간으로 값을 추측할 수 있다. */
+    public boolean matches(byte[] submittedDigest) {
+        return MessageDigest.isEqual(secretDigest, submittedDigest);
+    }
+
+    public void recordFailedAttempt() {
+        failedAttempts++;
+    }
+
+    public void markVerified(Instant now) {
+        verifiedAt = now.truncatedTo(ChronoUnit.MICROS);
+    }
+
+    /**
+     * 가입에 쓸 수 있는 확인 결과인가. 코드 만료 시각은 보지 않는다. 가입 세션의 유효 여부는 부르는 쪽이 확인한다.
+     * 근거: design/authentication.md "회원 가입과 동의" (코드 만료 후에도 가입 세션이 유효하고 등록할 주소가 같으면 그 결과로 가입을 마칠 수 있다)
+     */
+    public boolean hasUsableVerification() {
+        return verifiedAt != null && invalidatedAt == null && consumedAt == null;
     }
 }

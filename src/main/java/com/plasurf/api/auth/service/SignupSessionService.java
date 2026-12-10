@@ -50,7 +50,8 @@ public class SignupSessionService {
         List<ConsentDocumentResponse> consents = consentDocumentVersionRepository.findInEffectAt(now).stream()
                 .map(ConsentDocumentResponse::from)
                 .toList();
-        return SignupStatusResponse.of(session, emailVerificationRepository.findAwaitingForSignup(session.getId(), now), consents);
+        return SignupStatusResponse.of(session, emailVerificationRepository.findAwaitingForSignup(session.getId(), now),
+                emailVerificationRepository.findVerifiedForSignup(session.getId()), consents);
     }
 
     /** 가입 쿠키가 필요한 API가 같이 쓴다. 쿠키 없음, 모르는 토큰, 만료, 소비는 모두 같은 401이다. */
