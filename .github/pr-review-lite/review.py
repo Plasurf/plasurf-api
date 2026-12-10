@@ -1,5 +1,5 @@
 # 원본: https://github.com/jha0313/skills_repo (pr-review-lite/kit/review.py, 커밋 7047d5e, MIT, LICENSE 참고)
-# plasurf-api에서 바꾼 것: score()의 민감 경로에 우리 경로 추가, plasurf-docs 서브모듈과 REVIEW.md를 동작 변경으로 분류, incomplete_patch()에서 삭제된 파일은 patch가 없어도 완전한 것으로 봄.
+# plasurf-api에서 바꾼 것: score()의 민감 경로에 우리 경로 추가, plasurf-docs 서브모듈과 REVIEW.md를 동작 변경으로 분류, incomplete_patch()에서 삭제된 파일은 patch가 없어도 완전한 것으로 봄, codex()에서 입력 상한을 넘으면 테스트 patch를 빼고 다시 시도, Codex 실패 이유를 로그에 남김.
 """PR Review Lite. Python 3.11+, Git for local diffs, gh for GitHub."""
 import argparse
 import base64
@@ -249,17 +249,32 @@ REVIEW_SCHEMA = object_schema(
 )
 
 
+def is_test_path(path):
+    return bool({"test", "tests"} & set(path.split("/")[:-1]))
+
+
+def model_input(pr, rules, files, omitted):
+    return json.dumps({
+        "review_md": rules or "", "title": pr["title"], "description": pr["body"],
+        "files": [
+            {"path": f["filename"], "patch": f.get("patch") or ""} for f in files
+        ],
+        "omitted_test_files": omitted,
+    }, ensure_ascii=False)
+
+
 def codex(pr, key, model, language, rules=None):
     if any(incomplete_patch(file) for file in pr["files"]):
         raise ValueError("A changed text patch is unavailable.")
-    context = json.dumps({
-        "review_md": rules or "", "title": pr["title"], "description": pr["body"],
-        "files": [
-            {"path": f["filename"], "patch": f.get("patch") or ""} for f in pr["files"]
-        ],
-    }, ensure_ascii=False)
+    omitted = []
+    context = model_input(pr, rules, pr["files"], omitted)
     if len(context.encode()) > MAX_MODEL_BYTES:
-        raise ValueError("PR exceeds the model input limit.")
+        # plasurf-api: 큰 PR일수록 리뷰가 필요한데 상한을 넘으면 통째로 빠졌다(PR #20, 100,412바이트, #22).
+        # 테스트 patch를 빼고 다시 만든다. 뺀 목록은 모델에 알려 테스트 누락으로 오판하지 않게 한다.
+        omitted = [f["filename"] for f in pr["files"] if is_test_path(f["filename"])]
+        context = model_input(pr, rules, [f for f in pr["files"] if not is_test_path(f["filename"])], omitted)
+        if not omitted or len(context.encode()) > MAX_MODEL_BYTES:
+            raise ValueError(f"PR exceeds the model input limit ({len(context.encode())} bytes).")
     payload = {
         "model": model, "store": False, "max_output_tokens": 4000,
         "instructions": (
@@ -277,7 +292,9 @@ def codex(pr, key, model, language, rules=None):
             "Use plain text without links or mentions. Report up to five actionable inline findings, "
             "using added-line numbers on the new side. Use blocking for a concrete bug, security issue, "
             "or data loss; suggestion for a useful improvement; minor for a small non-blocking issue. "
-            "Include blockers first and distinguish confirmed findings from questions."
+            "Include blockers first and distinguish confirmed findings from questions. "
+            "omitted_test_files lists changed test files whose patches were left out for size: "
+            "do not report them as missing tests, and do not comment on them."
         ),
         "input": context,
         "text": {"format": {"type": "json_schema", "name": "pr_review", "strict": True,
@@ -295,7 +312,9 @@ def codex(pr, key, model, language, rules=None):
         content["text"] for item in result["output"] if item["type"] == "message"
         for content in item["content"] if content["type"] == "output_text"
     ]
-    return validate_review(json.loads("".join(output)), pr["files"])
+    review = validate_review(json.loads("".join(output)), pr["files"])
+    review["omitted_test_files"] = len(omitted)
+    return review
 
 
 def safe_md(value):
@@ -566,7 +585,12 @@ def github_review(repo, number, expected_head, *, post, merge_if_ready=False, wa
             review = codex(pr, key, model, os.environ.get("PR_REVIEW_LANGUAGE") or "Korean", rules)
             source = ("Codex 리뷰 · REVIEW.md 사용 / Codex review · used REVIEW.md" if rules
                       else "Codex 리뷰 · REVIEW.md 없음 / Codex review · no REVIEW.md")
-        except (HTTPError, URLError, TimeoutError, ValueError, KeyError, TypeError, AttributeError):
+            if review.get("omitted_test_files"):
+                count = review["omitted_test_files"]
+                source += f" · 크기 때문에 테스트 파일 {count}개 제외 / {count} test files omitted for size"
+        except (HTTPError, URLError, TimeoutError, ValueError, KeyError, TypeError, AttributeError) as error:
+            # plasurf-api: 이유 없이 "미완료"만 남아 원인을 직접 계산해야 했다(#22). 예외 메시지에는 키가 들어가지 않는다.
+            print(f"Codex review failed: {type(error).__name__}: {error}", file=sys.stderr)
             source = "Codex 리뷰 미완료 / Codex review unavailable"
     ci = ci_status(repo, expected_head)
     awaiting_review = bool(key or has_review) and review is None
