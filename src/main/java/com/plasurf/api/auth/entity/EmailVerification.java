@@ -1,0 +1,164 @@
+package com.plasurf.api.auth.entity;
+
+import com.plasurf.api.infra.mail.EmailSendResult;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import org.hibernate.annotations.UuidGenerator;
+
+/**
+ * 이메일 인증 코드 하나의 발송과 활성 상태. 지금은 가입(SIGNUP) 용도만 만든다.
+ *
+ * 근거: plasurf-docs design/data-model.md email_verifications, design/authentication.md "이메일 확인과 발송"
+ * session_id(로그인 세션)는 가입에서 쓰지 않아 매핑하지 않는다. verified_at, consumed_at은 코드 확인과 가입 완료 작업이 쓴다.
+ * 시각은 PostgreSQL timestamptz가 저장하는 마이크로초까지만 쓴다(SignupSession과 같은 이유).
+ */
+@Entity
+@Table(name = "email_verifications")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class EmailVerification {
+
+    /** 근거: design/authentication.md "이메일 확인과 발송" 5 (숫자 코드는 활성화 시각부터 10분) */
+    public static final Duration CODE_LIFETIME = Duration.ofMinutes(10);
+    /** 근거: design/authentication.md "이메일 확인과 발송" 1 (직전 10분의 accepted_at을 집계해 최대 5건) */
+    public static final int SEND_LIMIT = 5;
+    public static final Duration SEND_WINDOW = Duration.ofMinutes(10);
+
+    private static final String SIGNUP = "SIGNUP";
+
+    @Id
+    @UuidGenerator(style = UuidGenerator.Style.VERSION_7)
+    private UUID id;
+
+    @Column(nullable = false, updatable = false)
+    private String purpose;
+
+    @Column(nullable = false, updatable = false)
+    private String targetType;
+
+    @Column(nullable = false, updatable = false)
+    private UUID targetId;
+
+    @Column(nullable = false, updatable = false)
+    private String email;
+
+    @Column(nullable = false, updatable = false)
+    private byte[] secretDigest;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private SendStatus sendStatus;
+
+    @Column(nullable = false, updatable = false)
+    private Instant sendDeadlineAt;
+
+    private Instant acceptedAt;
+
+    @Column(nullable = false)
+    private int failedAttempts;
+
+    private Instant issuedAt;
+
+    private Instant expiresAt;
+
+    @Column(insertable = false, updatable = false)
+    private Instant verifiedAt;
+
+    @Column(insertable = false, updatable = false)
+    private Instant consumedAt;
+
+    private Instant invalidatedAt;
+
+    private EmailVerification(UUID signupSessionId, String email, byte[] secretDigest, Instant sendDeadlineAt) {
+        this.purpose = SIGNUP;
+        this.targetType = "SIGNUP_SESSION";
+        this.targetId = signupSessionId;
+        this.email = email;
+        this.secretDigest = secretDigest;
+        this.sendStatus = SendStatus.PENDING;
+        this.sendDeadlineAt = sendDeadlineAt.truncatedTo(ChronoUnit.MICROS);
+    }
+
+    /** 발송 전 기록. email은 normalizeEmail을 거친 값이다. */
+    public static EmailVerification pendingForSignup(UUID signupSessionId, String email, byte[] secretDigest, Instant sendDeadlineAt) {
+        return new EmailVerification(signupSessionId, email, secretDigest, sendDeadlineAt);
+    }
+
+    /**
+     * 가입 발송 집계와 저장에 쓰는 이메일. 앞뒤 공백을 지우고 전부 소문자로 바꾼다.
+     * 직접 정함(2026-12-10, C3 작업 지시): 문서에 정규화 규칙이 없다. 정책은 "영문 대소문자를 구분하지 않고 비교"만 정했다
+     * (policies/product-policy.md "계정 가입과 인증"). 언어 설정에 따라 결과가 달라지지 않게 Locale.ROOT로 바꾼다.
+     */
+    public static String normalizeEmail(String raw) {
+        return raw == null ? null : raw.strip().toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * 발송 한도에 걸렸으면 다시 보낼 수 있을 때까지 남은 시간.
+     *
+     * @param sendTimes 집계 구간 안의 발송 시각. 접수된 건은 accepted_at, 아직 응답을 기다리는 PENDING은 send_deadline_at
+     *                  (늦어도 그때 접수된다고 본다). 오름차순.
+     */
+    public static Optional<Duration> retryAfter(List<Instant> sendTimes, Instant now) {
+        if (sendTimes.size() < SEND_LIMIT) {
+            return Optional.empty();
+        }
+        // 이 시각이 구간 밖으로 나가면 남은 건이 한도보다 하나 적어진다.
+        Instant freedAt = sendTimes.get(sendTimes.size() - SEND_LIMIT).plus(SEND_WINDOW);
+        return Optional.of(Duration.between(now, freedAt));
+    }
+
+    public void recordSendResult(EmailSendResult result, Instant now) {
+        switch (result) {
+            case ACCEPTED -> {
+                sendStatus = SendStatus.ACCEPTED;
+                acceptedAt = now.truncatedTo(ChronoUnit.MICROS);
+            }
+            case FAILED -> sendStatus = SendStatus.FAILED;
+            case UNCONFIRMED -> sendStatus = SendStatus.UNKNOWN;
+        }
+    }
+
+    /** 근거: design/authentication.md "이메일 확인과 발송" 5 (접수가 확인되고 발급·만료 시각이 있는 코드만 검증한다) */
+    public void activate(Instant now) {
+        if (sendStatus != SendStatus.ACCEPTED) {
+            throw new IllegalStateException("접수되지 않은 코드는 활성화할 수 없다: id=" + id);
+        }
+        issuedAt = now.truncatedTo(ChronoUnit.MICROS);
+        expiresAt = issuedAt.plus(CODE_LIFETIME);
+    }
+
+    public void invalidate(Instant now) {
+        invalidatedAt = now.truncatedTo(ChronoUnit.MICROS);
+    }
+
+    /**
+     * 이 행이 other보다 나중에 요청됐는가. id가 UUIDv7이라 앞부분이 생성 시각이다.
+     * 이유: 늦게 도착한 발송 결과가 더 최근 요청의 활성 코드를 덮어쓰지 않게 한다(design/authentication.md "이메일 확인과 발송" 4).
+     */
+    public boolean isRequestedAfter(EmailVerification other) {
+        return id.compareTo(other.id) > 0;
+    }
+
+    /**
+     * 확인을 기다리는 활성 코드인가. 만료 시각과 같으면 이미 아니다.
+     * 입력 횟수(최대 10회) 소진은 코드 확인 작업이 failed_attempts를 쓰기 시작할 때 더한다.
+     */
+    public boolean isAwaitingVerificationAt(Instant now) {
+        return issuedAt != null && invalidatedAt == null && verifiedAt == null && consumedAt == null && now.isBefore(expiresAt);
+    }
+}

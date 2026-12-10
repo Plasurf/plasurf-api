@@ -121,6 +121,24 @@ class ErrorResponseTest {
         assertErrorBody(res, "USERNAME_UNAVAILABLE");
     }
 
+    /** 기준: design/api/README.md "오류와 재시도" (Retry-After는 재시도 가능 시점을 제공할 수 있을 때만) */
+    @Test
+    @DisplayName("retryAfter가 없는 ApiException에는 Retry-After가 붙지 않는다")
+    void noRetryAfterByDefault() throws Exception {
+        HttpResponse<String> res = send(get("/test/errors/api"));
+
+        assertThat(res.headers().firstValue("Retry-After")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("retryAfter가 있으면 Retry-After를 초로 올림해 붙인다")
+    void retryAfterInSeconds() throws Exception {
+        HttpResponse<String> res = send(get("/test/errors/limited"));
+
+        assertThat(res.statusCode()).isEqualTo(429);
+        assertThat(res.headers().firstValue("Retry-After")).hasValue("3");
+    }
+
     private void assertErrorBody(HttpResponse<String> res, String code) throws Exception {
         JsonNode body = json.readTree(res.body());
         String headerId = res.headers().firstValue(RequestIdFilter.HEADER).orElseThrow();
@@ -179,6 +197,11 @@ class ErrorResponseTest {
         @GetMapping("/test/errors/api")
         String api() {
             throw new ApiException(org.springframework.http.HttpStatus.CONFLICT, "USERNAME_UNAVAILABLE", "이미 사용 중인 사용자명입니다.");
+        }
+
+        @GetMapping("/test/errors/limited")
+        String limited() {
+            throw new ApiException(ErrorCode.EMAIL_CHALLENGE_RATE_LIMITED, java.time.Duration.ofMillis(2_001));
         }
     }
 }

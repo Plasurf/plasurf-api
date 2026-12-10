@@ -3,10 +3,21 @@ package com.plasurf.api.auth.repository;
 import com.plasurf.api.auth.entity.SignupSession;
 import java.util.Optional;
 import java.util.UUID;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
 
 public interface SignupSessionRepository extends JpaRepository<SignupSession, UUID> {
 
     /** 쿠키 값의 해시(RandomToken.hashOf)로 찾는다. session_token_hash는 고유 인덱스다. */
     Optional<SignupSession> findBySessionTokenHash(byte[] sessionTokenHash);
+
+    /**
+     * 세션 행을 FOR UPDATE로 잠근다. 같은 세션의 코드 활성화를 한 번에 하나만 하려고 쓴다.
+     * 값을 돌려주는 이유: 잠금은 행을 읽어야 걸린다. 부르는 쪽은 결과를 쓰지 않아도 된다.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from SignupSession s where s.id = :id")
+    Optional<SignupSession> lockById(UUID id);
 }
