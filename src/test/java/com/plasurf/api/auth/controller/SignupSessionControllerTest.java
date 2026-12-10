@@ -20,6 +20,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -158,6 +160,14 @@ class SignupSessionControllerTest {
         @DisplayName("API 자신의 출처일 때 (CORS 요청이 아니어도 검사한다)")
         void sameOriginAsApi() throws Exception {
             assertForbidden(send(start("http://localhost:" + port)));
+        }
+
+        /** 리뷰 지적 확인용 회귀 테스트: 형식이 깨진 Origin도 Spring 기본 403이 아니라 공통 오류 형식이어야 한다. */
+        @ParameterizedTest
+        @ValueSource(strings = {"null", "http://[bad", "not a url"})
+        @DisplayName("Origin 형식이 깨졌을 때도 공통 오류 형식이다")
+        void malformedOrigin(String origin) throws Exception {
+            assertForbidden(send(start(origin)));
         }
 
         private void assertForbidden(HttpResponse<String> res) throws Exception {
