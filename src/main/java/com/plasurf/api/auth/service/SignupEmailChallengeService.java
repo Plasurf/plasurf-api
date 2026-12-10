@@ -29,7 +29,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  *
  * 1. 세션 확인, 한도 확인, PENDING 등록 (이메일 advisory lock 안)
  * 2. 트랜잭션 밖에서 제한 시간을 두고 발송 → 결과 기록. 접수 건은 활성화가 실패해도 한도에 들어가야 해서 따로 커밋한다.
- * 3. 새 코드 활성화와 같은 세션의 이전 코드 무효화 (세션 행 잠금 안)
+ * 3. 세션을 잠그고 다시 확인한 뒤 새 코드 활성화와 같은 세션의 이전 코드 무효화
  *
  * 근거: plasurf-docs design/authentication.md "이메일 확인과 발송" 1~4, design/api/authentication.md "가입 인증 코드 발송"
  * 주의: 이메일과 코드는 로그와 예외 메시지에 넣지 않는다 (docs/code-guide.md "9. 로그").
@@ -83,11 +83,16 @@ public class SignupEmailChallengeService {
                 session.getId(), email, digester.digest(code), now.plus(delivery.timeout())));
     }
 
-    /** 더 나중에 요청된 코드가 이미 활성이면 활성화하지 않고 null을 돌려준다(늦게 온 결과가 최신 코드를 덮지 않게). */
+    /**
+     * 더 나중에 요청된 코드가 이미 활성이면 활성화하지 않고 null을 돌려준다(늦게 온 결과가 최신 코드를 덮지 않게).
+     * 발송하는 동안 세션이 만료, 소비, 삭제됐으면 401이다. 접수 기록은 앞 트랜잭션에서 이미 커밋돼 한도에 남는다(PR #20 리뷰).
+     */
     private EmailVerification activate(UUID id) {
         Instant now = clock.instant();
         EmailVerification verification = emailVerificationRepository.findById(id).orElseThrow();
-        signupSessionRepository.lockById(verification.getTargetId());
+        signupSessionRepository.lockById(verification.getTargetId())
+                .filter(session -> session.isUsableAt(now))
+                .orElseThrow(() -> new ApiException(ErrorCode.SIGNUP_SESSION_UNAVAILABLE));
         List<EmailVerification> issued = emailVerificationRepository.findIssuedForSignup(verification.getTargetId());
         if (issued.stream().anyMatch(other -> other.isRequestedAfter(verification))) {
             return null;

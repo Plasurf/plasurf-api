@@ -107,10 +107,12 @@ class SignupEmailChallengeTest {
         final List<String[]> sent = new CopyOnWriteArrayList<>();
         volatile EmailSendResult result = EmailSendResult.ACCEPTED;
         volatile Duration delay = Duration.ZERO;
+        volatile Runnable duringSend = () -> { };
 
         @Override
         public EmailSendResult send(String email, String code) {
             sent.add(new String[] {email, code});
+            duringSend.run();
             try {
                 Thread.sleep(delay);
             } catch (InterruptedException e) {
@@ -130,6 +132,7 @@ class SignupEmailChallengeTest {
             sent.clear();
             result = EmailSendResult.ACCEPTED;
             delay = Duration.ZERO;
+            duringSend = () -> { };
         }
     }
 
@@ -192,6 +195,26 @@ class SignupEmailChallengeTest {
         JsonNode status = json.readTree(status(token).body());
         assertThat(status.get("email").asString()).isEqualTo("other@example.com");
         assertThat(status.get("challenge").get("challengeId").asString()).isEqualTo(second);
+    }
+
+    /**
+     * 리뷰 지적(PR #20): 활성화할 때 세션을 다시 확인한다. 발송 중 만료되면 접수 기록은 남기고 코드는 활성화하지 않는다.
+     * 기준: design/api/authentication.md "회원 가입" (만료·소비된 세션은 401 SIGNUP_SESSION_UNAVAILABLE)
+     */
+    @Test
+    @DisplayName("발송 중 가입 세션이 만료되면 401이고 접수 기록만 남는다")
+    void sessionExpiresDuringSend() throws Exception {
+        String token = insertSession(NOW.plus(Duration.ofMinutes(20)), null);
+        sender.duringSend = () -> jdbc.update("UPDATE signup_sessions SET expires_at = ?", Timestamp.from(NOW));
+
+        HttpResponse<String> res = send(token, EMAIL);
+
+        assertThat(res.statusCode()).isEqualTo(401);
+        assertThat(json.readTree(res.body()).get("code").asString()).isEqualTo("SIGNUP_SESSION_UNAVAILABLE");
+        Map<String, Object> row = jdbc.queryForMap("SELECT * FROM email_verifications");
+        assertThat(row.get("send_status")).isEqualTo("ACCEPTED");
+        assertThat(row.get("accepted_at")).isNotNull();
+        assertThat(row.get("issued_at")).isNull();
     }
 
     /** 기준: design/api/README.md "이메일 코드 오류" (발송 실패·접수 미확인 → 503, 사용 중인 코드는 원래 만료 시각까지 유효) */
