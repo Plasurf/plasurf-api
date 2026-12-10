@@ -59,7 +59,7 @@ public class MemberSessionService {
      *   로그아웃, 비밀번호 재설정, 탈퇴 예약처럼 세션과 갱신 토큰을 함께 바꾸는 경로도 이 순서를 지킨다. 순서가 다르면 서로 기다리다 교착된다.
      *   같은 쿠키로 두 요청이 오면 뒤 요청은 세션 잠금에서 기다렸다가 앞 요청이 커밋한 USED를 읽고 401로 끝난다.
      * 시각은 두 잠금을 얻은 직후에 읽는다. 앞 요청을 기다리는 동안 세션이나 토큰이 만료될 수 있어서, 요청을 받은 시각으로 판단하면
-     *   만료된 세션으로 회전하게 된다(PR #34 리뷰). 이 시각으로 만료 판단, 소비, 연장, 발급을 하고 결과에 담아 쿠키 Max-Age 계산에 쓴다.
+     *   만료된 세션으로 회전하게 된다(PR #34 리뷰). 이 시각으로 만료 판단, 소비, 연장, 발급을 한다.
      * 상태는 잠근 뒤에 다시 본다: 토큰, 세션, 계정 순. 계정은 잠그지 않고 세션을 잠근 같은 트랜잭션에서 읽는다(PR #32 답글:
      *   쓰기 경로는 상태를 바꾸는 트랜잭션 안에서 다시 확인). 계정 상태를 바꾸는 쪽이 세션을 폐기할 때 이 세션 잠금을 기다린다.
      * 오류 순서: 세션과 토큰, 계정(401) → 프로필(404, 409). 프로필을 확인한 뒤에만 기존 토큰을 소비한다.
@@ -96,7 +96,7 @@ public class MemberSessionService {
         current.linkSuccessor(successor.getId());
         AccessTokenIssuer.AccessToken access =
                 accessTokenIssuer.issue(account.getId(), sessionId, profileId, account.getAuthVersion(), now, session.expiresAt());
-        return new RefreshedSession(profileId, now, new IssuedLogin(access.value(), access.expiresAt(), next.value(), session.expiresAt()));
+        return new RefreshedSession(profileId, new IssuedLogin(access.value(), access.expiresAt(), next.value(), session.expiresAt()));
     }
 
     /**

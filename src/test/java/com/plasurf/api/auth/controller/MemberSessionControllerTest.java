@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
@@ -82,17 +83,31 @@ class MemberSessionControllerTest {
         }
     }
 
-    /** 평소에는 NOW에 멈춰 있다. 잠금을 기다리는 동안 시각이 흐르는 경우를 만들려고 테스트가 옮길 수 있게 한다. */
+    /**
+     * 평소에는 NOW에 멈춰 있다. 잠금을 기다리는 동안 시각이 흐르는 경우를 만들려고 테스트가 옮길 수 있게 한다.
+     * readsInOrder: 읽을 때마다 다음 값을 내주고, 다 쓰면 마지막 값에 멈춘다. 서비스와 컨트롤러가 읽는 시각을 다르게 할 때 쓴다.
+     */
     static class MovableClock extends Clock {
 
         private final AtomicReference<Instant> now = new AtomicReference<>(NOW);
+        private final ConcurrentLinkedQueue<Instant> queued = new ConcurrentLinkedQueue<>();
 
         void set(Instant instant) {
+            queued.clear();
             now.set(instant);
+        }
+
+        void readsInOrder(Instant... instants) {
+            queued.clear();
+            queued.addAll(List.of(instants));
         }
 
         @Override
         public Instant instant() {
+            Instant next = queued.poll();
+            if (next != null) {
+                now.set(next);
+            }
             return now.get();
         }
 
@@ -180,6 +195,23 @@ class MemberSessionControllerTest {
                 .as("새 토큰 만료").isEqualTo(absolute);
     }
 
+    /**
+     * 쿠키 Max-Age는 응답을 만들 때의 시각으로 다시 계산하고, 그사이 만료가 지났으면 0이다(PR #34 2차 리뷰).
+     * 서비스가 NOW(만료 2분 전)에 회전하고, 컨트롤러가 응답을 만들 때는 만료 뒤인 경우를 시계로 만든다.
+     */
+    @Test
+    @DisplayName("응답을 만들 때 갱신 쿠키의 남은 수명이 없으면 Max-Age=0이다")
+    void maxAgeIsZeroWhenExpiredBeforeResponse() throws Exception {
+        Instant absolute = NOW.plus(Duration.ofMinutes(2));
+        Login login = login(absolute.minus(Duration.ofDays(30)), absolute, absolute);
+        clock.readsInOrder(NOW, absolute.plusSeconds(60));
+
+        HttpResponse<String> res = refresh(cookie(login.token().value()), "{}");
+
+        assertThat(res.statusCode()).as("상태 코드").isEqualTo(200);
+        assertThat(cookieAttributes(res)).as("쿠키 Max-Age").contains("Max-Age=0");
+    }
+
     @Test
     @DisplayName("교체된 쿠키로 다시 갱신할 수 있고, 소비된 쿠키는 401 SESSION_UNAVAILABLE이지만 세션과 새 토큰은 유지한다")
     void reusedTokenIsRejectedWithoutRevokingSession() throws Exception {
@@ -239,6 +271,24 @@ class MemberSessionControllerTest {
         assertError(refresh(cookie, profileBody("not-a-uuid")), 400, "VALIDATION_FAILED");
 
         assertThat(tokenStatus(login.token())).as("기존 토큰 유지").isEqualTo("ACTIVE");
+    }
+
+    /**
+     * 근거: openapi/member/authentication.yaml refreshSession (profileId는 type: string, nullable 아님. 생략만 허용)
+     * 확인: 고치기 전 {"profileId": null}이 기본 프로필로 200이었다(2026-12-11, PR #34 2차 리뷰).
+     */
+    @Test
+    @DisplayName("profileId에 null을 명시하면 400 VALIDATION_FAILED이고 토큰을 소비하지 않는다. 생략은 기본 프로필이다")
+    void rejectsExplicitNullProfileId() throws Exception {
+        Login login = login();
+        String cookie = cookie(login.token().value());
+
+        assertError(refresh(cookie, "{\"profileId\": null}"), 400, "VALIDATION_FAILED");
+
+        assertThat(tokenStatus(login.token())).as("기존 토큰 유지").isEqualTo("ACTIVE");
+        HttpResponse<String> omitted = refresh(cookie, "{}");
+        assertThat(omitted.statusCode()).as("생략하면 200").isEqualTo(200);
+        assertThat(json.readTree(omitted.body()).get("profileId").asString()).as("기본 프로필").isEqualTo(login.profile().toString());
     }
 
     @Test
@@ -399,9 +449,14 @@ class MemberSessionControllerTest {
                 lock.setObject(1, login.session());
                 lock.execute();
             }
+            int holderPid;
+            try (PreparedStatement pid = holder.prepareStatement("SELECT pg_backend_pid()"); var rs = pid.executeQuery()) {
+                rs.next();
+                holderPid = rs.getInt(1);
+            }
             CompletableFuture<HttpResponse<String>> pending =
                     http.sendAsync(request(ORIGIN, cookie(login.token().value()), "{}"), HttpResponse.BodyHandlers.ofString());
-            awaitLockWaiter();
+            awaitBlockedBy(holderPid);
             clock.set(expiry.plusSeconds(1));
             holder.commit();
             res = pending.join();
@@ -411,11 +466,14 @@ class MemberSessionControllerTest {
         assertThat(tokenStatus(login.token())).as("기존 토큰 유지").isEqualTo("ACTIVE");
     }
 
-    /** 다른 연결이 행 잠금을 기다리기 시작할 때까지 기다린다. 5초 안에 없으면 실패한다. */
-    private void awaitLockWaiter() throws InterruptedException {
+    /**
+     * 갱신 요청 연결이 테스트가 잡은 잠금(holderPid)에 실제로 막힐 때까지 기다린다. 5초 안에 없으면 실패한다.
+     * pg_blocking_pids로 보는 이유: wait_event_type = 'Lock'만 보면 다른 테스트나 다른 잠금을 기다리는 연결도 세어 시계를 너무 일찍 옮길 수 있다.
+     */
+    private void awaitBlockedBy(int holderPid) throws InterruptedException {
         for (int i = 0; i < 100; i++) {
-            Integer waiting = jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()",
-                    Integer.class);
+            Integer waiting = jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid))",
+                    Integer.class, holderPid);
             if (waiting != null && waiting > 0) {
                 return;
             }

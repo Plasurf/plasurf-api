@@ -8,6 +8,7 @@ import com.plasurf.api.common.web.AllowedOrigins;
 import com.plasurf.api.common.web.ApiPaths;
 import com.plasurf.api.common.web.CacheHeaders;
 import jakarta.validation.Valid;
+import java.time.Clock;
 import java.time.Duration;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
@@ -27,13 +28,15 @@ public class MemberSessionController {
 
     private final MemberSessionService memberSessionService;
     private final AllowedOrigins allowedOrigins;
+    private final Clock clock;
 
     /**
      * 근거: refreshSession. 쿠키로 인증하는 상태 변경이라 출처를 검증한다(infrastructure/deployment.md "쿠키와 요청 출처 검증").
      * 본문 형식 오류(400)는 Spring이 이 메서드 전에 판단해 출처와 쿠키보다 먼저 나간다. 쿠키가 없을 때도 문서의 401이 나가도록 required = false.
      * 성공하면 갱신 쿠키를 교체한다. 실패는 예외로 끝나 Set-Cookie가 없으므로 현재 쿠키가 남는다("세션 사용 규칙": 실패한 갱신은 쿠키를 교체하지 않는다).
      * 쿠키 Max-Age는 새 갱신 토큰 만료(세션의 이른 만료)까지다(design/authentication.md "회원 세션과 갱신").
-     * 시각은 서비스가 잠금 뒤에 읽은 값(issuedAt)을 쓴다. 여기서 읽으면 잠금을 기다린 만큼 Max-Age가 길어진다.
+     * 남은 수명은 응답을 만드는 지금 다시 계산한다. 서비스가 잠금 뒤에 판단한 시각 기준이면 그 뒤 처리 시간만큼 Max-Age가 길어진다.
+     * 그사이 만료가 지났으면 0으로 둬 브라우저가 쿠키를 바로 버리게 한다(PR #34 2차 리뷰). Duration이 음수면 ResponseCookie가 Max-Age를 빼 세션 쿠키가 된다.
      */
     @PostMapping("/refresh")
     ResponseEntity<AccessSessionResponse> refresh(
@@ -42,7 +45,8 @@ public class MemberSessionController {
             @Valid @RequestBody SessionRefreshRequest request) {
         allowedOrigins.verify(origin);
         RefreshedSession refreshed = memberSessionService.refresh(token, request.profileId());
-        Duration refreshMaxAge = Duration.between(refreshed.issuedAt(), refreshed.login().refreshExpiresAt());
+        Duration remaining = Duration.between(clock.instant(), refreshed.login().refreshExpiresAt());
+        Duration refreshMaxAge = remaining.isNegative() ? Duration.ZERO : remaining;
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, CacheHeaders.PRIVATE_NO_STORE)
                 .header(HttpHeaders.SET_COOKIE, MemberCookies.of(MemberCookies.REFRESH_NAME, refreshed.login().refreshToken(), refreshMaxAge).toString())
