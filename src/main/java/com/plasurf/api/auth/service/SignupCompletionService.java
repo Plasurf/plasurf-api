@@ -31,14 +31,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 이메일 가입 완료. 가입 세션과 확인 결과를 소비하고 계정, 기본 프로필, 동의, 비밀번호를 한 트랜잭션에서 만든다.
+ * 이메일 가입 완료. 가입 세션과 확인 결과를 소비하고 계정, 기본 프로필, 동의, 비밀번호, 회원 세션과 갱신 토큰을 한 트랜잭션에서 만든다.
  * 오류로 끝나면 모두 되돌린다. 그래서 SIGNUP_EMAIL_IN_USE에서도 가입 세션이 남아 다른 이메일로 다시 확인할 수 있다.
  *
  * 근거: plasurf-docs design/api/authentication.md "가입 완료", "가입 완료 조건", design/authentication.md "회원 가입과 동의"
  * 확인 순서는 문서에 없어 정했다(2026-12-10): 세션(401) → 입력 형식(400: 사용자명, 닉네임, 비밀번호) → 확인 결과, 동의, 사용자명, 이메일(409).
  *   입력을 고치면 되는 오류를 상태 충돌보다 먼저 알린다.
  * 주의: 사용자명, 이메일, 비밀번호는 로그와 예외 메시지에 넣지 않는다(docs/code-guide.md "9. 로그").
- * 아직 HTTP로 노출하지 않는다. 로그인 세션, 갱신 쿠키, Access JWT 발급과 함께 엔드포인트를 연결한다(2026-12-10 사용자 결정, 두 PR로 나눔).
  */
 @Service
 @RequiredArgsConstructor
@@ -58,6 +57,7 @@ public class SignupCompletionService {
     private final UsernameAvailabilityService usernameAvailabilityService;
     private final PasswordPolicy passwordPolicy;
     private final PasswordHasher passwordHasher;
+    private final MemberSessionService memberSessionService;
     private final Clock clock;
 
     /**
@@ -107,7 +107,9 @@ public class SignupCompletionService {
         passwordCredentialRepository.save(new PasswordCredential(account.getId(), passwordHasher.hash(password), now));
         verification.consume(now);
         session.consume(now);
-        return new CreatedAccount(account.getId(), profile.getId());
+        // 근거: design/authentication.md "회원 가입과 동의" 2 (성공 후 기본 프로필의 Access JWT와 갱신 쿠키를 발급한다)
+        return new CreatedAccount(account.getId(), profile.getId(),
+                memberSessionService.open(account.getId(), profile.getId(), account.getAuthVersion(), now));
     }
 
     /**

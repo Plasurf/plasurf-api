@@ -124,6 +124,8 @@ class SignupCompletionConstraintTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM profiles", Integer.class)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM account_consents", Integer.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM password_credentials", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM member_sessions", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM member_refresh_tokens", Integer.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT consumed_at FROM signup_sessions", Timestamp.class)).isNull();
         assertThat(jdbc.queryForObject("SELECT consumed_at FROM email_verifications", Timestamp.class)).isNull();
     }
@@ -154,6 +156,8 @@ class SignupCompletionConstraintTest {
     }
 
     private void clear() {
+        jdbc.update("DELETE FROM member_refresh_tokens");
+        jdbc.update("DELETE FROM member_sessions");
         jdbc.update("DELETE FROM password_credentials");
         jdbc.update("DELETE FROM account_consents");
         jdbc.update("DELETE FROM profiles");

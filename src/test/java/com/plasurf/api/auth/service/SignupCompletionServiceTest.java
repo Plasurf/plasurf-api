@@ -112,7 +112,28 @@ class SignupCompletionServiceTest {
                 created.accountId())).startsWith("$argon2id$v=19$m=19456,t=2,p=1$");
         assertThat(jdbc.queryForObject("SELECT consumed_at FROM signup_sessions", Timestamp.class)).isEqualTo(ts(NOW));
         assertThat(jdbc.queryForObject("SELECT consumed_at FROM email_verifications", Timestamp.class)).isEqualTo(ts(NOW));
-        assertThat(output.getAll().substring(logStart)).doesNotContain(EMAIL, "surfer_01", "Surfer_01", PASSWORD);
+        assertThat(output.getAll().substring(logStart)).doesNotContain(EMAIL, "surfer_01", "Surfer_01", PASSWORD,
+                created.login().refreshToken(), created.login().accessToken());
+    }
+
+    /** 근거: design/data-model.md member_sessions, member_refresh_tokens, design/authentication.md "회원 세션과 갱신" (유휴 7일, 최대 30일) */
+    @Test
+    @DisplayName("같은 트랜잭션에서 회원 세션과 활성 갱신 토큰을 만든다. 갱신 토큰은 해시만 저장하고 세션의 이른 만료에 끝난다")
+    void opensMemberSession() {
+        CreatedAccount created = service.complete(insertVerifiedSession(EMAIL), "surfer", null, PASSWORD, CURRENT);
+
+        Map<String, Object> session = jdbc.queryForMap("SELECT * FROM member_sessions");
+        assertThat(session).containsEntry("account_id", created.accountId())
+                .containsEntry("created_at", ts(NOW)).containsEntry("last_seen_at", ts(NOW))
+                .containsEntry("idle_expires_at", ts(NOW.plus(Duration.ofDays(7))))
+                .containsEntry("absolute_expires_at", ts(NOW.plus(Duration.ofDays(30))));
+        assertThat(session.get("revoked_at")).isNull();
+        Map<String, Object> refresh = jdbc.queryForMap("SELECT * FROM member_refresh_tokens");
+        assertThat(refresh).containsEntry("session_id", session.get("id")).containsEntry("status", "ACTIVE")
+                .containsEntry("issued_at", ts(NOW)).containsEntry("expires_at", ts(NOW.plus(Duration.ofDays(7))));
+        assertThat((byte[]) refresh.get("token_hash")).isEqualTo(RandomToken.hashOf(created.login().refreshToken()));
+        assertThat(created.login().refreshExpiresAt()).isEqualTo(NOW.plus(Duration.ofDays(7)));
+        assertThat(created.login().accessExpiresAt()).isEqualTo(NOW.plus(Duration.ofMinutes(5)));
     }
 
     @Test
@@ -235,6 +256,8 @@ class SignupCompletionServiceTest {
             assertRejected(() -> service.complete(token, "surfer", null, PASSWORD, CURRENT), "SIGNUP_EMAIL_IN_USE");
             assertThat(jdbc.queryForObject("SELECT consumed_at FROM signup_sessions", Timestamp.class)).isNull();
             assertThat(jdbc.queryForObject("SELECT consumed_at FROM email_verifications", Timestamp.class)).isNull();
+            assertThat(count("member_sessions")).isZero();
+            assertThat(count("member_refresh_tokens")).isZero();
         }
     }
 
@@ -352,6 +375,8 @@ class SignupCompletionServiceTest {
     }
 
     private void clear() {
+        jdbc.update("DELETE FROM member_refresh_tokens");
+        jdbc.update("DELETE FROM member_sessions");
         jdbc.update("DELETE FROM password_credentials");
         jdbc.update("DELETE FROM account_consents");
         jdbc.update("DELETE FROM profiles");

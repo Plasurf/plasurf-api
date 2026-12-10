@@ -5,3 +5,5 @@ plasurf:
   mail:
     # 메일을 보내지 않는 가짜 발송기를 고른다. 값이 없으면 발송이 늘 실패한다(InMemoryEmailCodeSender).
     sender: fake
+  # Access JWT 서명 키. 32바이트 이상. 테스트 전용 값이다.
+  access-token-signing-key: test-only-access-token-signing-key-000000

@@ -26,6 +26,8 @@ dependencies {
     // 근거: plasurf-docs design/authentication.md "비밀번호 설정과 재설정". Bouncy Castle은 Boot BOM에 없어 버전을 적는다.
     implementation 'org.springframework.security:spring-security-crypto'
     implementation 'org.bouncycastle:bcprov-jdk18on:1.87'
+    // Access JWT 서명(HS256). 근거: design/authentication.md "회원 세션과 갱신". Boot BOM에 없어 버전을 적는다.
+    implementation 'com.nimbusds:nimbus-jose-jwt:10.10'
 
     compileOnly 'org.projectlombok:lombok'
     annotationProcessor 'org.projectlombok:lombok'
