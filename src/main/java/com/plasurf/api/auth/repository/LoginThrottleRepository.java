@@ -1,6 +1,10 @@
 package com.plasurf.api.auth.repository;
 
 import com.plasurf.api.auth.entity.LoginThrottleScope;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -88,6 +92,28 @@ public class LoginThrottleRepository {
                 .param("maxWaitSeconds", scope.getMaxWait().toSeconds())
                 .param("retentionSeconds", LoginThrottleScope.RETENTION.toSeconds())
                 .update();
+    }
+
+    /**
+     * 같은 집계 키의 로그인 시도를 트랜잭션이 끝날 때까지 한 줄로 세운다(트랜잭션 advisory lock).
+     * 이유: 차단 확인과 실패 기록 사이에 비밀번호 검증이 있어, 잠그지 않으면 동시 요청이 모두 차단 확인을 통과해 검증 비용이 제한되지 않는다(PR #39 리뷰).
+     * 키는 용도 이름과 집계 키의 SHA-256 앞 8바이트다. 겹쳐도 다른 키 둘이 서로 기다릴 뿐 결과는 틀리지 않는다.
+     */
+    public void lock(LoginThrottleScope scope, byte[] scopeKey) {
+        jdbc.sql("SELECT 1 FROM pg_advisory_xact_lock(:key)")
+                .param("key", lockKey(scope, scopeKey))
+                .query(Integer.class)
+                .single();
+    }
+
+    private static long lockKey(LoginThrottleScope scope, byte[] scopeKey) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            digest.update(("login_throttles:" + LoginThrottleScope.MEMBER_REALM + ":" + scope.name() + ":").getBytes(StandardCharsets.UTF_8));
+            return ByteBuffer.wrap(digest.digest(scopeKey)).getLong();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256은 모든 JDK가 제공해야 한다", e);
+        }
     }
 
     public void delete(LoginThrottleScope scope, byte[] scopeKey) {

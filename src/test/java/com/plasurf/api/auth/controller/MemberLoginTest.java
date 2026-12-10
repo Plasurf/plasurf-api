@@ -1,5 +1,13 @@
 package com.plasurf.api.auth.controller;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import java.util.concurrent.CompletableFuture;
+import java.util.stream.IntStream;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.plasurf.api.auth.controller.MemberSessionControllerTest.MovableClock;
@@ -61,7 +69,8 @@ class MemberLoginTest {
     @Autowired
     MovableClock clock;
 
-    @Autowired
+    /** 차단과 동시 요청에서 비밀번호 검증 횟수를 세려고 감싼다. 해시와 검증 동작은 그대로다. */
+    @MockitoSpyBean
     PasswordHasher passwordHasher;
 
     @Autowired
@@ -124,11 +133,31 @@ class MemberLoginTest {
             assertError(login(body(EMAIL, "wrong password")), 401, "INVALID_CREDENTIALS");
         }
 
+        clearInvocations(passwordHasher);
+
         HttpResponse<String> blocked = login(body(EMAIL, PASSWORD));
 
         assertError(blocked, 429, "LOGIN_RATE_LIMITED");
+        verify(passwordHasher, never()).matches(any(), any());
         assertThat(blocked.headers().firstValue("Retry-After")).contains("60");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM member_sessions", Integer.class)).isZero();
+    }
+
+    @Test
+    @DisplayName("같은 이메일로 8개가 동시에 와도 비밀번호 검증은 5번이고 나머지는 429다")
+    void limitsConcurrentAttempts() throws Exception {
+        insertProfile(insertMember(EMAIL, "ACTIVE", PASSWORD));
+        clearInvocations(passwordHasher);
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://" + LOCAL + ":" + port + "/api/v1/auth/session"))
+                .header("Content-Type", "application/json").header("Origin", ORIGIN)
+                .POST(HttpRequest.BodyPublishers.ofString(body(EMAIL, "wrong password"))).build();
+
+        List<CompletableFuture<HttpResponse<String>>> sent = IntStream.range(0, 8)
+                .mapToObj(i -> http.sendAsync(request, HttpResponse.BodyHandlers.ofString())).toList();
+        List<Integer> statuses = sent.stream().map(CompletableFuture::join).map(HttpResponse::statusCode).sorted().toList();
+
+        assertThat(statuses).containsExactly(401, 401, 401, 401, 401, 429, 429, 429);
+        verify(passwordHasher, times(5)).matches(any(), any());
     }
 
     @Test
@@ -176,9 +205,12 @@ class MemberLoginTest {
         }
         clock.set(NOW.plusMillis(500));
 
+        clearInvocations(passwordHasher);
+
         HttpResponse<String> blocked = login(body(EMAIL, PASSWORD));
 
         assertError(blocked, 429, "LOGIN_RATE_LIMITED");
+        verify(passwordHasher, never()).matches(any(), any());
         assertThat(blocked.headers().firstValue("Retry-After")).contains("60");
     }
 

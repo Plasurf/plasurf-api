@@ -60,6 +60,16 @@ public class LoginThrottleService {
         repository.recordFailure(LoginThrottleScope.SOURCE, keys.source(), now);
     }
 
+    /**
+     * 비밀번호를 검증하기 전에, 차단 확인과 같은 트랜잭션에서 부른다. 같은 이메일이나 같은 출처의 시도가 트랜잭션 끝까지 한 줄로 선다.
+     * 순서는 ACCOUNT → SOURCE로 늘 같다(교착 방지). 출처를 먼저 잡고 이메일을 기다리는 요청이 없어 순환이 생기지 않는다.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockScopes(Keys keys) {
+        repository.lock(LoginThrottleScope.ACCOUNT, keys.account());
+        repository.lock(LoginThrottleScope.SOURCE, keys.source());
+    }
+
     /** 로그인 성공. ACCOUNT만 지우고 SOURCE 집계는 유지한다(같은 절). 세션 발급과 함께 커밋해야 해서 MANDATORY다. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void clearAccount(Keys keys) {
