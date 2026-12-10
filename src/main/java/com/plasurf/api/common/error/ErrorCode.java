@@ -35,6 +35,12 @@ public enum ErrorCode {
     PASSWORD_INVALID(HttpStatus.BAD_REQUEST, "비밀번호 조건을 확인해 주세요."),
     SIGNUP_EMAIL_VERIFICATION_REQUIRED(HttpStatus.CONFLICT, "이메일 확인이 필요합니다."),
     SIGNUP_CONSENTS_CHANGED(HttpStatus.CONFLICT, "필수 동의 문서가 바뀌었습니다. 다시 확인해 주세요."),
+    // 회원 인증 오류. 근거: design/api/README.md "세션 오류와 재시도"(AUTHENTICATION_REQUIRED와 SESSION_UNAVAILABLE 조건은 plasurf-docs PR #4),
+    // design/authentication.md "회원 세션과 갱신" 요청별 확인 표. 메시지는 문서에 없어 정했다. 웹은 code로 처리하므로 원인을 자세히 말하지 않는다.
+    AUTHENTICATION_REQUIRED(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다."),
+    ACCESS_TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED, "로그인 정보가 만료됐습니다."),
+    SESSION_UNAVAILABLE(HttpStatus.UNAUTHORIZED, "로그인 정보를 확인할 수 없습니다. 다시 로그인해 주세요."),
+    PROFILE_UNAVAILABLE(HttpStatus.CONFLICT, "사용할 수 없는 프로필입니다."),
     NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 대상을 찾을 수 없습니다."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식입니다."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 요청 형식입니다."),
