@@ -9,3 +9,10 @@ plasurf:
   # 운영 값은 문서에 있는 공개 값이다. 로컬은 환경 변수로 바꾼다(.env.example).
   # 근거: plasurf-docs infrastructure/deployment.md "쿠키와 요청 출처 검증"
   allowed-origins: ${PLASURF_ALLOWED_ORIGINS:https://plasurf.com}
+
+  # 이메일 인증 코드의 저장용 HMAC 키. 32바이트 이상. 기본값을 두지 않아 빠지면 시작할 때 실패한다.
+  # 운영 값은 Secret Manager, 로컬 값은 .env(.env.example). 근거: auth/service/EmailCodeDigester
+  email-code-hmac-key: ${PLASURF_EMAIL_CODE_HMAC_KEY}
+  mail:
+    # 메일 발송 접수를 기다리는 시간. 문서에 값이 없어 정했다(2026-12-10, C3). 근거: infra/mail/EmailCodeDelivery
+    send-timeout: ${PLASURF_MAIL_SEND_TIMEOUT:5s}
