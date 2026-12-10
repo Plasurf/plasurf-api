@@ -27,7 +27,7 @@
 
 - **E-01** · `docker/postgres/flyway-callbacks/afterMigrate__member_grants.sql` · 로컬과 테스트의 회원 계정 권한은 회원 백엔드 권한을 흉내 낸 임시 정의다. `login_throttles`는 행 제한(MEMBER 행만) 없이 테이블 전체 쓰기, 문서에 세부가 없는 읽기 권한은 관리자 테이블만 막는다. 운영 권한이 아니다. 관리자 테이블 차단과 쓰기 거부는 `DatabaseConnectionTest`가 확인한다. · 지울 때: plasurf-infra에 회원 역할 정의가 생기면 · 근거: PR #7, plasurf-docs `infrastructure/postgresql.md` "접근과 권한"
 - **E-02** · `.github/workflows/ci.yml` · 포크에서 온 PR은 plasurf-infra 배포 키를 받지 못해 "빌드와 테스트"가 실패한다. 쓰기 권한이 있는 사람만 기여하는 동안 알려진 한계로 둔다. · 지울 때: 외부 기여를 받을 때 (DB 검증을 별도 경로로 나눈다) · 근거: PR #7
-- **E-03** · `.github/workflows/pr-review-lite.yml` · `pull_request` 이벤트에서는 PR 쪽 워크플로가 돌아 같은 레포 PR이 리뷰 워크플로를 바꿀 수 있다. 쓰기 권한자는 어떤 브랜치의 워크플로로도 레포 시크릿을 읽을 수 있어서 경계는 쓰기 권한이다. 리뷰 스크립트는 기준 커밋에서 가져온다. · 지울 때: 쓰기 권한자가 늘거나 외부 기여를 받을 때 · 근거: PR #8
+- **E-03** · `.github/workflows/pr-review-lite.yml` · `pull_request` 이벤트에서는 이 워크플로 파일이 기준 브랜치가 아니라 PR 쪽 버전으로 돈다. 예외는 이 실행 방식에만 해당한다. 토큰 권한(`permissions`)을 넓히거나, 시크릿을 쓰는 곳을 늘리거나, 리뷰 스크립트를 기준 커밋이 아닌 곳에서 가져오는 변경은 계속 지적한다. · 지울 때: 쓰기 권한자가 늘거나 외부 기여를 받을 때 · 근거: PR #8
 
 ## 검사 / Checks
 
