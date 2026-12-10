@@ -183,6 +183,26 @@ class MemberLoginTest {
     }
 
     @Test
+    @DisplayName("출처 실패가 99회일 때 다른 이메일 4개가 같은 출처에서 동시에 와도 출처 잠금으로 검증은 1번이다")
+    void limitsConcurrentAttemptsFromSameSource() throws Exception {
+        jdbc.update("INSERT INTO login_throttles (realm, scope_type, scope_key, window_started_at, failure_count, penalty_level, blocked_until, "
+                        + "last_failed_at, expires_at) VALUES ('MEMBER', 'SOURCE', ?, ?, 99, 0, NULL, ?, ?)",
+                digester.digest(LOCAL), ts(NOW), ts(NOW), ts(NOW.plus(Duration.ofHours(24))));
+        clearInvocations(passwordHasher);
+
+        List<CompletableFuture<HttpResponse<String>>> sent = IntStream.range(0, 4)
+                .mapToObj(i -> http.sendAsync(HttpRequest.newBuilder(URI.create("http://" + LOCAL + ":" + port + "/api/v1/auth/session"))
+                        .header("Content-Type", "application/json").header("Origin", ORIGIN)
+                        .POST(HttpRequest.BodyPublishers.ofString(body("user" + i + "@example.com", "wrong password"))).build(),
+                        HttpResponse.BodyHandlers.ofString()))
+                .toList();
+        List<Integer> statuses = sent.stream().map(CompletableFuture::join).map(HttpResponse::statusCode).sorted().toList();
+
+        assertThat(statuses).containsExactly(401, 429, 429, 429);
+        verify(passwordHasher, times(1)).matches(any(), any());
+    }
+
+    @Test
     @DisplayName("동시 처리 자리가 2초 안에 나지 않으면 DB를 쓰지 않고 429와 Retry-After 1이다")
     void rejectsWhenBusy() throws Exception {
         insertProfile(insertMember(EMAIL, "ACTIVE", PASSWORD));
