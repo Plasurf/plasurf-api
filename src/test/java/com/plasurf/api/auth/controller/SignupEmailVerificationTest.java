@@ -6,6 +6,7 @@ import com.plasurf.api.common.token.RandomToken;
 import com.plasurf.api.infra.mail.InMemoryEmailCodeSender;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.net.URI;
+import java.nio.ByteBuffer;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -17,7 +18,9 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -394,6 +397,43 @@ class SignupEmailVerificationTest {
             assertThat(row(id).get("failed_attempts")).isEqualTo(0);
         }
 
+        /**
+         * 기준: components.yaml EmailVerificationRequest (challengeId는 type: string, format: uuid).
+         * PR #25 리뷰: 고치기 전에는 Jackson UUIDDeserializer가 24자 Base64, 22자 URL용 Base64를 UUID로 풀어 맞는 코드면 확인까지 통과했다.
+         */
+        @Test
+        @DisplayName("challengeId를 Base64, URL용 Base64, 숫자로 보내면 400 VALIDATION_FAILED이고 failed_attempts는 그대로다")
+        void nonCanonicalChallengeId() throws Exception {
+            String token = insertSession();
+            UUID id = insertIssued(token, EMAIL, CODE);
+            byte[] bytes = ByteBuffer.allocate(16).putLong(id.getMostSignificantBits()).putLong(id.getLeastSignificantBits()).array();
+            String base64 = Base64.getEncoder().encodeToString(bytes);
+            String urlBase64 = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+            assertThat(base64).hasSize(24);
+            assertThat(urlBase64).hasSize(22);
+
+            for (String challengeId : List.of("\"" + base64 + "\"", "\"" + urlBase64 + "\"", "123456")) {
+                HttpResponse<String> res = verifyRaw(token, "{\"challengeId\":" + challengeId + ",\"code\":\"" + CODE + "\"}");
+
+                assertThat(res.statusCode()).as(challengeId).isEqualTo(400);
+                assertThat(code(res)).isEqualTo("VALIDATION_FAILED");
+            }
+            assertThat(row(id).get("verified_at")).isNull();
+            assertThat(row(id).get("failed_attempts")).isEqualTo(0);
+        }
+
+        @Test
+        @DisplayName("대문자 16진수 UUID는 그대로 받는다")
+        void upperCaseChallengeId() throws Exception {
+            String token = insertSession();
+            UUID id = insertIssued(token, EMAIL, CODE);
+
+            HttpResponse<String> res = verifyRaw(token,
+                    "{\"challengeId\":\"" + id.toString().toUpperCase(Locale.ROOT) + "\",\"code\":\"" + CODE + "\"}");
+
+            assertThat(res.statusCode()).isEqualTo(200);
+        }
+
         @Test
         @DisplayName("challengeId가 UUID가 아니거나 빠지면 400 VALIDATION_FAILED")
         void invalidChallengeId() throws Exception {
@@ -470,6 +510,16 @@ class SignupEmailVerificationTest {
 
     private HttpResponse<String> verify(String token, UUID challengeId, String code) throws Exception {
         return http.send(post(token, Map.of("challengeId", challengeId.toString(), "code", code)).build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> verifyRaw(String token, String body) throws Exception {
+        return http.send(HttpRequest.newBuilder(uri(VERIFICATIONS))
+                        .header("Origin", ORIGIN)
+                        .header("Content-Type", "application/json")
+                        .header("Cookie", SignupSessionController.COOKIE_NAME + "=" + token)
+                        .POST(HttpRequest.BodyPublishers.ofString(body))
+                        .build(),
                 HttpResponse.BodyHandlers.ofString());
     }
 
