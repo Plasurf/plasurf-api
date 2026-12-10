@@ -1,15 +1,20 @@
 package com.plasurf.api.auth.controller;
 
 import com.plasurf.api.auth.dto.AccessSessionResponse;
+import com.plasurf.api.auth.dto.LoginRequest;
 import com.plasurf.api.auth.dto.RefreshedSession;
 import com.plasurf.api.auth.dto.SessionRefreshRequest;
+import com.plasurf.api.auth.entity.SourceAddress;
+import com.plasurf.api.auth.service.MemberLoginService;
 import com.plasurf.api.auth.service.MemberSessionService;
 import com.plasurf.api.common.web.AllowedOrigins;
 import com.plasurf.api.common.web.ApiPaths;
 import com.plasurf.api.common.web.CacheHeaders;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Collections;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
@@ -27,8 +32,30 @@ import org.springframework.web.bind.annotation.RestController;
 public class MemberSessionController {
 
     private final MemberSessionService memberSessionService;
+    private final MemberLoginService memberLoginService;
     private final AllowedOrigins allowedOrigins;
     private final Clock clock;
+
+    /**
+     * 근거: signInWithPassword. 브라우저의 Origin을 확인한다(openapi description). 본문 형식 오류(400)는 Spring이 먼저 판단한다(갱신과 같다).
+     * 접속 출처는 X-Forwarded-For 끝에서 두 번째 값이고, 값이 둘 미만이거나 IP가 아니면 접속 주소다(SourceAddress).
+     * 실패(401, 429)는 예외로 끝나 Set-Cookie가 없다. 쿠키는 가입 완료와 같고 Max-Age는 응답을 만드는 지금부터 세션 만료까지다.
+     */
+    @PostMapping
+    ResponseEntity<AccessSessionResponse> login(
+            @RequestHeader(name = HttpHeaders.ORIGIN, required = false) String origin,
+            @Valid @RequestBody LoginRequest request,
+            HttpServletRequest servletRequest) {
+        allowedOrigins.verify(origin);
+        SourceAddress source = SourceAddress.resolve(
+                Collections.list(servletRequest.getHeaders("X-Forwarded-For")), servletRequest.getRemoteAddr());
+        MemberLoginService.SignedIn signedIn = memberLoginService.login(request.email(), request.password(), source);
+        Duration refreshMaxAge = Duration.between(clock.instant(), signedIn.login().refreshExpiresAt());
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, CacheHeaders.PRIVATE_NO_STORE)
+                .header(HttpHeaders.SET_COOKIE, MemberCookies.of(MemberCookies.REFRESH_NAME, signedIn.login().refreshToken(), refreshMaxAge).toString())
+                .body(new AccessSessionResponse(signedIn.login().accessToken(), signedIn.login().accessExpiresAt(), signedIn.profileId()));
+    }
 
     /**
      * 근거: refreshSession. 쿠키로 인증하는 상태 변경이라 출처를 검증한다(infrastructure/deployment.md "쿠키와 요청 출처 검증").
