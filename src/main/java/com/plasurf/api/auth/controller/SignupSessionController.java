@@ -24,7 +24,6 @@ import java.time.Duration;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -45,8 +44,6 @@ public class SignupSessionController {
      * 웹은 이 이름을 쓰지 않는다(HttpOnly). 바뀌면 여기만 고친다.
      */
     public static final String COOKIE_NAME = "plasurf_signup";
-    /** 회원 갱신 쿠키 이름. 문서상 제안값이다(design/api/README.md "기본 주소와 인증"). 토큰 갱신 API를 만들 때 함께 쓴다. */
-    public static final String REFRESH_COOKIE_NAME = "plasurf_refresh";
 
     private final SignupSessionService signupSessionService;
     private final SignupEmailChallengeService signupEmailChallengeService;
@@ -62,7 +59,7 @@ public class SignupSessionController {
         StartedSignupSession started = signupSessionService.start();
         return ResponseEntity.status(HttpStatus.CREATED)
                 .header(HttpHeaders.CACHE_CONTROL, CacheHeaders.PRIVATE_NO_STORE)
-                .header(HttpHeaders.SET_COOKIE, memberCookie(COOKIE_NAME, started.token(), SignupSession.LIFETIME).toString())
+                .header(HttpHeaders.SET_COOKIE, MemberCookies.of(COOKIE_NAME, started.token(), SignupSession.LIFETIME).toString())
                 .body(new LinkStatusResponse(started.expiresAt()));
     }
 
@@ -120,23 +117,8 @@ public class SignupSessionController {
         Duration refreshMaxAge = Duration.between(clock.instant(), created.login().refreshExpiresAt());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .header(HttpHeaders.CACHE_CONTROL, CacheHeaders.PRIVATE_NO_STORE)
-                .header(HttpHeaders.SET_COOKIE, memberCookie(REFRESH_COOKIE_NAME, created.login().refreshToken(), refreshMaxAge).toString())
-                .header(HttpHeaders.SET_COOKIE, memberCookie(COOKIE_NAME, "", Duration.ZERO).toString())
+                .header(HttpHeaders.SET_COOKIE, MemberCookies.of(MemberCookies.REFRESH_NAME, created.login().refreshToken(), refreshMaxAge).toString())
+                .header(HttpHeaders.SET_COOKIE, MemberCookies.of(COOKIE_NAME, "", Duration.ZERO).toString())
                 .body(SignupResult.of(created));
-    }
-
-    /**
-     * 회원 가입과 갱신 쿠키. 속성 근거: infrastructure/deployment.md "쿠키와 요청 출처 검증" (Secure, HttpOnly, SameSite=Lax,
-     * Path=/api/v1, Domain 생략. 지울 때도 발급 때와 같은 경로). 가입 쿠키의 Max-Age는 문서에 없어 세션 유효기간(30분)과 같게 둔다.
-     * 만료된 세션의 쿠키를 브라우저가 계속 보내지 않게 한다. 지울 때는 0이다.
-     */
-    private static ResponseCookie memberCookie(String name, String token, Duration maxAge) {
-        return ResponseCookie.from(name, token)
-                .path(ApiPaths.V1)
-                .secure(true)
-                .httpOnly(true)
-                .sameSite("Lax")
-                .maxAge(maxAge)
-                .build();
     }
 }
