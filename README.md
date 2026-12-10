@@ -40,6 +40,9 @@ docker compose run --rm migrate
 
 앱은 `.env`의 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`로 접속한다.
 
+- 회원 API는 `http://127.0.0.1:8080/api/v1` 아래에 있다. 로컬 웹(`http://127.0.0.1:3000`)과 호스트를 `127.0.0.1`로 맞춘다.
+- 웹이 부를 수 있는 출처는 `.env`의 `PLASURF_ALLOWED_ORIGINS`(쉼표로 여러 개)다. 줄을 지우면 운영 값 `https://plasurf.com`만 허용한다. 설정은 `application-api.yml`의 `plasurf.allowed-origins`.
+
 ```bash
 set -a; . ./.env; set +a
 ./gradlew bootRun --args='--spring.profiles.active=api'
@@ -71,7 +74,7 @@ plasurf-api/
 ├── src/main/java/com/plasurf/api/
 │   ├── auth/ profile/ place/ ...   기능 도메인 9개 (아래 표)
 │   ├── mediaprocessor/             이미지 처리
-│   ├── common/                     도메인과 무관한 공통 코드 (오류 응답, 요청 ID)
+│   ├── common/                     도메인과 무관한 공통 코드 (오류 응답, 요청 ID, 요청 출처, 토큰)
 │   ├── infra/                      외부 연동 (mail, storage)
 │   └── config/                     Spring 설정
 ├── src/main/resources/             application.yml과 프로필별 yml
@@ -116,6 +119,10 @@ plasurf-api/
 
 - 모든 응답에 `X-Request-Id`가 붙는다. 오류 본문의 `requestId`, 로그의 요청 ID와 같은 값이다.
 - 오류 응답은 `{ code, message, requestId }` 형식이다. 기능 코드에서는 `ApiException`을 던진다.
+- 가입, 로그인, OAuth 시작, 쿠키로 인증하는 상태 변경은 `AllowedOrigins.verify()`로 `Origin`을 허용 출처와 정확히 비교한다. 없거나 다르면 403 `FORBIDDEN`. CORS도 같은 허용 출처를 쓰고, 다른 출처의 요청은 같은 403으로 막는다. 근거: plasurf-docs `infrastructure/deployment.md` "쿠키와 요청 출처 검증"
+- 인증 응답과 오류 응답에는 `Cache-Control: private, no-store`(`CacheHeaders`)를 붙인다.
+- 브라우저에 주는 무작위 토큰은 `RandomToken`으로 만들고 DB에는 SHA-256만 저장한다.
+- 현재 시각은 `Clock` 빈에서 얻는다.
 - 로그에 남기면 안 되는 값은 [docs/code-guide.md](docs/code-guide.md) "로그"를 따른다.
 
 ## 비밀값
