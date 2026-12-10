@@ -20,7 +20,7 @@ public record SourceAddress(String value) {
      * X-Forwarded-For의 끝에서 두 번째 값을 쓴다. HTTPS 로드밸런서가 클라이언트 IP와 로드밸런서 IP를 이 순서로 덧붙인다는 가정이다(같은 절).
      * 그보다 앞의 값은 클라이언트가 보낸 것이라 믿지 않는다. 헤더가 여러 줄이면 온 순서대로 이어 하나의 목록으로 본다.
      *
-     * 대체 규칙(총괄 결정, 2026-12-11 D3 작업 지시): 값이 둘 미만이면(로드밸런서를 거치지 않은 로컬 실행) remoteAddr를 쓴다.
+     * 대체 규칙(plasurf-docs design/authentication.md "로그인 실패 제한", 4ccef03): 값이 둘 미만이면(로드밸런서를 거치지 않은 로컬 실행) remoteAddr를 쓴다.
      *   끝에서 두 번째 값이 IP가 아니어도 400을 내지 않고 remoteAddr를 쓴다.
      *
      * @param forwardedFor X-Forwarded-For 헤더 값들. 없으면 빈 목록
