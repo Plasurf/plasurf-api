@@ -155,9 +155,11 @@ def diff_rows(patch):
 
 
 def incomplete_patch(file):
-    # plasurf-api: 삭제된 파일은 새로 볼 내용이 없어 patch가 없어도 완전하다. 빈 파일(.gitkeep 등)을 지우면 GitHub API가
-    # patch를 주지 않아 Codex 리뷰가 통째로 빠졌다(PR #13). 추가, 수정된 파일의 patch 누락(바이너리, 빈 파일)은 그대로 막는다.
-    if file.get("status") == "removed" and not file.get("patch"):
+    # plasurf-api: 삭제된 파일 중 API가 바뀐 줄을 0으로 보고한 것(빈 파일, 바이너리)은 볼 내용이 없어 완전하다.
+    # 빈 .gitkeep을 지우면 patch가 없어 Codex 리뷰가 통째로 빠졌다(PR #13). 삭제 줄이 있는데 patch가 없으면(큰 파일)
+    # 지운 내용을 볼 수 없으니 그대로 막는다(PR #15 리뷰). 추가, 수정된 파일의 patch 누락도 그대로 막는다.
+    if (file.get("status") == "removed" and not file.get("patch")
+            and file.get("additions") == 0 and file.get("deletions") == 0):
         return False
     if file.get("binary") or ("binary" not in file and not file.get("patch")
                               and file.get("status") != "renamed"):
