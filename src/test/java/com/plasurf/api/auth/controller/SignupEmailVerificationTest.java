@@ -370,6 +370,30 @@ class SignupEmailVerificationTest {
             assertThat(row(id).get("failed_attempts")).isEqualTo(0);
         }
 
+        /**
+         * 기준: components.yaml EmailVerificationRequest (code는 type: string). 숫자로 보내면 앞자리 0이 사라진 값을 확인하게 된다.
+         * PR #25 리뷰: 고치기 전에는 숫자 123456이 문자열로 바뀌어 통과했다.
+         */
+        @Test
+        @DisplayName("code를 JSON 숫자로 보내면 400 VALIDATION_FAILED이고 failed_attempts는 그대로다")
+        void numericCode() throws Exception {
+            String token = insertSession();
+            UUID id = insertIssued(token, EMAIL, "123456");
+
+            HttpResponse<String> res = http.send(HttpRequest.newBuilder(uri(VERIFICATIONS))
+                            .header("Origin", ORIGIN)
+                            .header("Content-Type", "application/json")
+                            .header("Cookie", SignupSessionController.COOKIE_NAME + "=" + token)
+                            .POST(HttpRequest.BodyPublishers.ofString("{\"challengeId\":\"" + id + "\",\"code\":123456}"))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+
+            assertThat(res.statusCode()).isEqualTo(400);
+            assertThat(code(res)).isEqualTo("VALIDATION_FAILED");
+            assertThat(row(id).get("verified_at")).isNull();
+            assertThat(row(id).get("failed_attempts")).isEqualTo(0);
+        }
+
         @Test
         @DisplayName("challengeId가 UUID가 아니거나 빠지면 400 VALIDATION_FAILED")
         void invalidChallengeId() throws Exception {
