@@ -1,0 +1,274 @@
+package com.plasurf.api.auth.controller;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.nimbusds.jose.crypto.MACVerifier;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
+import com.plasurf.api.common.token.RandomToken;
+import com.plasurf.api.support.PostgresTestDatabase;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.jdbc.core.JdbcTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * 가입 완료 엔드포인트의 HTTP 계약(응답 본문, 쿠키, 헤더, 출처, 형식 오류)과 발급한 Access JWT를 확인한다.
+ * 사용자명, 비밀번호, 동의, 확인 결과, 동시 완료 규칙은 SignupCompletionServiceTest가 본다.
+ * 기준: plasurf-docs design/api/openapi/member/signup.yaml completeSignup, SignupResult(AccessSession + accountId),
+ *       design/api/authentication.md "가입 완료", design/authentication.md "회원 세션과 갱신",
+ *       infrastructure/deployment.md "쿠키와 요청 출처 검증", design/api/README.md "기본 주소와 인증"(쿠키 이름)
+ */
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "plasurf.allowed-origins=" + SignupCompletionTest.ORIGIN)
+@Import({PostgresTestDatabase.class, SignupCompletionTest.TestBeans.class})
+@DisplayName("이메일 가입 완료 API")
+class SignupCompletionTest {
+
+    static final String ORIGIN = "http://web.test";
+    static final Instant NOW = Instant.parse("2026-12-10T03:00:00Z");
+    private static final String COMPLETE = "/api/v1/signup-sessions/current/complete";
+    private static final String EMAIL = "surfer@example.com";
+    private static final String PASSWORD = "correct horse battery";
+
+    @Value("${local.server.port}")
+    int port;
+
+    @Value("${plasurf.access-token-signing-key}")
+    String signingKey;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    private final JdbcTemplate owner = PostgresTestDatabase.migrateJdbc();
+    private final HttpClient http = HttpClient.newHttpClient();
+    private final JsonMapper json = JsonMapper.builder().build();
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class TestBeans {
+        @Bean
+        @Primary
+        Clock fixedClock() {
+            return Clock.fixed(NOW, ZoneOffset.UTC);
+        }
+    }
+
+    @BeforeEach
+    void setUp() {
+        clear();
+        owner.update("INSERT INTO consent_document_versions (consent_code, version, title, content_key, content_hash, published_at, effective_at) "
+                + "VALUES ('TERMS', '2026-12', '이용약관', 'terms/2026-12', '\\x00', ?, ?)", ts(NOW.minusSeconds(60)), ts(NOW.minusSeconds(60)));
+    }
+
+    @AfterEach
+    void tearDown() {
+        clear();
+    }
+
+    @Test
+    @DisplayName("201 { accountId, profileId, accessToken, expiresAt }, 캐시 금지, 갱신 쿠키 발급과 가입 쿠키 제거")
+    void completes() throws Exception {
+        HttpResponse<String> res = complete(insertVerifiedSession(), body("surfer", PASSWORD));
+
+        assertThat(res.statusCode()).isEqualTo(201);
+        assertThat(res.headers().firstValue("Cache-Control")).contains("private, no-store");
+        assertThat(res.headers().firstValue("X-Request-Id")).isPresent();
+        JsonNode result = json.readTree(res.body());
+        assertThat(result.propertyNames()).containsExactlyInAnyOrder("accountId", "profileId", "accessToken", "expiresAt");
+        assertThat(result.get("expiresAt").asString()).isEqualTo("2026-12-10T03:05:00Z");
+
+        List<String> cookies = res.headers().allValues("Set-Cookie");
+        assertThat(cookies).hasSize(2);
+        assertThat(cookies).anySatisfy(cookie -> assertThat(cookie).startsWith("plasurf_signup=;")
+                .contains("Max-Age=0", "Path=/api/v1", "Secure", "HttpOnly", "SameSite=Lax"));
+        String refresh = cookies.stream().filter(cookie -> cookie.startsWith("plasurf_refresh=")).findFirst().orElseThrow();
+        // 만료는 세션의 이른 만료(유휴 7일). Domain은 생략한다.
+        assertThat(refresh).contains("Max-Age=604800", "Path=/api/v1", "Secure", "HttpOnly", "SameSite=Lax").doesNotContain("Domain");
+        String refreshToken = refresh.substring("plasurf_refresh=".length(), refresh.indexOf(';'));
+        assertThat(jdbc.queryForObject("SELECT token_hash FROM member_refresh_tokens WHERE status = 'ACTIVE'", byte[].class))
+                .isEqualTo(RandomToken.hashOf(refreshToken));
+    }
+
+    @Test
+    @DisplayName("Access JWT는 HS256 서명이 맞고 계정, 세션, 기본 프로필, 인증 버전, 발급자, 대상, 5분 만료를 담는다")
+    void issuesAccessToken() throws Exception {
+        JsonNode result = json.readTree(complete(insertVerifiedSession(), body("surfer", PASSWORD)).body());
+
+        SignedJWT jwt = SignedJWT.parse(result.get("accessToken").asString());
+        assertThat(jwt.verify(new MACVerifier(signingKey.getBytes(StandardCharsets.UTF_8)))).isTrue();
+        JWTClaimsSet claims = jwt.getJWTClaimsSet();
+        assertThat(claims.getSubject()).isEqualTo(result.get("accountId").asString());
+        assertThat(claims.getStringClaim("profile_id")).isEqualTo(result.get("profileId").asString());
+        assertThat(claims.getStringClaim("sid")).isEqualTo(jdbc.queryForObject("SELECT id FROM member_sessions", UUID.class).toString());
+        assertThat(claims.getLongClaim("auth_version")).isEqualTo(1L);
+        assertThat(claims.getIssuer()).isEqualTo("https://api.plasurf.com");
+        assertThat(claims.getAudience()).containsExactly("plasurf-member");
+        assertThat(claims.getIssueTime()).isEqualTo(Date.from(NOW));
+        assertThat(claims.getExpirationTime()).isEqualTo(Date.from(NOW.plus(Duration.ofMinutes(5))));
+    }
+
+    @Test
+    @DisplayName("사용자명과 비밀번호 오류는 fieldErrors에 필드와 코드를 담는다")
+    void fieldErrors() throws Exception {
+        String token = insertVerifiedSession();
+
+        assertFieldError(complete(token, body("Admin", PASSWORD)), "USERNAME_INVALID", "username", "RESERVED");
+        assertFieldError(complete(token, body("surfer", "a".repeat(9))), "PASSWORD_INVALID", "password", "TOO_SHORT");
+    }
+
+    @Test
+    @DisplayName("409로 실패하면 쿠키를 바꾸지 않고 같은 가입 쿠키로 다시 시도할 수 있다")
+    void failureKeepsCookies() throws Exception {
+        String token = insertVerifiedSession();
+        insertAccount(EMAIL);
+
+        HttpResponse<String> res = complete(token, body("surfer", PASSWORD));
+
+        assertError(res, 409, "SIGNUP_EMAIL_IN_USE");
+        assertThat(res.headers().allValues("Set-Cookie")).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM member_sessions", Integer.class)).isZero();
+    }
+
+    @Nested
+    @DisplayName("요청 거절")
+    class Rejections {
+
+        @Test
+        @DisplayName("가입 쿠키가 없거나 이미 완료한 세션이면 401 SIGNUP_SESSION_UNAVAILABLE")
+        void unavailableSession() throws Exception {
+            String token = insertVerifiedSession();
+            complete(token, body("surfer", PASSWORD));
+
+            assertError(complete(null, body("surfer2", PASSWORD)), 401, "SIGNUP_SESSION_UNAVAILABLE");
+            assertError(complete(token, body("surfer2", PASSWORD)), 401, "SIGNUP_SESSION_UNAVAILABLE");
+        }
+
+        @Test
+        @DisplayName("Origin이 허용 출처가 아니면 403이고 계정을 만들지 않는다")
+        void rejectsOrigin() throws Exception {
+            HttpRequest request = request(insertVerifiedSession(), body("surfer", PASSWORD), "http://evil.test");
+
+            HttpResponse<String> res = http.send(request, HttpResponse.BodyHandlers.ofString());
+
+            assertThat(res.statusCode()).isEqualTo(403);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM accounts", Integer.class)).isZero();
+        }
+
+        @Test
+        @DisplayName("사용자명, 비밀번호, 동의가 빠지거나 문자열이 아니면 400 VALIDATION_FAILED")
+        void invalidBody() throws Exception {
+            String token = insertVerifiedSession();
+            String consents = "[{\"code\":\"TERMS\",\"version\":\"2026-12\"}]";
+
+            for (String raw : List.of(
+                    "{\"password\":\"" + PASSWORD + "\",\"consents\":" + consents + "}",
+                    "{\"username\":\"surfer\",\"consents\":" + consents + "}",
+                    "{\"username\":\"surfer\",\"password\":\"" + PASSWORD + "\"}",
+                    "{\"username\":\"surfer\",\"password\":1234567890123,\"consents\":" + consents + "}",
+                    "{\"username\":\"surfer\",\"nickname\":7,\"password\":\"" + PASSWORD + "\",\"consents\":" + consents + "}",
+                    "{\"username\":\"surfer\",\"password\":\"" + PASSWORD + "\",\"consents\":[{\"code\":\"TERMS\"}]}")) {
+                assertError(complete(token, raw), 400, "VALIDATION_FAILED");
+            }
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM accounts", Integer.class)).isZero();
+        }
+    }
+
+    private HttpResponse<String> complete(String token, String body) throws Exception {
+        return http.send(request(token, body, ORIGIN), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpRequest request(String token, String body, String origin) {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + COMPLETE))
+                .header("Origin", origin)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body));
+        if (token != null) {
+            builder.header("Cookie", "plasurf_signup=" + token);
+        }
+        return builder.build();
+    }
+
+    private String body(String username, String password) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("username", username);
+        body.put("password", password);
+        body.put("consents", List.of(Map.of("code", "TERMS", "version", "2026-12")));
+        return json.writeValueAsString(body);
+    }
+
+    private void assertError(HttpResponse<String> res, int status, String code) {
+        assertThat(res.statusCode()).as(res.body()).isEqualTo(status);
+        assertThat(json.readTree(res.body()).get("code").asString()).isEqualTo(code);
+        assertThat(res.headers().firstValue("Cache-Control")).contains("private, no-store");
+    }
+
+    private void assertFieldError(HttpResponse<String> res, String code, String field, String fieldCode) {
+        assertError(res, 400, code);
+        JsonNode fieldErrors = json.readTree(res.body()).get("fieldErrors");
+        assertThat(fieldErrors).hasSize(1);
+        assertThat(fieldErrors.get(0).get("field").asString()).isEqualTo(field);
+        assertThat(fieldErrors.get(0).get("code").asString()).isEqualTo(fieldCode);
+    }
+
+    /** 확인을 마친 이메일이 묶인 가입 세션. 값은 가입 쿠키 토큰이다. */
+    private String insertVerifiedSession() {
+        RandomToken token = RandomToken.generate();
+        UUID sessionId = jdbc.queryForObject("INSERT INTO signup_sessions (id, session_token_hash, created_at, expires_at) "
+                        + "VALUES (uuidv7(), ?, ?, ?) RETURNING id", UUID.class,
+                token.hash(), ts(NOW.minus(Duration.ofMinutes(20))), ts(NOW.plus(Duration.ofMinutes(10))));
+        jdbc.update("INSERT INTO email_verifications (id, purpose, target_type, target_id, email, secret_digest, send_status, "
+                        + "send_deadline_at, accepted_at, issued_at, expires_at, verified_at) "
+                        + "VALUES (uuidv7(), 'SIGNUP', 'SIGNUP_SESSION', ?, ?, '\\x00', 'ACCEPTED', ?, ?, ?, ?, ?)",
+                sessionId, EMAIL, ts(NOW.minus(Duration.ofMinutes(15))), ts(NOW.minus(Duration.ofMinutes(15))),
+                ts(NOW.minus(Duration.ofMinutes(15))), ts(NOW.minus(Duration.ofMinutes(5))), ts(NOW.minus(Duration.ofMinutes(3))));
+        return token.value();
+    }
+
+    private void insertAccount(String email) {
+        jdbc.update("INSERT INTO accounts (id, email, email_verified_at, status, created_at, updated_at) VALUES (?, ?, ?, 'ACTIVE', ?, ?)",
+                UUID.randomUUID(), email, ts(NOW), ts(NOW), ts(NOW));
+    }
+
+    private static Timestamp ts(Instant instant) {
+        return Timestamp.from(instant);
+    }
+
+    private void clear() {
+        jdbc.update("DELETE FROM member_refresh_tokens");
+        jdbc.update("DELETE FROM member_sessions");
+        jdbc.update("DELETE FROM password_credentials");
+        jdbc.update("DELETE FROM account_consents");
+        jdbc.update("DELETE FROM profiles");
+        jdbc.update("DELETE FROM accounts");
+        jdbc.update("DELETE FROM email_verifications");
+        jdbc.update("DELETE FROM signup_sessions");
+        owner.update("DELETE FROM consent_document_versions");
+    }
+}
