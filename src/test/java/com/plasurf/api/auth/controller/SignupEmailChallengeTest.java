@@ -47,7 +47,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 가입 인증 코드 발송을 실제 서버와 DB로 확인한다.
+ * 가입 인증 코드 발송과, 발송한 코드가 가입 진행 상태 조회에 보이는지를 실제 서버와 DB로 확인한다.
  * 기준: plasurf-docs design/api/openapi/member/signup.yaml sendSignupCode, getSignupStatus,
  *       design/api/authentication.md "가입 인증 코드 발송", "가입 진행 상태 조회", "코드와 링크의 사용 범위",
  *       design/authentication.md "이메일 확인과 발송", design/api/README.md "이메일 코드 오류",
@@ -189,6 +189,9 @@ class SignupEmailChallengeTest {
         assertThat(second).isNotEqualTo(first);
         assertThat(invalidatedAt(first)).isEqualTo(NOW);
         assertThat(invalidatedAt(second)).isNull();
+        JsonNode status = json.readTree(status(token).body());
+        assertThat(status.get("email").asString()).isEqualTo("other@example.com");
+        assertThat(status.get("challenge").get("challengeId").asString()).isEqualTo(second);
     }
 
     /** 기준: design/api/README.md "이메일 코드 오류" (발송 실패·접수 미확인 → 503, 사용 중인 코드는 원래 만료 시각까지 유효) */
@@ -224,6 +227,7 @@ class SignupEmailChallengeTest {
             assertThat(failed.get("accepted_at")).isNull();
             assertThat(failed.get("issued_at")).isNull();
             assertThat(invalidatedAt(active)).isNull();
+            assertThat(json.readTree(status(token).body()).get("challenge").get("challengeId").asString()).isEqualTo(active);
         }
     }
 
@@ -353,6 +357,53 @@ class SignupEmailChallengeTest {
         assertThat(rowCount()).isZero();
     }
 
+    /** 기준: design/api/authentication.md "가입 진행 상태 조회" (challenge는 확인 대기 중인 활성 코드가 있을 때만) */
+    @Test
+    @DisplayName("활성 코드가 만료되면 상태 조회의 email과 challenge는 null이다")
+    void statusAfterExpiry() throws Exception {
+        String token = insertSession(NOW.plus(Duration.ofMinutes(20)), null);
+        String id = challengeId(send(token, EMAIL));
+        jdbc.update("UPDATE email_verifications SET expires_at = ? WHERE id = ?", Timestamp.from(NOW), UUID.fromString(id));
+
+        JsonNode status = json.readTree(status(token).body());
+
+        assertThat(status.get("email").isNull()).isTrue();
+        assertThat(status.get("challenge").isNull()).isTrue();
+        assertThat(status.get("emailVerified").asBoolean()).isFalse();
+    }
+
+    /** 가입 시작 응답의 Set-Cookie를 그대로 받아 넘긴다. 쿠키 이름과 경로가 세 API에서 맞는지 본다(PR #18 리뷰 제안). */
+    @Test
+    @DisplayName("가입 시작 쿠키로 코드를 보내면 상태 조회에 그 이메일과 코드가 보인다")
+    void roundTrip() throws Exception {
+        HttpResponse<String> started = http.send(HttpRequest.newBuilder(uri(SESSIONS))
+                        .header("Origin", ORIGIN)
+                        .POST(HttpRequest.BodyPublishers.noBody())
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+        String cookie = started.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0];
+
+        HttpResponse<String> sent = http.send(HttpRequest.newBuilder(uri(CHALLENGES))
+                        .header("Origin", ORIGIN)
+                        .header("Cookie", cookie)
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString("{\"email\":\"" + EMAIL + "\"}"))
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> status = http.send(HttpRequest.newBuilder(uri(SESSIONS + "/current"))
+                        .header("Cookie", cookie)
+                        .GET()
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertThat(sent.statusCode()).isEqualTo(201);
+        JsonNode body = json.readTree(status.body());
+        assertThat(body.get("email").asString()).isEqualTo(NORMALIZED);
+        assertThat(body.get("emailVerified").asBoolean()).isFalse();
+        assertThat(body.get("challenge").get("challengeId").asString()).isEqualTo(challengeId(sent));
+        assertThat(body.get("challenge").get("expiresAt").asString()).isEqualTo("2026-12-10T03:10:00Z");
+    }
+
     private HttpResponse<String> send(String token, String email) throws Exception {
         return http.send(post(token, email).build(), HttpResponse.BodyHandlers.ofString());
     }
@@ -366,6 +417,14 @@ class SignupEmailChallengeTest {
             builder.header("Cookie", SignupSessionController.COOKIE_NAME + "=" + token);
         }
         return builder;
+    }
+
+    private HttpResponse<String> status(String token) throws Exception {
+        return http.send(HttpRequest.newBuilder(uri(SESSIONS + "/current"))
+                        .header("Cookie", SignupSessionController.COOKIE_NAME + "=" + token)
+                        .GET()
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
     }
 
     private URI uri(String path) {

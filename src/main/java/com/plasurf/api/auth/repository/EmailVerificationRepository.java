@@ -3,6 +3,7 @@ package com.plasurf.api.auth.repository;
 import com.plasurf.api.auth.entity.EmailVerification;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -39,4 +40,10 @@ public interface EmailVerificationRepository extends JpaRepository<EmailVerifica
               and v.issuedAt is not null and v.invalidatedAt is null
             """)
     List<EmailVerification> findIssuedForSignup(UUID signupSessionId);
+
+    default Optional<EmailVerification> findAwaitingForSignup(UUID signupSessionId, Instant now) {
+        return findIssuedForSignup(signupSessionId).stream()
+                .filter(verification -> verification.isAwaitingVerificationAt(now))
+                .findFirst();
+    }
 }
