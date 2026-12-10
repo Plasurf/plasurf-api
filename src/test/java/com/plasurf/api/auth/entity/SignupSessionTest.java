@@ -33,4 +33,22 @@ class SignupSessionTest {
         assertThat(session.getCreatedAt()).isEqualTo(Instant.parse("2026-12-10T03:00:00.123456Z"));
         assertThat(session.getExpiresAt()).isEqualTo(Instant.parse("2026-12-10T03:30:00.123456Z"));
     }
+
+    /** 기준: plasurf-docs design/api/authentication.md "회원 가입" (만료된 세션은 SIGNUP_SESSION_UNAVAILABLE) */
+    @Test
+    @DisplayName("만료 1마이크로초 전까지 쓸 수 있고 만료 시각 정각부터는 쓸 수 없다")
+    void usableUntilExpiry() {
+        SignupSession session = SignupSession.start(HASH, Instant.parse("2026-12-10T03:00:00Z"));
+
+        assertThat(session.isUsableAt(Instant.parse("2026-12-10T03:29:59.999999Z"))).isTrue();
+        assertThat(session.isUsableAt(Instant.parse("2026-12-10T03:30:00Z"))).isFalse();
+    }
+
+    @Test
+    @DisplayName("공급자 없이 시작한 세션은 이메일 가입이다")
+    void startedSessionIsEmailSignup() {
+        SignupSession session = SignupSession.start(HASH, Instant.parse("2026-12-10T03:00:00Z"));
+
+        assertThat(session.method()).isEqualTo(SignupMethod.EMAIL);
+    }
 }

@@ -1,6 +1,7 @@
 package com.plasurf.api.auth.controller;
 
 import com.plasurf.api.auth.dto.LinkStatusResponse;
+import com.plasurf.api.auth.dto.SignupStatusResponse;
 import com.plasurf.api.auth.dto.StartedSignupSession;
 import com.plasurf.api.auth.entity.SignupSession;
 import com.plasurf.api.auth.service.SignupSessionService;
@@ -12,6 +13,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CookieValue;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -41,6 +44,17 @@ public class SignupSessionController {
                 .header(HttpHeaders.CACHE_CONTROL, CacheHeaders.PRIVATE_NO_STORE)
                 .header(HttpHeaders.SET_COOKIE, signupCookie(started.token()).toString())
                 .body(new LinkStatusResponse(started.expiresAt()));
+    }
+
+    /**
+     * 근거: getSignupStatus. 읽기만 하는 GET이라 출처 검증은 하지 않는다(infrastructure/deployment.md "쿠키와 요청 출처 검증": 대상은 상태 변경 요청).
+     * 쿠키가 없을 때도 Spring 기본 400 대신 문서의 401이 나가도록 required = false로 받아 서비스가 판단한다.
+     */
+    @GetMapping("/current")
+    ResponseEntity<SignupStatusResponse> current(@CookieValue(name = COOKIE_NAME, required = false) String token) {
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, CacheHeaders.PRIVATE_NO_STORE)
+                .body(signupSessionService.findCurrent(token));
     }
 
     /**

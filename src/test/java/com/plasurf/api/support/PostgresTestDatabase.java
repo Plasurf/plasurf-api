@@ -8,6 +8,8 @@ import java.util.stream.Stream;
 import org.flywaydb.core.Flyway;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.context.DynamicPropertyRegistrar;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
@@ -53,6 +55,15 @@ public class PostgresTestDatabase {
             registry.add("spring.datasource.username", () -> MEMBER_USER);
             registry.add("spring.datasource.password", () -> MEMBER_PASSWORD);
         };
+    }
+
+    /**
+     * 스키마 소유 계정으로 붙는 JdbcTemplate.
+     * 이유: 회원 계정은 관리자 백엔드가 쓰는 테이블(consent_document_versions 등)을 읽기만 한다(REVIEW.md E-01).
+     *       그런 테이블의 테스트 데이터는 이 계정으로 넣고 지운다. 앱 코드 검증에는 쓰지 않는다.
+     */
+    public static JdbcTemplate migrateJdbc() {
+        return new JdbcTemplate(new DriverManagerDataSource(CONTAINER.getJdbcUrl(), MIGRATE_USER, MIGRATE_PASSWORD));
     }
 
     private static PostgreSQLContainer startAndMigrate() {

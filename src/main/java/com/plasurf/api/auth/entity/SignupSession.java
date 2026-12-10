@@ -16,7 +16,8 @@ import org.hibernate.annotations.UuidGenerator;
 /**
  * 가입이 끝나기 전 이메일 확인과 최종 제출을 묶는 임시 세션. 근거: plasurf-docs design/data-model.md signup_sessions
  *
- * provider, provider_subject(소셜 가입), consumed_at(가입 완료)은 그 기능을 만들 때 매핑한다. 지금은 늘 NULL로 저장된다.
+ * provider_subject(소셜 가입)는 그 기능을 만들 때 매핑한다. provider와 consumed_at은 조회 판단에 필요해 읽기만 한다.
+ * 이 앱이 만드는 행에서는 둘 다 NULL이다(소셜 가입과 가입 완료가 아직 없다).
  * 만료된 행은 worker-expire(plasurf-infra)가 지운다. 조회할 때는 expires_at을 직접 비교해야 한다.
  */
 @Entity
@@ -42,6 +43,13 @@ public class SignupSession {
     @Column(nullable = false, updatable = false)
     private Instant expiresAt;
 
+    /** 소셜 가입이면 공급자 이름. 쓰는 코드가 없어 읽기 전용으로 둔다(스키마 CHECK: provider_subject와 함께 있거나 함께 NULL). */
+    @Column(insertable = false, updatable = false)
+    private String provider;
+
+    @Column(insertable = false, updatable = false)
+    private Instant consumedAt;
+
     private SignupSession(byte[] sessionTokenHash, Instant createdAt) {
         this.sessionTokenHash = sessionTokenHash;
         this.createdAt = createdAt;
@@ -54,5 +62,18 @@ public class SignupSession {
      */
     public static SignupSession start(byte[] sessionTokenHash, Instant now) {
         return new SignupSession(sessionTokenHash, now.truncatedTo(ChronoUnit.MICROS));
+    }
+
+    /**
+     * 가입 쿠키가 필요한 API에서 이 세션을 쓸 수 있는가. 만료 시각과 같으면 이미 쓸 수 없다.
+     * 근거: plasurf-docs design/api/authentication.md "회원 가입" (만료·소비된 세션은 SIGNUP_SESSION_UNAVAILABLE)
+     */
+    public boolean isUsableAt(Instant now) {
+        return consumedAt == null && now.isBefore(expiresAt);
+    }
+
+    /** 근거: plasurf-docs design/authentication.md "회원 가입과 동의" (소셜 가입이면 임시 세션에 제공자를 기록한다) */
+    public SignupMethod method() {
+        return provider == null ? SignupMethod.EMAIL : SignupMethod.SOCIAL;
     }
 }
