@@ -162,10 +162,6 @@ public class EmailVerification {
                 && failedAttempts < MAX_ATTEMPTS;
     }
 
-    /** 다른 세션의 코드는 없는 코드와 같게 다룬다. 근거: design/authentication.md "이메일 확인과 발송" (발급과 사용 시 대상과 시작 세션을 확인한다) */
-    public boolean isForSignupSession(UUID signupSessionId) {
-        return SIGNUP.equals(purpose) && targetId.equals(signupSessionId);
-    }
 
     /** 제출한 코드의 다이제스트와 비교한다. 이유: 일반 equals는 앞에서부터 다른 바이트에서 멈춰 걸린 시간으로 값을 추측할 수 있다. */
     public boolean matches(byte[] submittedDigest) {

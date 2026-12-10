@@ -51,12 +51,14 @@ public interface EmailVerificationRepository extends JpaRepository<EmailVerifica
     List<EmailVerification> findIssuedForSignup(UUID signupSessionId);
 
     /**
-     * 코드 확인 동안 행을 FOR UPDATE로 잠근다.
+     * 이 가입 세션의 코드 행만 FOR UPDATE로 잠근다.
      * 이유: 잠그지 않으면 동시에 들어온 틀린 값이 모두 같은 failed_attempts를 읽고 400을 받아 10회 한도를 넘는다.
+     *   세션 조건을 쿼리에 넣어, 409로 거절할 다른 세션의 코드 행에는 잠금을 걸지 않는다(PR #25 리뷰).
+     *   다른 세션의 코드는 없는 코드와 같게 다룬다. 근거: design/authentication.md "이메일 확인과 발송"(사용 시 대상과 시작 세션 확인).
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select v from EmailVerification v where v.id = :id")
-    Optional<EmailVerification> lockById(UUID id);
+    @Query("select v from EmailVerification v where v.id = :id and v.purpose = 'SIGNUP' and v.targetId = :signupSessionId")
+    Optional<EmailVerification> lockForSignup(UUID id, UUID signupSessionId);
 
     /**
      * 정규화 이메일로 등록된 계정이 있는가. accounts는 계정 엔티티 없이 읽기만 한다.

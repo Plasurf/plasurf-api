@@ -156,16 +156,6 @@ class EmailVerificationTest {
             assertThat(issued().hasUsableVerification()).isFalse();
         }
 
-        @Test
-        @DisplayName("같은 가입 세션의 가입 코드만 이 세션 것이다")
-        void belongsTo() {
-            UUID sessionId = UUID.randomUUID();
-            EmailVerification verification = EmailVerification.pendingForSignup(sessionId, "a@example.com", new byte[32], NOW);
-
-            assertThat(verification.isForSignupSession(sessionId)).isTrue();
-            assertThat(verification.isForSignupSession(UUID.randomUUID())).isFalse();
-        }
-
         private EmailVerification issued() {
             EmailVerification verification = pending();
             verification.recordSendResult(EmailSendResult.ACCEPTED, NOW);

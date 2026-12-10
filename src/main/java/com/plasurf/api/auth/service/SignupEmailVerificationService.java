@@ -38,8 +38,7 @@ public class SignupEmailVerificationService {
     @Transactional(noRollbackFor = ApiException.class)
     public SignupEmailVerifiedResponse verify(String token, UUID challengeId, String code) {
         SignupSession session = signupSessionService.findUsable(token, clock.instant());
-        EmailVerification verification = emailVerificationRepository.lockById(challengeId)
-                .filter(found -> found.isForSignupSession(session.getId()))
+        EmailVerification verification = emailVerificationRepository.lockForSignup(challengeId, session.getId())
                 .orElseThrow(() -> new ApiException(ErrorCode.EMAIL_CHALLENGE_UNAVAILABLE));
         // 시각은 잠금을 얻은 뒤에 읽는다. 먼저 읽으면 잠금을 기다리는 동안 만료된 코드가 옛 시각으로 통과한다(PR #20 2차 리뷰와 같은 이유).
         Instant now = clock.instant();
