@@ -99,6 +99,71 @@ class EmailVerificationTest {
         assertThat(pending().isAwaitingVerificationAt(NOW)).isFalse();
     }
 
+    @Nested
+    @DisplayName("코드 확인")
+    class Verify {
+
+        /** 기준: design/api/authentication.md "코드와 링크의 사용 범위" (최대 10회 입력할 수 있다) */
+        @Test
+        @DisplayName("9번 틀려도 기다리지만 10번 틀리면 더 기다리지 않는다")
+        void tenFailedAttempts() {
+            EmailVerification verification = issued();
+            for (int i = 0; i < 9; i++) {
+                verification.recordFailedAttempt();
+            }
+            assertThat(verification.isAwaitingVerificationAt(NOW)).isTrue();
+
+            verification.recordFailedAttempt();
+
+            assertThat(verification.getFailedAttempts()).isEqualTo(10);
+            assertThat(verification.isAwaitingVerificationAt(NOW)).isFalse();
+        }
+
+        @Test
+        @DisplayName("저장한 다이제스트와 같은 값만 일치한다")
+        void matches() {
+            byte[] digest = new byte[32];
+            digest[0] = 1;
+            EmailVerification verification = EmailVerification.pendingForSignup(UUID.randomUUID(), "a@example.com", digest, NOW);
+
+            assertThat(verification.matches(digest.clone())).isTrue();
+            assertThat(verification.matches(new byte[32])).isFalse();
+            assertThat(verification.matches(new byte[31])).isFalse();
+        }
+
+        /** 기준: design/authentication.md "회원 가입과 동의" (코드 만료 후에도 가입 세션이 유효하면 그 결과로 가입을 마칠 수 있다) */
+        @Test
+        @DisplayName("확인한 코드는 더 기다리지 않고, 코드 만료 뒤에도 확인 결과로 쓸 수 있다")
+        void verified() {
+            EmailVerification verification = issued();
+
+            verification.markVerified(NOW);
+
+            assertThat(verification.getVerifiedAt()).isEqualTo(NOW);
+            assertThat(verification.isAwaitingVerificationAt(NOW)).isFalse();
+            assertThat(verification.hasUsableVerification()).isTrue();
+        }
+
+        @Test
+        @DisplayName("확인 결과를 무효화하면 쓸 수 없고, 확인하지 않은 코드도 쓸 수 없다")
+        void unusableVerification() {
+            EmailVerification verified = issued();
+            verified.markVerified(NOW);
+
+            verified.invalidate(NOW);
+
+            assertThat(verified.hasUsableVerification()).isFalse();
+            assertThat(issued().hasUsableVerification()).isFalse();
+        }
+
+        private EmailVerification issued() {
+            EmailVerification verification = pending();
+            verification.recordSendResult(EmailSendResult.ACCEPTED, NOW);
+            verification.activate(NOW);
+            return verification;
+        }
+    }
+
     private static EmailVerification pending() {
         return EmailVerification.pendingForSignup(UUID.randomUUID(), "a@example.com", new byte[32], NOW.plusSeconds(5));
     }

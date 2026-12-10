@@ -1,11 +1,13 @@
 package com.plasurf.api.auth.repository;
 
 import com.plasurf.api.auth.entity.EmailVerification;
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 public interface EmailVerificationRepository extends JpaRepository<EmailVerification, UUID> {
@@ -36,7 +38,11 @@ public interface EmailVerificationRepository extends JpaRepository<EmailVerifica
     @Query(value = "SELECT 1 FROM pg_advisory_xact_lock(:key)", nativeQuery = true)
     Integer lockSignupEmail(long key);
 
-    /** 이 가입 세션에서 활성화된 뒤 무효화되지 않은 코드. 활성화를 세션 행 잠금 안에서만 하므로 많아야 하나다. */
+    /**
+     * 이 가입 세션에서 활성화된 뒤 무효화되지 않은 코드. 활성화를 세션 행 잠금 안에서만 하므로 많아야 하나다.
+     * 확인한 행도 돌려준다. 그래서 새 코드를 활성화하면 이전 확인 결과도 함께 무효화된다.
+     * 근거: plasurf-docs design/api/authentication.md "가입 인증 코드 확인" 처리 조건(새 코드가 활성화되면 이메일이 같아도 새 확인).
+     */
     @Query("""
             select v from EmailVerification v
             where v.purpose = 'SIGNUP' and v.targetId = :signupSessionId
@@ -44,9 +50,22 @@ public interface EmailVerificationRepository extends JpaRepository<EmailVerifica
             """)
     List<EmailVerification> findIssuedForSignup(UUID signupSessionId);
 
-    default Optional<EmailVerification> findAwaitingForSignup(UUID signupSessionId, Instant now) {
-        return findIssuedForSignup(signupSessionId).stream()
-                .filter(verification -> verification.isAwaitingVerificationAt(now))
-                .findFirst();
-    }
+    /**
+     * 이 가입 세션의 코드 행만 FOR UPDATE로 잠근다.
+     * 이유: 잠그지 않으면 동시에 들어온 틀린 값이 모두 같은 failed_attempts를 읽고 400을 받아 10회 한도를 넘는다.
+     *   세션 조건을 쿼리에 넣어, 409로 거절할 다른 세션의 코드 행에는 잠금을 걸지 않는다(PR #25 리뷰).
+     *   다른 세션의 코드는 없는 코드와 같게 다룬다. 근거: design/authentication.md "이메일 확인과 발송"(사용 시 대상과 시작 세션 확인).
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select v from EmailVerification v where v.id = :id and v.purpose = 'SIGNUP' and v.targetId = :signupSessionId")
+    Optional<EmailVerification> lockForSignup(UUID id, UUID signupSessionId);
+
+    /**
+     * 정규화 이메일로 등록된 계정이 있는가. accounts는 계정 엔티티 없이 읽기만 한다.
+     * lower(email)로 비교하는 이유: 고유 인덱스 uq_accounts_email이 lower(email)이라 이 인덱스를 쓰고, 고유 판정과 같은 기준이 된다.
+     *   저장값은 정규화(소문자)라 email = :email과 결과가 같다. 탈퇴(WITHDRAWN)는 email이 비어 걸리지 않는다.
+     * 근거: design/authentication.md "회원 가입과 동의" (코드가 일치하면 정규화한 이메일이 계정에 이미 등록돼 있는지 확인한다)
+     */
+    @Query(value = "SELECT EXISTS (SELECT 1 FROM accounts WHERE lower(email) = :email)", nativeQuery = true)
+    boolean existsAccountWithEmail(String email);
 }

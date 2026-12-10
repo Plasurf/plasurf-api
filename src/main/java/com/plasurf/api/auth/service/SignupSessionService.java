@@ -50,7 +50,9 @@ public class SignupSessionService {
         List<ConsentDocumentResponse> consents = consentDocumentVersionRepository.findInEffectAt(now).stream()
                 .map(ConsentDocumentResponse::from)
                 .toList();
-        return SignupStatusResponse.of(session, emailVerificationRepository.findAwaitingForSignup(session.getId(), now), consents);
+        // 코드 상태는 한 쿼리로 읽는다. 활성 코드와 확인 결과를 따로 읽으면 READ COMMITTED에서 두 조회 사이에 새 코드 활성화와 확인이
+        // 끼어들어, 이전 코드의 challenge와 새 확인 결과의 emailVerified: true가 함께 나갈 수 있다(PR #25 리뷰).
+        return SignupStatusResponse.of(session, emailVerificationRepository.findIssuedForSignup(session.getId()), now, consents);
     }
 
     /** 가입 쿠키가 필요한 API가 같이 쓴다. 쿠키 없음, 모르는 토큰, 만료, 소비는 모두 같은 401이다. */
