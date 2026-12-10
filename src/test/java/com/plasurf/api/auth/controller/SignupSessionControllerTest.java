@@ -20,12 +20,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
@@ -181,6 +184,20 @@ class SignupSessionControllerTest {
             assertThat(res.headers().allValues("Set-Cookie")).isEmpty();
             assertThat(jdbc.queryForObject("SELECT count(*) FROM signup_sessions", Long.class)).isZero();
         }
+    }
+
+    /** 기준: docs/code-guide.md "9. 로그" (이메일, 인증 비밀을 로그에 남기지 않는다). Origin 헤더에는 무엇이든 담을 수 있다. */
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    @DisplayName("거절한 Origin이 출처 형식이 아니면 그 원문을 로그에 남기지 않는다")
+    void doesNotLogMalformedOrigin(CapturedOutput output) throws Exception {
+        assertThat(send(start("http://evil.example/path?email=leak@example.com")).statusCode()).isEqualTo(403);
+        assertThat(send(start("http://user:secret-pw@evil.example")).statusCode()).isEqualTo(403);
+
+        assertThat(output.getAll())
+                .doesNotContain("leak@example.com")
+                .doesNotContain("secret-pw")
+                .contains("형식이 아닌 Origin");
     }
 
     @Test

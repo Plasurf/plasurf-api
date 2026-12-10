@@ -7,9 +7,12 @@ import com.plasurf.api.common.error.ApiException;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /**
  * 기준: plasurf-docs infrastructure/deployment.md "쿠키와 요청 출처 검증"
@@ -36,6 +39,19 @@ class AllowedOriginsTest {
     void rejectsOtherOrigins(String origin) {
         assertThatThrownBy(() -> origins.verify(origin))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("FORBIDDEN"));
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    @DisplayName("거절한 Origin은 출처 형식일 때만 값을 로그에 남기고, 아니면 길이만 남긴다")
+    void logsOnlyWellFormedOrigin(CapturedOutput output) {
+        assertThatThrownBy(() -> origins.verify("https://evil.example")).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> origins.verify("https://evil.example/?email=leak@example.com")).isInstanceOf(ApiException.class);
+
+        assertThat(output.getAll())
+                .contains("origin=https://evil.example")
+                .doesNotContain("leak@example.com")
+                .contains("형식이 아닌 Origin(길이 44)");
     }
 
     @Test

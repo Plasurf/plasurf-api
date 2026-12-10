@@ -89,7 +89,7 @@ class CorsConfig implements WebMvcConfigurer {
         protected String checkOrigin(CorsConfiguration config, String requestOrigin) {
             String allowed = super.checkOrigin(config, requestOrigin);
             if (allowed == null && requestOrigin != null) {
-                log.warn("허용하지 않은 출처의 CORS 요청을 거절했다: origin={}", requestOrigin.replaceAll("\\p{Cntrl}", "?"));
+                log.warn("허용하지 않은 출처의 CORS 요청을 거절했다: origin={}", AllowedOrigins.forLog(requestOrigin));
             }
             return allowed;
         }
