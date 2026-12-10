@@ -221,6 +221,19 @@ class LoginThrottleServiceTest {
         assertThat(instant(row, "expires_at")).isEqualTo(later.plus(Duration.ofHours(24)));
     }
 
+    @Test
+    @DisplayName("이른 시각의 실패가 늦게 반영돼 차단을 채워도 차단은 마지막 실패 시각부터 1분이다")
+    void blocksFromLatestFailureWhenOutOfOrder() {
+        Instant later = T.plusSeconds(10);
+        fail(keys, 4, later);
+
+        fail(keys, 1, T);
+
+        Map<String, Object> row = row("ACCOUNT", keys.account());
+        assertThat(instant(row, "blocked_until")).isEqualTo(later.plus(Duration.ofMinutes(1)));
+        assertThat(instant(row, "last_failed_at")).isEqualTo(later);
+    }
+
     private void fail(LoginThrottleService.Keys target, int times, Instant at) {
         for (int i = 0; i < times; i++) {
             service.recordFailure(target, at);

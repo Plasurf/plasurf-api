@@ -29,7 +29,9 @@ public class LoginThrottleRepository {
     private static final String BLOCKS = "(" + COUNT + " >= :threshold)";
     private static final String PENALTY = "(CASE WHEN " + EXPIRED + " THEN 0 ELSE t.penalty_level END)";
     /** 첫 대기 × 2^penalty, 최대 대기까지. 지수는 20에서 멈춰 넘침을 막는다(그 전에 최대 대기에 닿는다). */
-    private static final String BLOCK_END = "(:now + make_interval(secs => LEAST(:firstWaitSeconds * power(2, LEAST(" + PENALTY
+    /** 차단 시작은 행의 마지막 실패보다 앞서지 않는다. 늦은 시각의 실패가 먼저 반영된 뒤 이른 시각의 실패가 차단을 채워도 대기가 짧아지지 않게(PR #36 리뷰). */
+    private static final String BLOCK_START = "GREATEST(t.last_failed_at, :now)";
+    private static final String BLOCK_END = "(" + BLOCK_START + " + make_interval(secs => LEAST(:firstWaitSeconds * power(2, LEAST(" + PENALTY
             + ", 20)), :maxWaitSeconds)))";
     private static final String BLOCKED_UNTIL = "(CASE WHEN " + BLOCKS + " THEN " + BLOCK_END
             + " WHEN " + EXPIRED + " THEN NULL ELSE t.blocked_until END)";
