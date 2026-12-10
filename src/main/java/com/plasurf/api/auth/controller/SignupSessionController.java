@@ -1,13 +1,17 @@
 package com.plasurf.api.auth.controller;
 
 import com.plasurf.api.auth.dto.LinkStatusResponse;
+import com.plasurf.api.auth.dto.SignupChallengeResponse;
+import com.plasurf.api.auth.dto.SignupEmailRequest;
 import com.plasurf.api.auth.dto.SignupStatusResponse;
 import com.plasurf.api.auth.dto.StartedSignupSession;
 import com.plasurf.api.auth.entity.SignupSession;
+import com.plasurf.api.auth.service.SignupEmailChallengeService;
 import com.plasurf.api.auth.service.SignupSessionService;
 import com.plasurf.api.common.web.AllowedOrigins;
 import com.plasurf.api.common.web.ApiPaths;
 import com.plasurf.api.common.web.CacheHeaders;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -16,6 +20,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -33,6 +38,7 @@ public class SignupSessionController {
     public static final String COOKIE_NAME = "plasurf_signup";
 
     private final SignupSessionService signupSessionService;
+    private final SignupEmailChallengeService signupEmailChallengeService;
     private final AllowedOrigins allowedOrigins;
 
     /** 근거: startSignup. Origin이 없거나 허용 출처가 아니면 403 (infrastructure/deployment.md "쿠키와 요청 출처 검증") */
@@ -55,6 +61,21 @@ public class SignupSessionController {
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, CacheHeaders.PRIVATE_NO_STORE)
                 .body(signupSessionService.findCurrent(token));
+    }
+
+    /**
+     * 근거: sendSignupCode. 쿠키로 인증하는 상태 변경이라 출처를 검증한다(infrastructure/deployment.md "쿠키와 요청 출처 검증").
+     * 본문 형식 오류(400)는 Spring이 이 메서드 전에 판단해 출처와 쿠키보다 먼저 나간다.
+     */
+    @PostMapping("/current/email-challenges")
+    ResponseEntity<SignupChallengeResponse> sendEmailChallenge(
+            @RequestHeader(name = HttpHeaders.ORIGIN, required = false) String origin,
+            @CookieValue(name = COOKIE_NAME, required = false) String token,
+            @Valid @RequestBody SignupEmailRequest request) {
+        allowedOrigins.verify(origin);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .header(HttpHeaders.CACHE_CONTROL, CacheHeaders.PRIVATE_NO_STORE)
+                .body(signupEmailChallengeService.send(token, request.email()));
     }
 
     /**

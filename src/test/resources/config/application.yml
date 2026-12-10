@@ -1,0 +1,7 @@
+# 테스트에만 더하는 설정. classpath:/config/application.yml은 src/main/resources/application.yml을 가리지 않고 그 위에 겹친다.
+plasurf:
+  # 테스트 전용 값이다. 운영 키는 Secret Manager에 있다.
+  email-code-hmac-key: test-only-email-code-hmac-key-0000000000
+  mail:
+    # 메일을 보내지 않는 가짜 발송기를 고른다. 값이 없으면 발송이 늘 실패한다(InMemoryEmailCodeSender).
+    sender: fake

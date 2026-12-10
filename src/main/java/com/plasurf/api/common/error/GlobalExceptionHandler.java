@@ -31,9 +31,18 @@ public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+    /**
+     * 다시 요청할 수 있는 때를 알면 Retry-After(초)를 붙인다. 초보다 작은 나머지는 올린다. 내리면 너무 일찍 다시 와서 또 거절된다.
+     * 근거: plasurf-docs design/api/README.md "오류와 재시도" (429), "이메일 코드 오류" (EMAIL_CHALLENGE_RATE_LIMITED)
+     */
     @ExceptionHandler(ApiException.class)
     ResponseEntity<ErrorResponse> handleApi(ApiException e, HttpServletRequest request) {
-        return respond(e.status(), e.code(), e.clientMessage(), request, new HttpHeaders());
+        HttpHeaders headers = new HttpHeaders();
+        e.retryAfter().ifPresent(wait -> {
+            long seconds = wait.toSeconds() + (wait.toNanosPart() > 0 ? 1 : 0);
+            headers.set(HttpHeaders.RETRY_AFTER, Long.toString(Math.max(seconds, 0)));
+        });
+        return respond(e.status(), e.code(), e.clientMessage(), request, headers);
     }
 
     /** 문서: 필수 값이 빠졌거나 값의 타입이 틀리면 공통 400 VALIDATION_FAILED. */
