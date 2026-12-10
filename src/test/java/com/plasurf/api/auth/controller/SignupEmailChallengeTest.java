@@ -270,6 +270,26 @@ class SignupEmailChallengeTest {
             assertThat(send(token, EMAIL).statusCode()).isEqualTo(201);
         }
 
+        /**
+         * 리뷰 지적(PR #20): 시한은 등록 시각부터 재는데 발송은 커밋 뒤에 시작하고 결과 기록은 더 늦다.
+         * 결과를 기록하기 전에 시한이 지난 PENDING을 세지 않으면 그 사이 들어온 요청이 한도를 넘긴다.
+         */
+        @Test
+        @DisplayName("시한이 지났지만 결과를 아직 기록하지 않은 PENDING도 센다")
+        void countsPendingPastDeadline() throws Exception {
+            String other = insertSession(NOW.plus(Duration.ofMinutes(20)), null);
+            for (int i = 1; i <= 4; i++) {
+                insertAccepted(other, NOW.minus(Duration.ofMinutes(i)));
+            }
+            insertPending(other, NOW.minusMillis(1));
+            String token = insertSession(NOW.plus(Duration.ofMinutes(20)), null);
+
+            HttpResponse<String> res = send(token, EMAIL);
+
+            assertThat(res.statusCode()).isEqualTo(429);
+            assertThat(sender.sent).isEmpty();
+        }
+
         @Test
         @DisplayName("다른 세션에서 같은 이메일로 8개를 동시에 보내도 접수는 5건이다")
         void concurrent() throws Exception {
@@ -454,6 +474,12 @@ class SignupEmailChallengeTest {
         jdbc.update("INSERT INTO email_verifications (id, purpose, target_type, target_id, email, secret_digest, send_status, "
                         + "send_deadline_at, accepted_at) VALUES (uuidv7(), 'SIGNUP', 'SIGNUP_SESSION', ?, ?, ?, 'ACCEPTED', ?, ?)",
                 sessionId(token), NORMALIZED, new byte[32], Timestamp.from(acceptedAt), Timestamp.from(acceptedAt));
+    }
+
+    private void insertPending(String token, Instant sendDeadlineAt) {
+        jdbc.update("INSERT INTO email_verifications (id, purpose, target_type, target_id, email, secret_digest, send_status, "
+                        + "send_deadline_at) VALUES (uuidv7(), 'SIGNUP', 'SIGNUP_SESSION', ?, ?, ?, 'PENDING', ?)",
+                sessionId(token), NORMALIZED, new byte[32], Timestamp.from(sendDeadlineAt));
     }
 
     private Instant invalidatedAt(String id) {

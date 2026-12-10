@@ -75,7 +75,7 @@ public class SignupEmailChallengeService {
         Instant now = clock.instant();
         SignupSession session = signupSessionService.findUsable(token, now);
         emailVerificationRepository.lockSignupEmail(lockKey(email));
-        List<Instant> sendTimes = emailVerificationRepository.findSignupSendTimes(email, now.minus(EmailVerification.SEND_WINDOW), now);
+        List<Instant> sendTimes = emailVerificationRepository.findSignupSendTimes(email, now.minus(EmailVerification.SEND_WINDOW));
         EmailVerification.retryAfter(sendTimes, now).ifPresent(wait -> {
             throw new ApiException(ErrorCode.EMAIL_CHALLENGE_RATE_LIMITED, wait);
         });

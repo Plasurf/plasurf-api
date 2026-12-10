@@ -11,19 +11,22 @@ import org.springframework.data.jpa.repository.Query;
 public interface EmailVerificationRepository extends JpaRepository<EmailVerification, UUID> {
 
     /**
-     * 가입 발송 한도에 드는 발송 시각(오름차순). 구간 안에 접수된 건과, 아직 시한이 지나지 않은 PENDING을 센다.
+     * 가입 발송 한도에 드는 발송 시각(오름차순). 구간 안에 접수된 건과, 결과를 아직 기록하지 않은 PENDING을 센다.
      * 이유: PENDING을 빼면 동시에 들어온 요청이 모두 한도 확인을 통과한 뒤 함께 접수된다.
-     *       시한이 지난 PENDING은 결과 기록 전에 프로세스가 멈춘 건이라 세지 않는다.
+     *       PENDING은 시한(send_deadline_at)이 지나도 결과 기록 전이면 센다. 시한은 등록 시각부터 재지만 발송은 커밋 뒤에 시작하고
+     *       결과 기록은 더 늦어서, 시한으로 끊으면 그 틈에 들어온 요청이 한도를 넘긴다(PR #20 리뷰).
+     *       상한: 시한이 집계 구간(10분)보다 오래 지난 PENDING은 결과 기록 전에 프로세스가 멈춘 건으로 보고 세지 않는다.
+     *       발송 시각은 시한으로 보므로 Retry-After도 그때 풀린다.
      * 근거: design/authentication.md "이메일 확인과 발송" 1, 2. 인덱스 idx_email_verifications_signup (purpose, email, accepted_at)
      */
     @Query("""
             select coalesce(v.acceptedAt, v.sendDeadlineAt) from EmailVerification v
             where v.purpose = 'SIGNUP' and v.email = :email
               and (v.acceptedAt > :windowStart
-                   or (v.sendStatus = com.plasurf.api.auth.entity.SendStatus.PENDING and v.sendDeadlineAt > :now))
+                   or (v.sendStatus = com.plasurf.api.auth.entity.SendStatus.PENDING and v.sendDeadlineAt > :windowStart))
             order by coalesce(v.acceptedAt, v.sendDeadlineAt)
             """)
-    List<Instant> findSignupSendTimes(String email, Instant windowStart, Instant now);
+    List<Instant> findSignupSendTimes(String email, Instant windowStart);
 
     /**
      * 정규화 이메일 단위의 트랜잭션 advisory lock. 트랜잭션이 끝나면 풀린다.

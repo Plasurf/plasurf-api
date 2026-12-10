@@ -110,8 +110,7 @@ public class EmailVerification {
     /**
      * 발송 한도에 걸렸으면 다시 보낼 수 있을 때까지 남은 시간.
      *
-     * @param sendTimes 집계 구간 안의 발송 시각. 접수된 건은 accepted_at, 아직 응답을 기다리는 PENDING은 send_deadline_at
-     *                  (늦어도 그때 접수된다고 본다). 오름차순.
+     * @param sendTimes 집계 구간 안의 발송 시각. 접수된 건은 accepted_at, 결과 기록 전인 PENDING은 send_deadline_at. 오름차순.
      */
     public static Optional<Duration> retryAfter(List<Instant> sendTimes, Instant now) {
         if (sendTimes.size() < SEND_LIMIT) {
