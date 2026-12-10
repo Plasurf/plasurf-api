@@ -124,6 +124,22 @@ class AccessTokenVerifierTest {
         assertCode(() -> verifier.verify(textAuthVersion, EXP), "AUTHENTICATION_REQUIRED");
     }
 
+    /**
+     * 정수가 아닌 인증 버전을 정수로 내려 받으면 1.5가 1과 같아져 계정 인증 버전 확인을 통과할 수 있다(PR #32 2차 리뷰).
+     * 가설: getLongClaim은 Number를 longValue()로 내리므로 1.5를 1로 받는다.
+     */
+    @Test
+    @DisplayName("인증 버전이 정수가 아니거나 long 범위를 넘으면 만료 전후 모두 AUTHENTICATION_REQUIRED")
+    void rejectsNonIntegerAuthVersion() {
+        Object[] values = {1.5, 1.0, true, new java.math.BigInteger("9223372036854775808")};
+        for (Object value : values) {
+            String token = sign(JWSAlgorithm.HS256, claims -> claims.claim("auth_version", value));
+
+            assertCode(() -> verifier.verify(token, NOW), "AUTHENTICATION_REQUIRED");
+            assertCode(() -> verifier.verify(token, EXP), "AUTHENTICATION_REQUIRED");
+        }
+    }
+
     private String issue() {
         return issuer.issue(account, session, profile, 3, NOW, NOW.plus(Duration.ofDays(7))).value();
     }

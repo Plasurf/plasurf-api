@@ -56,15 +56,19 @@ public class AccessTokenVerifier {
         return verified;
     }
 
-    /** sub, sid, profile_id는 UUID 문자열, auth_version은 정수여야 한다. 빠졌거나 타입이 다르면 AUTHENTICATION_REQUIRED. */
+    /**
+     * sub, sid, profile_id는 UUID 문자열, auth_version은 정수여야 한다. 빠졌거나 타입이 다르면 AUTHENTICATION_REQUIRED.
+     * auth_version은 원본 값의 타입을 본다. getLongClaim은 Number를 longValue()로 내려 1.5를 1로 받는다(PR #32 2차 리뷰).
+     * Nimbus는 JSON 정수를 Long으로 읽고, 소수나 long 범위를 넘는 수는 Long이 아닌 타입으로 읽는다.
+     */
     private static VerifiedAccessToken requiredClaims(JWTClaimsSet claims) {
         try {
-            Long authVersion = claims.getLongClaim(AccessTokenIssuer.AUTH_VERSION);
-            if (authVersion == null) {
+            Object authVersion = claims.getClaim(AccessTokenIssuer.AUTH_VERSION);
+            if (!(authVersion instanceof Long || authVersion instanceof Integer)) {
                 throw required();
             }
             return new VerifiedAccessToken(uuid(claims.getSubject()), uuid(claims.getStringClaim(AccessTokenIssuer.SESSION_ID)),
-                    uuid(claims.getStringClaim(AccessTokenIssuer.PROFILE_ID)), authVersion);
+                    uuid(claims.getStringClaim(AccessTokenIssuer.PROFILE_ID)), ((Number) authVersion).longValue());
         } catch (ParseException e) {
             throw required();
         }
