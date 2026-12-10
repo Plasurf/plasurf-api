@@ -26,8 +26,9 @@ public class EmailCodeDigester {
 
     public EmailCodeDigester(@Value("${plasurf.email-code-hmac-key}") String key) {
         byte[] bytes = key.getBytes(StandardCharsets.UTF_8);
-        if (bytes.length < MIN_KEY_BYTES) {
-            throw new IllegalArgumentException("plasurf.email-code-hmac-key는 " + MIN_KEY_BYTES + "바이트 이상이어야 한다");
+        // 공백만으로 된 값은 길이를 채워도 비밀이 없는 키라 거부한다(PR #30 리뷰).
+        if (bytes.length < MIN_KEY_BYTES || key.isBlank()) {
+            throw new IllegalArgumentException("plasurf.email-code-hmac-key는 공백이 아닌 " + MIN_KEY_BYTES + "바이트 이상이어야 한다");
         }
         this.key = new SecretKeySpec(bytes, ALGORITHM);
     }

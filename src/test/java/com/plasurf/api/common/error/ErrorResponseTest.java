@@ -121,6 +121,31 @@ class ErrorResponseTest {
         assertErrorBody(res, "USERNAME_UNAVAILABLE");
     }
 
+    /** fieldErrors를 더한 뒤에도 필드 오류가 없는 응답은 예전과 같은 키만 보낸다(PR #29 리뷰). */
+    @Test
+    @DisplayName("필드 오류가 없는 ApiException은 code, message, requestId만 보낸다")
+    void noFieldErrorsKeepsBody() throws Exception {
+        JsonNode body = json.readTree(send(get("/test/errors/api")).body());
+
+        assertThat(body.propertyNames()).containsExactlyInAnyOrder("code", "message", "requestId");
+    }
+
+    /** 기준: plasurf-docs design/api/openapi/common.yaml Error.fieldErrors (field, code) */
+    @Test
+    @DisplayName("필드 오류가 있는 ApiException은 fieldErrors에 field와 code를 담아 보낸다")
+    void fieldErrorsSerialized() throws Exception {
+        HttpResponse<String> res = send(get("/test/errors/field"));
+        JsonNode body = json.readTree(res.body());
+
+        assertThat(res.statusCode()).isEqualTo(400);
+        assertThat(body.propertyNames()).containsExactlyInAnyOrder("code", "message", "requestId", "fieldErrors");
+        assertThat(body.get("code").asString()).isEqualTo("PASSWORD_INVALID");
+        assertThat(body.get("fieldErrors")).hasSize(1);
+        assertThat(body.get("fieldErrors").get(0).propertyNames()).containsExactlyInAnyOrder("field", "code");
+        assertThat(body.get("fieldErrors").get(0).get("field").asString()).isEqualTo("password");
+        assertThat(body.get("fieldErrors").get(0).get("code").asString()).isEqualTo("TOO_SHORT");
+    }
+
     /** 기준: design/api/README.md "오류와 재시도" (Retry-After는 재시도 가능 시점을 제공할 수 있을 때만) */
     @Test
     @DisplayName("retryAfter가 없는 ApiException에는 Retry-After가 붙지 않는다")
@@ -192,6 +217,11 @@ class ErrorResponseTest {
         @GetMapping("/test/errors/boom")
         String boom() {
             throw new IllegalStateException("db-password-1234");
+        }
+
+        @GetMapping("/test/errors/field")
+        String field() {
+            throw new ApiException(ErrorCode.PASSWORD_INVALID, "password", "TOO_SHORT");
         }
 
         @GetMapping("/test/errors/api")

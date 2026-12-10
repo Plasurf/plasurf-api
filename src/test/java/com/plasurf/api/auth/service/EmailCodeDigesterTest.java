@@ -28,4 +28,12 @@ class EmailCodeDigesterTest {
     void rejectsShortKey() {
         assertThatThrownBy(() -> new EmailCodeDigester("k".repeat(31))).isInstanceOf(IllegalArgumentException.class);
     }
+
+    /** 길이만 보면 공백 32바이트도 통과해 비밀이 없는 키로 시작한다(PR #30 리뷰). */
+    @Test
+    @DisplayName("공백만으로 된 키는 32바이트 이상이어도 만들 수 없다")
+    void rejectsBlankKey() {
+        assertThatThrownBy(() -> new EmailCodeDigester(" ".repeat(32))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new EmailCodeDigester("\t".repeat(40))).isInstanceOf(IllegalArgumentException.class);
+    }
 }

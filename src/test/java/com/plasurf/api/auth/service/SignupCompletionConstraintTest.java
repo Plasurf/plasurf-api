@@ -2,20 +2,29 @@ package com.plasurf.api.auth.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 
 import com.plasurf.api.auth.entity.ConsentDocumentVersion.Key;
 import com.plasurf.api.auth.repository.EmailVerificationRepository;
 import com.plasurf.api.common.error.ApiException;
+import com.plasurf.api.common.token.AccessTokenIssuer;
 import com.plasurf.api.common.token.RandomToken;
 import com.plasurf.api.profile.service.UsernameAvailabilityService;
 import com.plasurf.api.support.PostgresTestDatabase;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -39,11 +48,12 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
  * 동시 요청으로는 어느 경로를 탔는지 보장할 수 없어서 이렇게 고정한다(PR #29 리뷰).
  * 기준: plasurf-docs design/authentication.md "회원 가입과 동의" 2 (DB 고유 제약으로 동시 가입을 막는다),
  *       design/api/authentication.md "가입 완료 조건" (이메일 중복이면 가입 세션 유지), infrastructure/operations.md "로그"(이메일 제외)
+ * 마지막 단계(Access JWT 발급)에서 실패해도 앞서 쓴 행이 모두 되돌려지는지도 여기서 본다(PR #30 리뷰).
  */
 @SpringBootTest
 @Import({PostgresTestDatabase.class, SignupCompletionConstraintTest.TestBeans.class})
 @ExtendWith(OutputCaptureExtension.class)
-@DisplayName("이메일 가입 완료의 DB 고유 제약 위반")
+@DisplayName("이메일 가입 완료의 중간 실패")
 class SignupCompletionConstraintTest {
 
     static final Instant NOW = Instant.parse("2026-12-10T03:00:00Z");
@@ -62,6 +72,12 @@ class SignupCompletionConstraintTest {
 
     @MockitoSpyBean
     UsernameAvailabilityService usernameAvailabilityService;
+
+    @MockitoSpyBean
+    AccessTokenIssuer accessTokenIssuer;
+
+    @PersistenceContext
+    EntityManager entityManager;
 
     private final JdbcTemplate owner = PostgresTestDatabase.migrateJdbc();
 
@@ -118,6 +134,34 @@ class SignupCompletionConstraintTest {
         assertThat(output.getAll().substring(logStart)).doesNotContain("=(" + USERNAME + ")");
         assertNothingConsumedAndOneAccount();
     }
+
+    @Test
+    @DisplayName("세션과 갱신 토큰을 쓴 뒤 Access JWT 발급이 실패하면 계정부터 갱신 토큰까지 모두 되돌리고 가입 세션과 확인 결과를 소비하지 않는다")
+    void accessTokenFailureRollsBack() {
+        String token = insertVerifiedSession(EMAIL);
+        Map<String, Integer> writtenBeforeFailure = new HashMap<>();
+        doAnswer(invocation -> {
+            // 실패 직전에 정말 행이 써졌는지 같은 트랜잭션 안에서 센다. 쓰지도 않았다면 롤백을 본 것이 아니다.
+            entityManager.flush();
+            for (String table : WRITTEN_TABLES) {
+                writtenBeforeFailure.put(table, jdbc.queryForObject("SELECT count(*) FROM " + table, Integer.class));
+            }
+            throw new IllegalStateException("서명 실패(테스트)");
+        }).when(accessTokenIssuer).issue(any(), any(), any(), anyLong(), any(), any());
+
+        assertThatThrownBy(() -> service.complete(token, USERNAME, null, "correct horse battery", CURRENT))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(writtenBeforeFailure).containsOnlyKeys(WRITTEN_TABLES).allSatisfy((table, count) -> assertThat(count).as(table).isEqualTo(1));
+        for (String table : WRITTEN_TABLES) {
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM " + table, Integer.class)).as(table).isZero();
+        }
+        assertThat(jdbc.queryForObject("SELECT consumed_at FROM signup_sessions", Timestamp.class)).isNull();
+        assertThat(jdbc.queryForObject("SELECT consumed_at FROM email_verifications", Timestamp.class)).isNull();
+    }
+
+    private static final List<String> WRITTEN_TABLES = List.of(
+            "accounts", "profiles", "account_consents", "password_credentials", "member_sessions", "member_refresh_tokens");
 
     private void assertNothingConsumedAndOneAccount() {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM accounts", Integer.class)).isEqualTo(1);
