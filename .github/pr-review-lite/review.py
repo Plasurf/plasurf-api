@@ -1,5 +1,5 @@
 # 원본: https://github.com/jha0313/skills_repo (pr-review-lite/kit/review.py, 커밋 7047d5e, MIT, LICENSE 참고)
-# plasurf-api에서 바꾼 것: score()의 민감 경로에 우리 경로 추가, plasurf-docs 서브모듈과 REVIEW.md를 동작 변경으로 분류.
+# plasurf-api에서 바꾼 것: score()의 민감 경로에 우리 경로 추가, plasurf-docs 서브모듈과 REVIEW.md를 동작 변경으로 분류, incomplete_patch()에서 삭제된 파일은 patch가 없어도 완전한 것으로 봄.
 """PR Review Lite. Python 3.11+, Git for local diffs, gh for GitHub."""
 import argparse
 import base64
@@ -155,6 +155,10 @@ def diff_rows(patch):
 
 
 def incomplete_patch(file):
+    # plasurf-api: 삭제된 파일은 새로 볼 내용이 없어 patch가 없어도 완전하다. 빈 파일(.gitkeep 등)을 지우면 GitHub API가
+    # patch를 주지 않아 Codex 리뷰가 통째로 빠졌다(PR #13). 추가, 수정된 파일의 patch 누락(바이너리, 빈 파일)은 그대로 막는다.
+    if file.get("status") == "removed" and not file.get("patch"):
+        return False
     if file.get("binary") or ("binary" not in file and not file.get("patch")
                               and file.get("status") != "renamed"):
         return True
