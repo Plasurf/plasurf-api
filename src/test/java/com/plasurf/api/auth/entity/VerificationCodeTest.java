@@ -2,6 +2,7 @@ package com.plasurf.api.auth.entity;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Locale;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -24,5 +25,20 @@ class VerificationCodeTest {
 
         assertThat(code.value()).matches("[0-9]{6}");
         assertThat(code.toString()).doesNotContain(code.value());
+    }
+
+    /** 리뷰 지적(PR #20): 기본 로캘이 아랍어면 String.format이 아랍 숫자(٠٠٠٠٤٢)를 쓴다. */
+    @Test
+    @DisplayName("기본 로캘이 아랍어여도 ASCII 숫자 6자리다")
+    void ignoresDefaultLocale() {
+        Locale original = Locale.getDefault();
+        try {
+            Locale.setDefault(Locale.forLanguageTag("ar-EG"));
+
+            assertThat(VerificationCode.of(42).value()).isEqualTo("000042");
+            assertThat(VerificationCode.generate().value()).matches("[0-9]{6}");
+        } finally {
+            Locale.setDefault(original);
+        }
     }
 }
