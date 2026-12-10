@@ -30,9 +30,13 @@ cd plasurf-api
 로컬 DB를 먼저 띄운다.
 
 ```bash
-cp .env.example .env   # 비밀번호 칸을 로컬에서만 쓰는 임의 문자열로 채운다
-docker compose up -d   # postgres가 뜨면 migrate가 마이그레이션을 적용하고 끝난다
+cp .env.example .env   # 비밀번호 칸 세 개를 채운다 (아래)
+docker compose run --rm migrate
 ```
+
+- 비밀번호는 영문과 숫자로만 만든다. 예: `openssl rand -hex 16`. `.env`는 docker compose와 셸(`. ./.env`)이 같이 읽는데, `;`, 공백, `$`, 따옴표 같은 문자는 둘이 다르게 읽는다.
+- `docker compose run --rm migrate`는 postgres를 띄워 준비될 때까지 기다린 뒤, 마이그레이션을 적용하고 끝난다. postgres는 계속 떠 있다. 종료 코드가 0이 아니면 마이그레이션이 실패한 것이니 앱을 띄우지 않는다.
+- plasurf-infra 서브모듈을 올린 뒤에도 같은 명령으로 새 마이그레이션을 적용한다.
 
 앱은 `.env`의 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`로 접속한다.
 
@@ -44,7 +48,7 @@ set -a; . ./.env; set +a
 - 이미지 처리는 `api` 자리에 `mediaprocessor`를 넣는다.
 - 로컬 비밀값을 쓸 때는 `api,local`로 실행한다(아래 "비밀값").
 - Docker: `docker build -t plasurf-api .` 후 `docker run -e DB_URL=... -e DB_USERNAME=... -e DB_PASSWORD=... plasurf-api --spring.profiles.active=api`
-- 계정을 다시 만들려면 `docker compose down -v`로 데이터를 지우고 다시 띄운다. 계정은 데이터 폴더를 처음 만들 때만 만든다.
+- DB를 멈출 때는 `docker compose stop`. 계정을 다시 만들려면 `docker compose down -v`로 데이터를 지우고 `docker compose run --rm migrate`부터 다시 한다. 계정은 데이터 폴더를 처음 만들 때만 만든다.
 
 ## DB
 
