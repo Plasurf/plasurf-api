@@ -45,8 +45,12 @@ class DatabaseConnectionTest {
         assertThat(rows).isZero();
     }
 
-    /** 장소는 관리자 백엔드가 쓴다. 회원 백엔드는 읽기만 한다. */
+    /**
+     * 장소는 관리자 백엔드가 쓴다. 회원 백엔드는 읽기만 한다.
+     * 권한이 잘못 들어가면 DELETE가 실제로 실행되므로 @Transactional로 되돌린다. 컨테이너를 다른 테스트와 같이 쓰기 때문이다.
+     */
     @Test
+    @Transactional
     @DisplayName("회원 백엔드 계정은 관리자 백엔드가 쓰는 테이블에 쓸 수 없다")
     void memberCannotWriteAdminOwnedTable() {
         assertPermissionDenied(() -> jdbc.update("DELETE FROM places"));
