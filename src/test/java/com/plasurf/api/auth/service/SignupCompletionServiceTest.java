@@ -134,6 +134,15 @@ class SignupCompletionServiceTest {
         assertThat(count("accounts")).isEqualTo(1);
     }
 
+    /** PostgreSQL text는 NUL을 저장하지 못해 거르지 않으면 500이 된다(PR #29 리뷰). */
+    @Test
+    @DisplayName("닉네임에 NUL(U+0000)이 있으면 VALIDATION_FAILED이고 계정을 만들지 않는다")
+    void nicknameWithNul() {
+        assertRejected(() -> service.complete(insertVerifiedSession(EMAIL), "surfer", "a\u0000b", PASSWORD, CURRENT),
+                "VALIDATION_FAILED");
+        assertThat(count("accounts")).isZero();
+    }
+
     @Test
     @DisplayName("소비된 가입 세션으로 다시 완료하면 SIGNUP_SESSION_UNAVAILABLE이다")
     void cannotCompleteTwice() {

@@ -89,7 +89,9 @@ public class Profile {
             return null;
         }
         String normalized = Normalizer.normalize(raw.strip(), Normalizer.Form.NFC);
-        if (normalized.codePointCount(0, normalized.length()) > NICKNAME_MAX_LENGTH) {
+        // NUL(U+0000)만 거른다. PostgreSQL text는 NUL을 저장하지 못해 그대로 두면 500이 된다(PR #29 리뷰, R-06).
+        // 다른 제어문자 제한은 문서에 범위가 없어 넣지 않았다(총괄 결정 2026-12-10).
+        if (normalized.codePointCount(0, normalized.length()) > NICKNAME_MAX_LENGTH || normalized.indexOf('\u0000') >= 0) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED);
         }
         return normalized.isEmpty() ? null : normalized;
