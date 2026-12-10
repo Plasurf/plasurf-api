@@ -1,7 +1,16 @@
 # 테스트에만 더하는 설정. classpath:/config/application.yml은 src/main/resources/application.yml을 가리지 않고 그 위에 겹친다.
+spring:
+  datasource:
+    hikari:
+      # Spring은 설정이 다른 테스트 컨텍스트를 캐시해 두고, 컨텍스트마다 연결 풀을 따로 연다. 기본 10개씩이면 컨텍스트가 10개를 넘을 때
+      # 테스트 DB의 연결 한도(max_connections 100)를 다 써서 뒤 테스트가 "remaining connection slots are reserved"로 실패했다(2026-12-10, C5b).
+      # 동시 완료 테스트가 연결 3개(요청 2개와 확인 조회)를 쓰므로 5개면 충분하다.
+      maximum-pool-size: 5
 plasurf:
   # 테스트 전용 값이다. 운영 키는 Secret Manager에 있다.
   email-code-hmac-key: test-only-email-code-hmac-key-0000000000
   mail:
     # 메일을 보내지 않는 가짜 발송기를 고른다. 값이 없으면 발송이 늘 실패한다(InMemoryEmailCodeSender).
     sender: fake
+  # Access JWT 서명 키. 32바이트 이상. 테스트 전용 값이다.
+  access-token-signing-key: test-only-access-token-signing-key-000000
