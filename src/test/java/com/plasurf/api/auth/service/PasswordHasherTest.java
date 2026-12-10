@@ -3,6 +3,7 @@ package com.plasurf.api.auth.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Base64;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -39,5 +40,32 @@ class PasswordHasherTest {
 
         assertThat(hasher.matches("café au lait!", encoded)).isTrue();
         assertThat(hasher.matches("cafe au lait!", encoded)).isFalse();
+    }
+
+    /**
+     * 근거: design/authentication.md "로그인 실패 제한"(등록되지 않은 이메일과 비밀번호가 없는 계정도 같은 매개변수의 Argon2id 검증을 한 번 수행)
+     * 시간을 직접 비교하는 이유: 결과는 둘 다 false라 응답만으로는 구별되지 않는다. 다른 점은 걸리는 시간뿐이다.
+     * 기계마다 속도가 달라 절댓값 대신 실제 해시 검증과의 비율을 본다. 각각 여러 번 재고 가장 짧은 값을 써 다른 작업의 영향을 줄인다.
+     */
+    @Test
+    @DisplayName("저장된 해시가 없으면 false이고, 실제 해시를 검증하는 것과 비슷한 시간이 걸린다")
+    void spendsSameCostWithoutStoredHash() {
+        String encoded = hasher.hash("correct horse battery");
+
+        long withHash = fastestNanos(() -> hasher.matches("wrong password", encoded));
+        long withoutHash = fastestNanos(() -> hasher.matches("wrong password", null));
+
+        assertThat(hasher.matches("wrong password", null)).isFalse();
+        assertThat(withoutHash).as("해시 없을 때 / 있을 때 시간(ns): %d / %d", withoutHash, withHash).isGreaterThan(withHash / 3);
+    }
+
+    private static long fastestNanos(Supplier<Boolean> check) {
+        long fastest = Long.MAX_VALUE;
+        for (int i = 0; i < 5; i++) {
+            long start = System.nanoTime();
+            check.get();
+            fastest = Math.min(fastest, System.nanoTime() - start);
+        }
+        return fastest;
     }
 }

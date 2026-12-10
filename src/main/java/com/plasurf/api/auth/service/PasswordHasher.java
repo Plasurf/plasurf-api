@@ -1,6 +1,7 @@
 package com.plasurf.api.auth.service;
 
 import java.text.Normalizer;
+import java.util.UUID;
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.stereotype.Component;
 
@@ -24,11 +25,26 @@ public class PasswordHasher {
     private final Argon2PasswordEncoder encoder =
             new Argon2PasswordEncoder(SALT_BYTES, HASH_BYTES, PARALLELISM, MEMORY_KIB, ITERATIONS);
 
+    /**
+     * 저장된 해시가 없을 때 비교하는 해시. 앱 시작 때 임의 값으로 한 번 만든다. 어떤 입력과도 맞지 않는다.
+     * 근거: design/authentication.md "로그인 실패 제한"(없는 이메일과 비밀번호 없는 계정도 같은 매개변수의 Argon2id 검증을 한 번 수행)
+     */
+    private final String dummyHash = encoder.encode(UUID.randomUUID().toString());
+
     public String hash(String raw) {
         return encoder.encode(Normalizer.normalize(raw, Normalizer.Form.NFC));
     }
 
+    /**
+     * @param encoded 저장된 해시. 계정이나 비밀번호가 없으면 null이다. 이때도 더미 해시로 같은 비용의 검증을 하고 false를 돌려준다.
+     *   응답 시간으로 계정 존재 여부가 드러나지 않게 하려는 것이다. Argon2PasswordEncoder는 null이면 검증 없이 바로 false라 쓰지 않는다.
+     */
     public boolean matches(String raw, String encoded) {
-        return encoder.matches(Normalizer.normalize(raw, Normalizer.Form.NFC), encoded);
+        String normalized = Normalizer.normalize(raw, Normalizer.Form.NFC);
+        if (encoded == null) {
+            encoder.matches(normalized, dummyHash);
+            return false;
+        }
+        return encoder.matches(normalized, encoded);
     }
 }
