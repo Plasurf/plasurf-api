@@ -103,8 +103,8 @@ public class EmailVerification {
 
     /**
      * 가입 발송 집계와 저장에 쓰는 이메일. 앞뒤 공백을 지우고 전부 소문자로 바꾼다.
-     * 직접 정함(2026-12-10, C3 작업 지시): 문서에 정규화 규칙이 없다. 정책은 "영문 대소문자를 구분하지 않고 비교"만 정했다
-     * (policies/product-policy.md "계정 가입과 인증"). 언어 설정에 따라 결과가 달라지지 않게 Locale.ROOT로 바꾼다.
+     * 근거: plasurf-docs design/authentication.md "이메일 확인과 발송"(정규화 이메일 정의).
+     * 언어 설정에 따라 결과가 달라지지 않게 Locale.ROOT로 바꾼다.
      */
     public static String normalizeEmail(String raw) {
         return raw == null ? null : raw.strip().toLowerCase(Locale.ROOT);

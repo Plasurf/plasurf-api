@@ -41,7 +41,7 @@ public interface EmailVerificationRepository extends JpaRepository<EmailVerifica
     /**
      * 이 가입 세션에서 활성화된 뒤 무효화되지 않은 코드. 활성화를 세션 행 잠금 안에서만 하므로 많아야 하나다.
      * 확인한 행도 돌려준다. 그래서 새 코드를 활성화하면 이전 확인 결과도 함께 무효화된다.
-     * 직접 정함(2026-12-10, C4 작업 지시): 같은 이메일이어도 새 코드를 요청했다면 새 확인을 받는다. 단순하고 안전하다.
+     * 근거: plasurf-docs design/api/authentication.md "가입 인증 코드 확인" 처리 조건(새 코드가 활성화되면 이메일이 같아도 새 확인).
      */
     @Query("""
             select v from EmailVerification v

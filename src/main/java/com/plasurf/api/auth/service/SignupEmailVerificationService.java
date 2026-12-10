@@ -51,8 +51,8 @@ public class SignupEmailVerificationService {
         }
         if (!verification.matches(digester.digest(new VerificationCode(code)))) {
             verification.recordFailedAttempt();
-            // 직접 정함(2026-12-10, C4 작업 지시): 10번째 틀림은 409다. 문서는 "다시 입력할 수 있는 코드가 틀리면 400,
-            //   입력 횟수를 소진하면 409"인데, 10번째 실패 뒤에는 다시 입력할 수 없으므로 화면이 새 코드를 안내하게 한다.
+            // 근거: plasurf-docs design/api/authentication.md "가입 인증 코드 확인" 처리 조건.
+            //   10번째로 틀리면 더 입력할 수 없으므로 400 대신 409로 새 코드를 요청하게 한다.
             throw new ApiException(verification.isAwaitingVerificationAt(now)
                     ? ErrorCode.EMAIL_CODE_INVALID : ErrorCode.EMAIL_CHALLENGE_UNAVAILABLE);
         }
