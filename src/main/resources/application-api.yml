@@ -3,3 +3,9 @@
 server:
   # Cloud Run이 PORT 환경 변수로 포트를 알려 준다. 로컬에서는 8080.
   port: ${PORT:8080}
+
+plasurf:
+  # 회원 웹의 허용 출처. Origin 검증과 CORS가 같이 쓴다. 스킴://호스트[:포트]를 쉼표로 나열하고 와일드카드는 쓰지 않는다.
+  # 운영 값은 문서에 있는 공개 값이다. 로컬은 환경 변수로 바꾼다(.env.example).
+  # 근거: plasurf-docs infrastructure/deployment.md "쿠키와 요청 출처 검증"
+  allowed-origins: ${PLASURF_ALLOWED_ORIGINS:https://plasurf.com}

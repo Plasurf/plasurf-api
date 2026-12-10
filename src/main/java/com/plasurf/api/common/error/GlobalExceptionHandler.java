@@ -1,10 +1,10 @@
 package com.plasurf.api.common.error;
 
+import com.plasurf.api.common.web.CacheHeaders;
 import com.plasurf.api.common.web.RequestIdFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -82,7 +82,7 @@ public class GlobalExceptionHandler {
     private ResponseEntity<ErrorResponse> respond(
             HttpStatus status, String code, String message, HttpServletRequest request, HttpHeaders headers) {
         // 문서: 오류 응답에는 Cache-Control: private, no-store
-        headers.setCacheControl(CacheControl.noStore().cachePrivate());
+        headers.setCacheControl(CacheHeaders.PRIVATE_NO_STORE);
         ErrorResponse body = ErrorResponse.of(code, message, RequestIdFilter.current(request));
         return ResponseEntity.status(status).headers(headers).body(body);
     }
