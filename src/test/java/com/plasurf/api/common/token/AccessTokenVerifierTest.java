@@ -110,6 +110,20 @@ class AccessTokenVerifierTest {
         assertCode(() -> verifier.verify(noAuthVersion, NOW), "AUTHENTICATION_REQUIRED");
     }
 
+    /**
+     * 클레임이 깨진 토큰은 갱신해도 쓸 수 없으므로 "갱신하라"(EXPIRED)고 답하지 않는다(PR #32 리뷰).
+     * 가설: 만료를 클레임 확인보다 먼저 보면 만료 시각이 지난 깨진 토큰이 ACCESS_TOKEN_EXPIRED가 된다.
+     */
+    @Test
+    @DisplayName("필수 클레임이 빠졌거나 틀리면 만료됐어도 AUTHENTICATION_REQUIRED")
+    void rejectsMalformedEvenIfExpired() {
+        String noSession = sign(JWSAlgorithm.HS256, claims -> claims.claim("sid", null));
+        String textAuthVersion = sign(JWSAlgorithm.HS256, claims -> claims.claim("auth_version", "3"));
+
+        assertCode(() -> verifier.verify(noSession, EXP), "AUTHENTICATION_REQUIRED");
+        assertCode(() -> verifier.verify(textAuthVersion, EXP), "AUTHENTICATION_REQUIRED");
+    }
+
     private String issue() {
         return issuer.issue(account, session, profile, 3, NOW, NOW.plus(Duration.ofDays(7))).value();
     }

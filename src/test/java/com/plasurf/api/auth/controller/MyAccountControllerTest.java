@@ -106,7 +106,7 @@ class MyAccountControllerTest {
     }
 
     @Test
-    @DisplayName("현재 프로필이 기본이 아니면 둘을 따로 주고, 연결된 공급자를 담는다. 비밀번호가 없으면 false")
+    @DisplayName("현재 프로필이 기본이 아니면 둘을 따로 주고, 연결된 공급자를 이름순으로 담는다. 비밀번호가 없으면 false")
     void readsLinkedProvidersAndCurrentProfile() throws Exception {
         UUID account = insertAccount("ACTIVE");
         UUID defaultProfile = insertProfile(account, true, "ACTIVE");
@@ -120,7 +120,7 @@ class MyAccountControllerTest {
         JsonNode body = json.readTree(res.body());
         assertThat(body.get("defaultProfileId").asString()).isEqualTo(defaultProfile.toString());
         assertThat(body.get("profileId").asString()).isEqualTo(second.toString());
-        assertThat(body.get("linkedProviders").valueStream().map(JsonNode::asString).toList()).containsExactlyInAnyOrder("kakao", "google");
+        assertThat(body.get("linkedProviders").valueStream().map(JsonNode::asString).toList()).as("공급자 이름순").containsExactly("google", "kakao");
         assertThat(body.get("hasPassword").asBoolean()).isFalse();
     }
 
