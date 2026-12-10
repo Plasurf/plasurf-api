@@ -47,6 +47,11 @@ public class Account {
     @Column(nullable = false)
     private Instant updatedAt;
 
+    /** ACTIVE가 아니면(탈퇴 예약, 파기 중, 탈퇴) 회원 세션으로 토큰을 발급하지 않는다. 근거: design/authentication.md "회원 세션과 갱신" */
+    public boolean isActive() {
+        return ACTIVE.equals(status);
+    }
+
     /**
      * 이메일 가입으로 만드는 활성 계정.
      *

@@ -1,12 +1,20 @@
 package com.plasurf.api.auth.service;
 
 import com.plasurf.api.auth.dto.IssuedLogin;
+import com.plasurf.api.auth.dto.RefreshedSession;
+import com.plasurf.api.auth.entity.Account;
 import com.plasurf.api.auth.entity.MemberRefreshToken;
 import com.plasurf.api.auth.entity.MemberSession;
+import com.plasurf.api.auth.repository.AccountRepository;
 import com.plasurf.api.auth.repository.MemberRefreshTokenRepository;
 import com.plasurf.api.auth.repository.MemberSessionRepository;
+import com.plasurf.api.common.error.ApiException;
+import com.plasurf.api.common.error.ErrorCode;
 import com.plasurf.api.common.token.AccessTokenIssuer;
 import com.plasurf.api.common.token.RandomToken;
+import com.plasurf.api.profile.entity.Profile;
+import com.plasurf.api.profile.entity.ProfileStatus;
+import com.plasurf.api.profile.repository.ProfileRepository;
 import java.time.Instant;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -15,8 +23,8 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 회원 세션을 열고 첫 갱신 토큰과 Access JWT를 발급한다. 지금은 가입 완료만 부른다. 로그인과 탈퇴 철회도 같은 발급을 쓴다.
- * 근거: plasurf-docs design/authentication.md "회원 세션과 갱신", design/data-model.md member_sessions, member_refresh_tokens
+ * 회원 세션을 열고(open) 갱신 토큰을 회전하며(refresh) Access JWT를 발급한다. open은 지금 가입 완료만 부른다.
+ * 로그인과 탈퇴 철회도 같은 발급을 쓴다. 근거: plasurf-docs design/authentication.md "회원 세션과 갱신", design/data-model.md member_sessions, member_refresh_tokens
  */
 @Service
 @RequiredArgsConstructor
@@ -24,6 +32,8 @@ public class MemberSessionService {
 
     private final MemberSessionRepository memberSessionRepository;
     private final MemberRefreshTokenRepository memberRefreshTokenRepository;
+    private final AccountRepository accountRepository;
+    private final ProfileRepository profileRepository;
     private final AccessTokenIssuer accessTokenIssuer;
 
     /**
@@ -38,5 +48,71 @@ public class MemberSessionService {
         AccessTokenIssuer.AccessToken access =
                 accessTokenIssuer.issue(accountId, session.getId(), profileId, authVersion, now, session.expiresAt());
         return new IssuedLogin(access.value(), access.expiresAt(), refresh.value(), session.expiresAt());
+    }
+
+    /**
+     * 갱신 쿠키로 새 Access JWT를 발급하고 갱신 토큰을 회전한다. 근거: design/api/authentication.md "액세스 토큰 갱신", "세션 사용 규칙"
+     *
+     * 잠금 순서: 토큰 해시로 세션 ID만 찾는다(잠금 없음) → member_sessions 행 FOR UPDATE → member_refresh_tokens 행 FOR UPDATE.
+     *   로그아웃, 비밀번호 재설정, 탈퇴 예약처럼 세션과 갱신 토큰을 함께 바꾸는 경로도 이 순서를 지킨다. 순서가 다르면 서로 기다리다 교착된다.
+     *   같은 쿠키로 두 요청이 오면 뒤 요청은 세션 잠금에서 기다렸다가 앞 요청이 커밋한 USED를 읽고 401로 끝난다.
+     * 상태는 잠근 뒤에 다시 본다: 토큰, 세션, 계정 순. 계정은 잠그지 않고 세션을 잠근 같은 트랜잭션에서 읽는다(PR #32 답글:
+     *   쓰기 경로는 상태를 바꾸는 트랜잭션 안에서 다시 확인). 계정 상태를 바꾸는 쪽이 세션을 폐기할 때 이 세션 잠금을 기다린다.
+     * 오류 순서: 세션과 토큰, 계정(401) → 프로필(404, 409). 프로필을 확인한 뒤에만 기존 토큰을 소비한다.
+     * 소비된 토큰이 다시 와도 401만 주고 세션은 폐기하지 않는다(plasurf-docs PR #5: 여러 탭 경합과 끊긴 응답은 정상 상황).
+     *
+     * @param requestedProfileId 생략(null)이면 활성 기본 프로필
+     */
+    @Transactional
+    public RefreshedSession refresh(String refreshToken, UUID requestedProfileId, Instant now) {
+        if (refreshToken == null || refreshToken.isEmpty()) {
+            throw sessionUnavailable();
+        }
+        byte[] tokenHash = RandomToken.hashOf(refreshToken);
+        UUID sessionId = memberRefreshTokenRepository.findSessionIdByTokenHash(tokenHash).orElseThrow(MemberSessionService::sessionUnavailable);
+        MemberSession session = memberSessionRepository.findByIdForUpdate(sessionId).orElseThrow(MemberSessionService::sessionUnavailable);
+        MemberRefreshToken current = memberRefreshTokenRepository.findByTokenHashForUpdate(tokenHash)
+                .orElseThrow(MemberSessionService::sessionUnavailable);
+        if (!current.isUsableAt(now) || !session.isUsableAt(now)) {
+            throw sessionUnavailable();
+        }
+        Account account = accountRepository.findById(session.getAccountId()).filter(Account::isActive)
+                .orElseThrow(MemberSessionService::sessionUnavailable);
+        UUID profileId = chooseProfile(account.getId(), requestedProfileId);
+
+        current.consume(now);
+        session.extend(now);
+        // USED를 먼저 DB에 반영한다. Hibernate는 한 번의 flush에서 INSERT를 UPDATE보다 먼저 보내서,
+        // 그대로 두면 후속 ACTIVE 토큰이 기존 ACTIVE 토큰과 함께 있게 되어 uq_refresh_active_session에 걸린다.
+        memberRefreshTokenRepository.flush();
+        RandomToken next = RandomToken.generate();
+        MemberRefreshToken successor = memberRefreshTokenRepository.save(
+                MemberRefreshToken.issue(sessionId, next.hash(), now, session.expiresAt()));
+        current.linkSuccessor(successor.getId());
+        AccessTokenIssuer.AccessToken access =
+                accessTokenIssuer.issue(account.getId(), sessionId, profileId, account.getAuthVersion(), now, session.expiresAt());
+        return new RefreshedSession(profileId, new IssuedLogin(access.value(), access.expiresAt(), next.value(), session.expiresAt()));
+    }
+
+    /**
+     * 근거: design/api/authentication.md "세션 사용 규칙" (다른 계정 소유이거나 없는 프로필은 404, 그 계정의 삭제된 프로필은 409)
+     * 활성 계정에 활성 기본 프로필이 없으면 데이터가 깨진 것이라 500으로 둔다(GET /me/account와 같다).
+     */
+    private UUID chooseProfile(UUID accountId, UUID requestedProfileId) {
+        if (requestedProfileId == null) {
+            return accountRepository.findActiveDefaultProfileId(accountId)
+                    .orElseThrow(() -> new IllegalStateException("활성 계정에 활성 기본 프로필이 없다: accountId=" + accountId));
+        }
+        Profile profile = profileRepository.findById(requestedProfileId)
+                .filter(found -> found.getAccountId().equals(accountId))
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        if (profile.getStatus() != ProfileStatus.ACTIVE) {
+            throw new ApiException(ErrorCode.PROFILE_UNAVAILABLE);
+        }
+        return profile.getId();
+    }
+
+    private static ApiException sessionUnavailable() {
+        return new ApiException(ErrorCode.SESSION_UNAVAILABLE);
     }
 }

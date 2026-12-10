@@ -15,7 +15,7 @@ import org.hibernate.annotations.UuidGenerator;
 
 /**
  * 회원의 로그인 한 번. id가 Access JWT의 sid다. 근거: plasurf-docs design/data-model.md member_sessions
- * 폐기 시각과 사유는 로그아웃, 비밀번호 재설정을 만들 때 매핑한다. 새 세션에서는 비어 있다.
+ * 폐기 사유와 폐기하는 메서드는 로그아웃, 비밀번호 재설정을 만들 때 넣는다. 갱신은 폐기 시각만 읽는다.
  */
 @Entity
 @Table(name = "member_sessions")
@@ -46,6 +46,10 @@ public class MemberSession {
     @Column(nullable = false, updatable = false)
     private Instant absoluteExpiresAt;
 
+    /** 갱신에서는 읽기만 한다. 로그아웃과 비밀번호 재설정이 채운다. */
+    @Column(insertable = false, updatable = false)
+    private Instant revokedAt;
+
     public static MemberSession open(UUID accountId, Instant now) {
         MemberSession session = new MemberSession();
         session.accountId = accountId;
@@ -62,5 +66,20 @@ public class MemberSession {
      */
     public Instant expiresAt() {
         return idleExpiresAt.isBefore(absoluteExpiresAt) ? idleExpiresAt : absoluteExpiresAt;
+    }
+
+    /** 폐기되지 않았고 두 만료 중 이른 시각 전이면 토큰을 발급할 수 있다. 만료 시각 정각부터는 발급할 수 없다. */
+    public boolean isUsableAt(Instant now) {
+        return revokedAt == null && now.isBefore(expiresAt());
+    }
+
+    /**
+     * 갱신에 성공한 시각부터 유휴 만료를 7일로 늘린다. 최대 만료(로그인부터 30일)는 넘지 않는다.
+     * 근거: design/authentication.md "회원 세션과 갱신"
+     */
+    public void extend(Instant now) {
+        lastSeenAt = now.truncatedTo(ChronoUnit.MICROS);
+        Instant idle = lastSeenAt.plus(IDLE_LIFETIME);
+        idleExpiresAt = idle.isBefore(absoluteExpiresAt) ? idle : absoluteExpiresAt;
     }
 }
