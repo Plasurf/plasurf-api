@@ -28,6 +28,6 @@ record MemberState(String accountStatus, long authVersion, UUID profileAccountId
         if (!"ACTIVE".equals(profileStatus)) {
             throw new ApiException(ErrorCode.PROFILE_UNAVAILABLE);
         }
-        return new MemberPrincipal(token.accountId(), token.sessionId(), token.profileId());
+        return new MemberPrincipal(token.accountId(), token.sessionId(), token.profileId(), token.authVersion());
     }
 }

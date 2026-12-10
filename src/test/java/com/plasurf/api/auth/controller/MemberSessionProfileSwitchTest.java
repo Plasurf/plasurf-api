@@ -1,5 +1,8 @@
 package com.plasurf.api.auth.controller;
 
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import com.plasurf.api.common.error.ApiException;
+import com.plasurf.api.auth.service.MemberSessionService;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.nimbusds.jwt.JWTClaimsSet;
@@ -58,6 +61,9 @@ class MemberSessionProfileSwitchTest {
 
     @Autowired
     AccessTokenIssuer issuer;
+
+    @Autowired
+    MemberSessionService memberSessionService;
 
     private final HttpClient http = HttpClient.newHttpClient();
     private final JsonMapper json = JsonMapper.builder().build();
@@ -156,6 +162,23 @@ class MemberSessionProfileSwitchTest {
 
         assertError(res, 401, "SESSION_UNAVAILABLE");
         assertThat(sessionRow(login)).as("세션 행").isEqualTo(before);
+    }
+
+    /**
+     * 해석기가 토큰을 확인한 뒤 서비스가 계정을 읽기 전에 auth_version이 올라간 경우. HTTP로는 그 사이에 끼어들 수 없어 서비스를 직접 부른다.
+     * 해석기가 넘긴 버전(2)과 계정의 현재 값(3)이 다르면 발급하지 않는다(PR #42 리뷰).
+     */
+    @Test
+    @DisplayName("확인한 토큰의 auth_version과 계정의 현재 값이 다르면 발급하지 않고 401 SESSION_UNAVAILABLE")
+    void rejectsWhenAuthVersionChangedAfterResolve() {
+        Login login = login();
+        jdbc.update("UPDATE accounts SET auth_version = 3 WHERE id = ?", login.account());
+
+        ApiException rejected = catchThrowableOfType(ApiException.class,
+                () -> memberSessionService.switchProfile(login.account(), login.session(), 2L, login.profile()));
+
+        assertThat(rejected).isNotNull();
+        assertThat(rejected.code()).isEqualTo("SESSION_UNAVAILABLE");
     }
 
     /** 만료 시각 정각부터 발급할 수 없다(MemberSession.isUsableAt). 경계로 정각을 쓴다. */

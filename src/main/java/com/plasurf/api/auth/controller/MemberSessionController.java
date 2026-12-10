@@ -138,6 +138,6 @@ public class MemberSessionController {
     ResponseEntity<AccessSessionResponse> switchProfile(MemberPrincipal member, @Valid @RequestBody ProfileSwitchRequest request) {
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, CacheHeaders.PRIVATE_NO_STORE)
-                .body(memberSessionService.switchProfile(member.accountId(), member.sessionId(), request.profileId()));
+                .body(memberSessionService.switchProfile(member.accountId(), member.sessionId(), member.authVersion(), request.profileId()));
     }
 }

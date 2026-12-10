@@ -149,7 +149,7 @@ public class MemberSessionService {
     }
 
     /**
-     * 현재 탭의 행위 프로필을 바꿔 그 프로필의 Access JWT를 발급한다. 근거: design/api/authentication.md "현재 탭의 프로필 전환"(plasurf-docs fc9ca35),
+     * 현재 탭의 행위 프로필을 바꿔 그 프로필의 Access JWT를 발급한다. 근거: design/api/authentication.md "현재 탭의 프로필 전환"(plasurf-docs 611036d),
      * "세션 사용 규칙"
      *
      * 세션은 읽기만 하고 잠그지 않는다: 전환은 세션 유휴 만료, last_seen_at, 갱신 토큰을 바꾸지 않는다(문서). 바꾸는 것이 없으니
@@ -160,18 +160,22 @@ public class MemberSessionService {
      * 값을 돌려주는 이유: JWT는 저장하지 않아 여기서 돌려주지 않으면 응답에 실을 방법이 없다(조회 메서드는 MyAccountService.find처럼 응답 DTO를 돌려준다).
      *
      * @param sessionId 요청 Access JWT의 sid
+     * @param tokenAuthVersion 요청 Access JWT의 auth_version(해석기가 확인한 값)
      */
     @Transactional(readOnly = true)
-    public AccessSessionResponse switchProfile(UUID accountId, UUID sessionId, UUID requestedProfileId) {
+    public AccessSessionResponse switchProfile(UUID accountId, UUID sessionId, long tokenAuthVersion, UUID requestedProfileId) {
         Instant now = clock.instant();
         MemberSession session = memberSessionRepository.findById(sessionId)
                 .filter(found -> found.getAccountId().equals(accountId) && found.isUsableAt(now))
                 .orElseThrow(MemberSessionService::sessionUnavailable);
+        // 요청 토큰의 버전과 지금 계정의 버전이 같아야 발급한다. 해석기가 확인한 뒤 버전이 올라갔으면(비밀번호 변경 등으로 기존 토큰 무효화)
+        //   옛 토큰으로 새 버전의 토큰을 받는 길이 되므로 401이다(PR #42 리뷰).
         Account account = accountRepository.findById(accountId).filter(Account::isActive)
+                .filter(found -> found.getAuthVersion() == tokenAuthVersion)
                 .orElseThrow(MemberSessionService::sessionUnavailable);
         UUID profileId = chooseProfile(accountId, requestedProfileId);
         AccessTokenIssuer.AccessToken access =
-                accessTokenIssuer.issue(accountId, sessionId, profileId, account.getAuthVersion(), now, session.expiresAt());
+                accessTokenIssuer.issue(accountId, sessionId, profileId, tokenAuthVersion, now, session.expiresAt());
         return new AccessSessionResponse(access.value(), access.expiresAt(), profileId);
     }
 
