@@ -28,7 +28,8 @@ import org.springframework.web.servlet.handler.AbstractHandlerMapping;
  * 회원 웹(다른 출처)이 쿠키를 실어 회원 API를 부를 수 있게 CORS를 연다.
  *
  * 근거: plasurf-docs infrastructure/deployment.md "회원 API의 CORS와 쿠키"
- * 허용 메서드와 헤더는 Spring 기본값(GET, HEAD, POST와 요청한 헤더)이다. 문서에 값이 없어 PATCH, PUT, DELETE는 그 API를 만들 때 연다.
+ * 허용 헤더는 Spring 기본값(요청한 헤더)이다. 허용 메서드는 Spring 기본값(GET, HEAD, POST)에 만든 API의 메서드를 더한다.
+ * 문서에 값이 없어 PATCH, PUT은 그 API를 만들 때 연다. DELETE: 로그아웃(DELETE /auth/session).
  */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(AllowedOrigins.class)
@@ -50,6 +51,7 @@ class CorsConfig implements WebMvcConfigurer {
     public void addCorsMappings(CorsRegistry registry) {
         registry.addMapping(ApiPaths.V1 + "/**")
                 .allowedOrigins(allowedOrigins.values().toArray(String[]::new))
+                .allowedMethods("GET", "HEAD", "POST", "DELETE")
                 .allowCredentials(true)
                 .exposedHeaders(RequestIdFilter.HEADER, HttpHeaders.RETRY_AFTER)
                 .maxAge(PREFLIGHT_MAX_AGE_SECONDS);

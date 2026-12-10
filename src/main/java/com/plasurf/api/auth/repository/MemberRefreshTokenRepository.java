@@ -18,4 +18,12 @@ public interface MemberRefreshTokenRepository extends JpaRepository<MemberRefres
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select t from MemberRefreshToken t where t.tokenHash = :tokenHash")
     Optional<MemberRefreshToken> findByTokenHashForUpdate(byte[] tokenHash);
+
+    /**
+     * SELECT ... FOR UPDATE. 세션의 ACTIVE 토큰(uq_refresh_active_session 때문에 많아야 하나). 세션 행을 잠근 뒤에 부른다
+     * (MemberSessionService.refresh 잠금 순서). 세션을 잠근 쪽만 토큰을 바꾸므로 잠근 뒤에 읽은 ACTIVE가 그대로 남는다.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select t from MemberRefreshToken t where t.sessionId = :sessionId and t.status = 'ACTIVE'")
+    Optional<MemberRefreshToken> findActiveBySessionIdForUpdate(UUID sessionId);
 }

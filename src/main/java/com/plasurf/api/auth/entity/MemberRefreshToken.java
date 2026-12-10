@@ -14,7 +14,7 @@ import org.hibernate.annotations.UuidGenerator;
 
 /**
  * 회원 세션의 갱신 토큰. 원문은 쿠키로만 주고 해시(RandomToken)만 저장한다. 근거: plasurf-docs design/data-model.md member_refresh_tokens
- * 세션당 ACTIVE 하나는 부분 고유 인덱스(uq_refresh_active_session)가 지킨다. 폐기(REVOKED)는 로그아웃, 비밀번호 재설정을 만들 때 넣는다.
+ * 세션당 ACTIVE 하나는 부분 고유 인덱스(uq_refresh_active_session)가 지킨다. 폐기(REVOKED)는 지금 로그아웃만 한다.
  */
 @Entity
 @Table(name = "member_refresh_tokens")
@@ -23,6 +23,7 @@ public class MemberRefreshToken {
 
     private static final String ACTIVE = "ACTIVE";
     private static final String USED = "USED";
+    private static final String REVOKED = "REVOKED";
 
     @Id
     @Getter
@@ -45,6 +46,8 @@ public class MemberRefreshToken {
     private Instant expiresAt;
 
     private Instant consumedAt;
+
+    private Instant revokedAt;
 
     private UUID replacedById;
 
@@ -76,5 +79,14 @@ public class MemberRefreshToken {
     /** 같은 세션에서 이 토큰 대신 발급한 토큰. 근거: design/data-model.md member_refresh_tokens.replaced_by_id */
     public void linkSuccessor(UUID successorId) {
         replacedById = successorId;
+    }
+
+    /**
+     * 세션을 폐기할 때 그 세션의 ACTIVE 토큰을 REVOKED로 바꾼다. 소비(USED)와 달리 후속 토큰이 없다.
+     * 근거: design/api/authentication.md "로그아웃" (활성 갱신 토큰을 REVOKED로), design/data-model.md member_refresh_tokens
+     */
+    public void revoke(Instant now) {
+        status = REVOKED;
+        revokedAt = now.truncatedTo(ChronoUnit.MICROS);
     }
 }

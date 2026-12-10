@@ -7,9 +7,14 @@ import com.plasurf.api.auth.dto.SessionRefreshRequest;
 import com.plasurf.api.auth.entity.SourceAddress;
 import com.plasurf.api.auth.service.MemberLoginService;
 import com.plasurf.api.auth.service.MemberSessionService;
+import com.plasurf.api.common.error.ApiException;
+import com.plasurf.api.common.error.ErrorCode;
 import com.plasurf.api.common.web.AllowedOrigins;
 import com.plasurf.api.common.web.ApiPaths;
 import com.plasurf.api.common.web.CacheHeaders;
+import com.plasurf.api.common.web.MemberPrincipal;
+import com.plasurf.api.common.web.MemberPrincipalResolver;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.time.Clock;
@@ -19,6 +24,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CookieValue;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -34,6 +40,7 @@ public class MemberSessionController {
     private final MemberSessionService memberSessionService;
     private final MemberLoginService memberLoginService;
     private final AllowedOrigins allowedOrigins;
+    private final MemberPrincipalResolver memberPrincipalResolver;
     private final Clock clock;
 
     /**
@@ -78,5 +85,44 @@ public class MemberSessionController {
                 .header(HttpHeaders.CACHE_CONTROL, CacheHeaders.PRIVATE_NO_STORE)
                 .header(HttpHeaders.SET_COOKIE, MemberCookies.of(MemberCookies.REFRESH_NAME, refreshed.login().refreshToken(), refreshMaxAge).toString())
                 .body(AccessSessionResponse.of(refreshed));
+    }
+
+    /**
+     * 근거: signOut, design/api/authentication.md "로그아웃" (plasurf-docs PR #7)
+     * 인증 수단: 갱신 쿠키가 있으면 쿠키만 본다(출처 검증 403 포함). 쿠키가 없을 때만 Bearer Access JWT를 MemberPrincipalResolver 규칙으로 본다.
+     *   그래서 MemberPrincipal을 인자로 받지 않는다. 인자로 받으면 쿠키 요청에도 JWT 검증이 먼저 돈다. 둘 다 없으면 401 AUTHENTICATION_REQUIRED.
+     *   빈 쿠키 값도 쿠키가 온 것으로 본다(갱신과 같이 401 SESSION_UNAVAILABLE).
+     * 쿠키 경로의 401 SESSION_UNAVAILABLE에도 쿠키 제거를 넣는다(문서). 오류 본문은 GlobalExceptionHandler가 만들고,
+     *   Set-Cookie는 예외 처리 전에 응답에 붙여 둔 것이 그대로 나간다. 403과 다른 오류는 쿠키를 그대로 둔다(상태를 바꾸지 않는 거절).
+     * 성공하면 어느 경로든 204와 쿠키 제거. 지울 때도 발급 때와 같은 이름, 경로, 속성이다(MemberCookies).
+     */
+    @DeleteMapping
+    ResponseEntity<Void> logout(
+            @RequestHeader(name = HttpHeaders.ORIGIN, required = false) String origin,
+            @CookieValue(name = MemberCookies.REFRESH_NAME, required = false) String token,
+            @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            HttpServletResponse response) {
+        if (token != null) {
+            allowedOrigins.verify(origin);
+            try {
+                memberSessionService.logout(token);
+            } catch (ApiException e) {
+                if (ErrorCode.SESSION_UNAVAILABLE.name().equals(e.code())) {
+                    response.addHeader(HttpHeaders.SET_COOKIE, clearedRefreshCookie());
+                }
+                throw e;
+            }
+        } else {
+            MemberPrincipal member = memberPrincipalResolver.resolve(authorization);
+            memberSessionService.logoutSession(member.sessionId());
+        }
+        return ResponseEntity.noContent()
+                .header(HttpHeaders.CACHE_CONTROL, CacheHeaders.PRIVATE_NO_STORE)
+                .header(HttpHeaders.SET_COOKIE, clearedRefreshCookie())
+                .build();
+    }
+
+    private static String clearedRefreshCookie() {
+        return MemberCookies.of(MemberCookies.REFRESH_NAME, "", Duration.ZERO).toString();
     }
 }
