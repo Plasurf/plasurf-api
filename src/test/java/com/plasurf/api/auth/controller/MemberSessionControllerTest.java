@@ -8,16 +8,21 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -59,6 +64,12 @@ class MemberSessionControllerTest {
     @Autowired
     JdbcTemplate jdbc;
 
+    @Autowired
+    DataSource dataSource;
+
+    @Autowired
+    MovableClock clock;
+
     private final HttpClient http = HttpClient.newHttpClient();
     private final JsonMapper json = JsonMapper.builder().build();
 
@@ -66,13 +77,39 @@ class MemberSessionControllerTest {
     static class TestBeans {
         @Bean
         @Primary
-        Clock fixedClock() {
-            return Clock.fixed(NOW, ZoneOffset.UTC);
+        MovableClock movableClock() {
+            return new MovableClock();
+        }
+    }
+
+    /** 평소에는 NOW에 멈춰 있다. 잠금을 기다리는 동안 시각이 흐르는 경우를 만들려고 테스트가 옮길 수 있게 한다. */
+    static class MovableClock extends Clock {
+
+        private final AtomicReference<Instant> now = new AtomicReference<>(NOW);
+
+        void set(Instant instant) {
+            now.set(instant);
+        }
+
+        @Override
+        public Instant instant() {
+            return now.get();
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            throw new UnsupportedOperationException();
         }
     }
 
     @BeforeEach
     void setUp() {
+        clock.set(NOW);
         clear();
     }
 
@@ -248,17 +285,37 @@ class MemberSessionControllerTest {
     }
 
     @Test
-    @DisplayName("세션이 폐기됐거나, 유휴 만료나 최대 만료 정각이 지났으면 401 SESSION_UNAVAILABLE")
-    void rejectsUnusableSession() throws Exception {
+    @DisplayName("세션이 폐기됐으면 401 SESSION_UNAVAILABLE")
+    void rejectsRevokedSession() throws Exception {
         Login revoked = login();
         jdbc.update("UPDATE member_sessions SET revoked_at = ?, revoke_reason = 'LOGOUT' WHERE id = ?", ts(NOW.minusSeconds(1)), revoked.session());
-        Login idle = login(NOW.minus(Duration.ofDays(8)), NOW, NOW.plus(Duration.ofDays(22)));
-        Login absolute = login(NOW.minus(Duration.ofDays(30)), NOW.plus(Duration.ofDays(1)), NOW);
 
         assertError(refresh(cookie(revoked.token().value()), "{}"), 401, "SESSION_UNAVAILABLE");
+    }
+
+    /**
+     * 갱신 토큰은 만료 전으로 두고 세션만 만료시켜 세션 검사 때문에 401인지 본다.
+     * 확인: 서비스에서 session.isUsableAt 검사를 지우면 이 테스트와 최대 만료 테스트가 200으로 실패한다(2026-12-11, PR #34 리뷰).
+     */
+    @Test
+    @DisplayName("갱신 토큰이 유효해도 세션의 유휴 만료 정각이 되면 401 SESSION_UNAVAILABLE이고 토큰을 소비하지 않는다")
+    void rejectsIdleExpiredSession() throws Exception {
+        Login idle = login(NOW.minus(Duration.ofDays(8)), NOW, NOW.plus(Duration.ofDays(22)));
+        keepTokenUntil(idle, NOW.plus(Duration.ofDays(1)));
+
         assertError(refresh(cookie(idle.token().value()), "{}"), 401, "SESSION_UNAVAILABLE");
-        assertError(refresh(cookie(absolute.token().value()), "{}"), 401, "SESSION_UNAVAILABLE");
         assertThat(tokenStatus(idle.token())).as("실패하면 토큰을 소비하지 않는다").isEqualTo("ACTIVE");
+    }
+
+    /** 갱신 토큰은 만료 전으로 두고 세션만 만료시킨다(rejectsIdleExpiredSession과 같은 이유). */
+    @Test
+    @DisplayName("갱신 토큰이 유효해도 세션의 최대 만료 정각이 되면 401 SESSION_UNAVAILABLE이고 토큰을 소비하지 않는다")
+    void rejectsAbsoluteExpiredSession() throws Exception {
+        Login absolute = login(NOW.minus(Duration.ofDays(30)), NOW.plus(Duration.ofDays(1)), NOW);
+        keepTokenUntil(absolute, NOW.plus(Duration.ofDays(1)));
+
+        assertError(refresh(cookie(absolute.token().value()), "{}"), 401, "SESSION_UNAVAILABLE");
+        assertThat(tokenStatus(absolute.token())).as("실패하면 토큰을 소비하지 않는다").isEqualTo("ACTIVE");
     }
 
     @Test
@@ -324,6 +381,49 @@ class MemberSessionControllerTest {
         }
     }
 
+    /**
+     * 근거: design/api/authentication.md "세션 사용 규칙" (두 만료 시각 중 먼저 오는 시점부터 해당 세션으로 토큰을 발급할 수 없다)
+     * 앞 요청이 세션 행을 잠근 동안 세션과 토큰이 만료되면, 기다리던 요청은 잠금을 얻은 뒤의 시각으로 판단해 401이어야 한다.
+     * 테스트가 세션 행을 잠근 채 요청을 보내고, 요청이 잠금을 기다리는 것을 본 뒤 시계를 만료 뒤로 옮기고 잠금을 푼다.
+     */
+    @Test
+    @DisplayName("세션 잠금을 기다리는 동안 만료되면 401 SESSION_UNAVAILABLE이고 토큰을 소비하지 않는다")
+    void judgesExpiryWithTimeAfterLock() throws Exception {
+        Instant expiry = NOW.plus(Duration.ofMinutes(1));
+        Login login = login(NOW.minus(Duration.ofDays(1)), expiry, NOW.plus(Duration.ofDays(29)));
+
+        HttpResponse<String> res;
+        try (Connection holder = dataSource.getConnection()) {
+            holder.setAutoCommit(false);
+            try (PreparedStatement lock = holder.prepareStatement("SELECT 1 FROM member_sessions WHERE id = ? FOR UPDATE")) {
+                lock.setObject(1, login.session());
+                lock.execute();
+            }
+            CompletableFuture<HttpResponse<String>> pending =
+                    http.sendAsync(request(ORIGIN, cookie(login.token().value()), "{}"), HttpResponse.BodyHandlers.ofString());
+            awaitLockWaiter();
+            clock.set(expiry.plusSeconds(1));
+            holder.commit();
+            res = pending.join();
+        }
+
+        assertError(res, 401, "SESSION_UNAVAILABLE");
+        assertThat(tokenStatus(login.token())).as("기존 토큰 유지").isEqualTo("ACTIVE");
+    }
+
+    /** 다른 연결이 행 잠금을 기다리기 시작할 때까지 기다린다. 5초 안에 없으면 실패한다. */
+    private void awaitLockWaiter() throws InterruptedException {
+        for (int i = 0; i < 100; i++) {
+            Integer waiting = jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()",
+                    Integer.class);
+            if (waiting != null && waiting > 0) {
+                return;
+            }
+            Thread.sleep(50);
+        }
+        throw new AssertionError("갱신 요청이 세션 잠금을 기다리지 않았다");
+    }
+
     private record Login(UUID account, UUID profile, UUID session, RandomToken token) {
     }
 
@@ -343,6 +443,11 @@ class MemberSessionControllerTest {
         jdbc.update("INSERT INTO member_refresh_tokens (id, session_id, token_hash, status, issued_at, expires_at) VALUES (?, ?, ?, 'ACTIVE', ?, ?)",
                 UUID.randomUUID(), session, token.hash(), ts(createdAt), ts(expiresAt));
         return new Login(account, profile, session, token);
+    }
+
+    /** 세션 만료와 상관없이 갱신 토큰 만료만 바꾼다. 세션 검사만 따로 확인할 때 쓴다. */
+    private void keepTokenUntil(Login login, Instant expiresAt) {
+        jdbc.update("UPDATE member_refresh_tokens SET expires_at = ? WHERE session_id = ?", ts(expiresAt), login.session());
     }
 
     private HttpResponse<String> refresh(String cookie, String body) throws Exception {
