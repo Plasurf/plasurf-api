@@ -15,7 +15,7 @@
 - **R-05** · 스키마 · 이 레포에 마이그레이션 파일을 두지 않는다. 스키마 변경은 plasurf-infra `migrations/`에서 먼저 한다. 계정 파기, 만료 정리, 파일 삭제, 감사 이벤트 전송은 worker 일이라 이 레포에서 구현하지 않는다. · 확인: `CLAUDE.md` "이 레포", `CONTRIBUTING.md` "PR"
 - **R-06** · 오류 처리 · 기능 오류는 `ApiException`을 던지고, `code`와 상태는 plasurf-docs의 해당 API 문서 값을 쓴다. 문서에 없는 코드가 필요하면 `결정 필요` 이슈를 먼저 연다. 오류 본문은 `{ code, message, requestId }` 형식이다. · 확인: `docs/code-guide.md` "8. 오류 응답", `ErrorResponseTest`
 - **R-07** · 로그 · 비밀번호, 이메일 인증 코드, 재설정 토큰, Access JWT, 갱신 토큰, 쿠키 값, OAuth 콜백의 쿼리 원문(`code`, `state`), 이메일 주소, 신고 증빙 원문을 로그에 남기지 않는다. 요청 객체, DTO, 엔티티를 통째로 찍지 않는다. · 확인: `docs/code-guide.md` "9. 로그"
-- **R-08** · 비밀값 · 비밀값을 `src/main/resources`의 yml이나 코드에 넣지 않는다. 로컬 비밀값은 `config/application-local.yml`에만 둔다. · 확인: `README.md` "비밀값", CI 비밀값 검사
+- **R-08** · 비밀값 · 비밀값을 `src/main/resources`의 yml이나 코드에 넣지 않는다. 로컬 비밀값은 `config/application-local.yml`과 `.env`(docker compose와 `DB_*` 환경 변수용)에만 둔다. · 확인: `README.md` "비밀값", CI 비밀값 검사
 - **R-09** · 의존성과 시각 · 생성자 주입을 쓴다. 현재 시각은 `LocalDateTime.now()`를 직접 부르지 않고 `Clock`을 받는다. · 확인: `docs/code-guide.md` "6. 의존성"
 - **R-10** · 테스트 · `@DisplayName`은 한국어로 무엇을 확인하는지 쓰고 메서드 이름은 영어로 쓴다. API 문서의 상태 코드, 오류 코드, 처리 조건을 기대값으로 삼고 테스트 위에 근거 문서를 적는다. 버그 수정은 그 버그로 실패하는 테스트를 먼저 쓴다. · 확인: `docs/test-guide.md` "1. 형식", "2. 무엇을 테스트하나", "5. 통과 기준"
 - **R-11** · 커밋 · 커밋 메시지는 `타입: 작업 내용` 형식이고, `Co-Authored-By`에 Claude 이름이나 Anthropic 주소를 넣지 않는다. · 확인: `CONTRIBUTING.md` "커밋 메시지", CI Co-Authored-By 검사

@@ -47,8 +47,9 @@ class UsernameTest {
 | 웹 | 요청부터 응답까지 | `@SpringBootTest(RANDOM_PORT)`로 실제 서버를 띄워 HTTP로 확인 | `ErrorResponseTest` |
 | 구조 | 패키지 의존 | ArchUnit | `ArchitectureTest` |
 | 계약 | API 문서와 실제 응답 | 문서 예시대로 요청해 응답 확인 | 아직 없음 |
-| DB | 저장소, 쿼리 | DB 연결을 추가할 때 정한다. 스키마 원본은 plasurf-infra `migrations/` | 아직 없음 |
+| DB | 저장소, 쿼리, DB 권한 | `@Import(PostgresTestDatabase.class)`. Testcontainers가 PostgreSQL 18을 띄우고 plasurf-infra 서브모듈의 `migrations/sql`을 Flyway로 적용한다. 앱은 회원 백엔드 계정(`plasurf_member`)으로 붙는다 | `DatabaseConnectionTest` |
 
+- DB 테스트는 Docker가 필요하다. 컨테이너는 테스트 실행 한 번에 하나만 띄워 모든 테스트가 같이 쓴다. 테스트끼리 데이터를 어떻게 나눌지는 첫 저장소 테스트를 만들 때 정한다.
 - 계약 테스트 대상은 plasurf-docs `design/api/README.md` "구현 전 확인"에 정해져 있다(가입 재개, 게시글 중복 방지 등).
 
 ## 5. 통과 기준

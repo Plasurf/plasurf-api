@@ -21,17 +21,48 @@ cd plasurf-api
 ./gradlew build
 ```
 
-`plasurf-docs/`가 비어 있으면 `git submodule update --init`.
+`plasurf-docs/`나 `plasurf-infra/`가 비어 있으면 `git submodule update --init`. 둘 다 private 레포라 접근 권한이 필요하다.
+
+- 테스트는 Docker가 필요하다. Testcontainers가 PostgreSQL을 띄우고 `plasurf-infra/migrations/sql`을 Flyway로 적용한다(아래 "DB").
 
 ## 실행
 
+로컬 DB를 먼저 띄운다.
+
 ```bash
+cp .env.example .env   # 비밀번호 칸 세 개를 채운다 (아래)
+docker compose run --rm migrate
+```
+
+- 비밀번호는 영문과 숫자로만 만든다. 예: `openssl rand -hex 16`. `.env`는 docker compose와 셸(`. ./.env`)이 같이 읽는데, `;`, 공백, `$`, 따옴표 같은 문자는 둘이 다르게 읽는다.
+- `docker compose run --rm migrate`는 postgres를 띄워 준비될 때까지 기다린 뒤, 마이그레이션을 적용하고 끝난다. postgres는 계속 떠 있다. 종료 코드가 0이 아니면 마이그레이션이 실패한 것이니 앱을 띄우지 않는다.
+- plasurf-infra 서브모듈을 올린 뒤에도 같은 명령으로 새 마이그레이션을 적용한다.
+
+앱은 `.env`의 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`로 접속한다.
+
+```bash
+set -a; . ./.env; set +a
 ./gradlew bootRun --args='--spring.profiles.active=api'
 ```
 
 - 이미지 처리는 `api` 자리에 `mediaprocessor`를 넣는다.
 - 로컬 비밀값을 쓸 때는 `api,local`로 실행한다(아래 "비밀값").
-- Docker: `docker build -t plasurf-api .` 후 `docker run plasurf-api --spring.profiles.active=api`
+- Docker: `docker build -t plasurf-api .` 후 `docker run -e DB_URL=... -e DB_USERNAME=... -e DB_PASSWORD=... plasurf-api --spring.profiles.active=api`
+- DB를 멈출 때는 `docker compose stop`. 계정을 다시 만들려면 `docker compose down -v`로 데이터를 지우고 `docker compose run --rm migrate`부터 다시 한다. 계정은 데이터 폴더를 처음 만들 때만 만든다.
+
+## DB
+
+PostgreSQL 18. 스키마의 원본은 plasurf-infra 레포의 `migrations/sql`이고, 이 레포는 서브모듈(`plasurf-infra/`)로 받는다. 서브모듈 커밋이 이 레포가 따르는 스키마 버전이다. 이 레포에는 마이그레이션 파일을 두지 않는다.
+
+| 계정 | 쓰는 곳 | 권한 |
+|---|---|---|
+| `plasurf_migrate` | 로컬 `migrate` 컨테이너, 테스트의 Flyway | DB 소유자. 스키마 변경 |
+| `plasurf_member` | 앱 | 회원 백엔드 쓰기 범위만. 관리자 테이블은 읽지도 못한다 |
+
+- 회원 계정 권한은 [docker/postgres/flyway-callbacks/afterMigrate__member_grants.sql](docker/postgres/flyway-callbacks/afterMigrate__member_grants.sql)에 테이블 단위로 적었다. 근거는 plasurf-docs `infrastructure/postgresql.md` "접근과 권한"이다. plasurf-infra에 역할 정의가 생기면 그쪽으로 바꿀 임시 정의다.
+- 앱은 테이블을 만들거나 바꾸지 않는다(`ddl-auto: validate`). 운영 마이그레이션은 plasurf-infra의 migrate Job이 한다.
+- Spring을 띄우는 테스트는 `@Import(PostgresTestDatabase.class)`를 붙인다. 컨테이너는 테스트 실행 한 번에 하나만 뜬다.
+- PostgreSQL 이미지 digest는 `docker-compose.yml`과 `PostgresTestDatabase`에 같이 적혀 있다. 올릴 때 둘 다 바꾼다.
 
 ## 레포 구조
 
@@ -47,6 +78,9 @@ plasurf-api/
 ├── src/test/java/.../architecture/ 패키지 의존 규칙 테스트 (ArchUnit)
 ├── docs/                           코드와 테스트 작성 기준
 ├── plasurf-docs/                   API 계약, 정책, 설계 문서 (git 서브모듈, 읽기만)
+├── plasurf-infra/                  DB 마이그레이션 원본 (git 서브모듈, 읽기만)
+├── docker/postgres/                로컬과 테스트 DB의 계정 생성 스크립트와 회원 계정 권한
+├── docker-compose.yml              로컬 DB
 ├── .github/                        CI, PR 리뷰 워크플로, PR 템플릿, 이슈 템플릿, CODEOWNERS
 ├── .claude/skills/                 Claude Code 스킬: pr-write(PR 본문), pr-review(로컬 리뷰)
 ├── REVIEW.md                       PR 리뷰 규칙 (R-01~R-12)
@@ -86,7 +120,9 @@ plasurf-api/
 
 ## 비밀값
 
-- 로컬 비밀값은 `config/application-local.yml`에만 둔다. `config/`는 git과 Docker 이미지에서 빠진다.
+- 로컬 비밀값은 `config/application-local.yml`과 `.env`에만 둔다. 둘 다 git과 Docker 이미지에서 빠진다.
+  - `config/application-local.yml`: `local` 프로필로 읽는 Spring 설정
+  - `.env`: docker compose와 앱의 `DB_*` 환경 변수가 읽는 값(위 "실행"). 항목은 `.env.example`을 따르고, `.env.example`의 비밀번호 칸은 비워 둔다.
 - `src/main/resources`의 yml에는 비밀값을 넣지 않는다. jar와 이미지에 그대로 들어간다.
 - 운영 비밀값은 Secret Manager에 있다.
 
@@ -96,13 +132,13 @@ PR과 `main`, `dev` push마다 `.github/workflows/ci.yml`이 돈다. 세 검사�
 
 - 비밀값 검사: gitleaks로 전체 커밋 기록을 검사하고, 찾으면 실패한다.
 - Co-Authored-By 검사: 커밋에 Claude 이름이나 Anthropic 주소가 든 `Co-Authored-By` 줄이 있으면 실패한다.
-- 빌드와 테스트: `./gradlew build`
+- 빌드와 테스트: plasurf-infra 서브모듈을 읽기 전용 배포 키(시크릿 `PLASURF_INFRA_DEPLOY_KEY`)로 받은 뒤 `./gradlew build`. 포크에서 온 PR은 시크릿이 없어 실패한다.
 
 dev로 가는 PR에는 `.github/workflows/pr-review-lite.yml`이 위험 점수와 `risk:*` 라벨, Codex 리뷰(🟢🟠🔴 표)를 남긴다. 규칙은 [REVIEW.md](REVIEW.md), 읽는 법은 [CONTRIBUTING.md](CONTRIBUTING.md) "PR 리뷰"에 있다. 포크에서 온 PR은 리뷰하지 않는다.
 
 ## 아직 없는 것
 
-- DB 연결(JPA, PostgreSQL)과 로컬 DB용 `docker-compose.yml`: 스키마의 원본은 plasurf-infra `migrations/`다. 받아 오는 방법은 DB 연결을 추가할 때 정한다.
+- `login_throttles` 행 수준 보안과 영구 삭제 대상의 제한 종료 함수: plasurf-infra에 아직 없어서 로컬 계정도 흉내 내지 않는다.
 - 인증(Spring Security): 인증 작업을 시작할 때 추가한다.
 
 ## 문서

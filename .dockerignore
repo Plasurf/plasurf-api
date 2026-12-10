@@ -2,6 +2,7 @@
 .gradle
 build
 plasurf-docs
+plasurf-infra
 .idea
 .claude
 
