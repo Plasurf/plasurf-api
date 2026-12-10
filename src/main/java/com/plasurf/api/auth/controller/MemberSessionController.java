@@ -2,6 +2,7 @@ package com.plasurf.api.auth.controller;
 
 import com.plasurf.api.auth.dto.AccessSessionResponse;
 import com.plasurf.api.auth.dto.LoginRequest;
+import com.plasurf.api.auth.dto.ProfileSwitchRequest;
 import com.plasurf.api.auth.dto.RefreshedSession;
 import com.plasurf.api.auth.dto.SessionRefreshRequest;
 import com.plasurf.api.auth.entity.SourceAddress;
@@ -124,5 +125,19 @@ public class MemberSessionController {
 
     private static String clearedRefreshCookie() {
         return MemberCookies.of(MemberCookies.REFRESH_NAME, "", Duration.ZERO).toString();
+    }
+
+    /**
+     * 근거: switchActiveProfile, design/api/authentication.md "현재 탭의 프로필 전환".
+     * 회원 권한: MemberPrincipal 인자(MemberPrincipalResolver)가 토큰, 계정, 토큰 프로필을 확인한다(401, 409).
+     *   인자를 본문보다 앞에 둬서 인증 오류가 본문 형식 오류(400)보다 먼저 나간다. Spring은 인자를 선언 순서대로 해석한다.
+     * 출처 검증은 하지 않는다: 쿠키가 아니라 Authorization 헤더로 인증하므로 다른 사이트가 보낸 요청에 인증이 실리지 않는다.
+     * 갱신 토큰을 바꾸지 않으므로 Set-Cookie가 없다.
+     */
+    @PostMapping("/profile")
+    ResponseEntity<AccessSessionResponse> switchProfile(MemberPrincipal member, @Valid @RequestBody ProfileSwitchRequest request) {
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, CacheHeaders.PRIVATE_NO_STORE)
+                .body(memberSessionService.switchProfile(member.accountId(), member.sessionId(), request.profileId()));
     }
 }
