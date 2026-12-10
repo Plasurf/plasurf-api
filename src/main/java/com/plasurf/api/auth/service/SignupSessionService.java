@@ -56,7 +56,7 @@ public class SignupSessionService {
     }
 
     /** 가입 쿠키가 필요한 API가 같이 쓴다. 쿠키 없음, 모르는 토큰, 만료, 소비는 모두 같은 401이다. */
-    SignupSession findUsable(String token, Instant now) {
+    public SignupSession findUsable(String token, Instant now) {
         if (token == null || token.isEmpty()) {
             throw new ApiException(ErrorCode.SIGNUP_SESSION_UNAVAILABLE);
         }
