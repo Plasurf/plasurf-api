@@ -1,7 +1,6 @@
 package com.plasurf.api.common.token;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.crypto.MACVerifier;
@@ -26,7 +25,7 @@ class AccessTokenIssuerTest {
     private static final String KEY = "k".repeat(32);
     private static final Instant NOW = Instant.parse("2026-12-10T03:00:00.123456Z");
 
-    private final AccessTokenIssuer issuer = new AccessTokenIssuer(KEY);
+    private final AccessTokenIssuer issuer = new AccessTokenIssuer(new AccessTokenKey(KEY));
     private final UUID account = UUID.randomUUID();
     private final UUID session = UUID.randomUUID();
     private final UUID profile = UUID.randomUUID();
@@ -60,20 +59,6 @@ class AccessTokenIssuerTest {
 
         assertThat(token.expiresAt()).isEqualTo(Instant.parse("2026-12-10T03:02:00Z")).isBeforeOrEqualTo(sessionEnd);
         assertThat(SignedJWT.parse(token.value()).getJWTClaimsSet().getExpirationTime()).isEqualTo(Date.from(token.expiresAt()));
-    }
-
-    @Test
-    @DisplayName("키가 32바이트보다 짧으면 만들 수 없다")
-    void rejectsShortKey() {
-        assertThatThrownBy(() -> new AccessTokenIssuer("k".repeat(31))).isInstanceOf(IllegalArgumentException.class);
-    }
-
-    /** 길이만 보면 공백 32바이트도 통과해 비밀이 없는 키로 시작한다(PR #30 리뷰). */
-    @Test
-    @DisplayName("공백만으로 된 키는 32바이트 이상이어도 만들 수 없다")
-    void rejectsBlankKey() {
-        assertThatThrownBy(() -> new AccessTokenIssuer(" ".repeat(32))).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new AccessTokenIssuer("\t".repeat(40))).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
