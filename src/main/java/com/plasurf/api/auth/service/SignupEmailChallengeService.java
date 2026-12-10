@@ -17,6 +17,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataAccessException;
@@ -53,8 +54,13 @@ public class SignupEmailChallengeService {
         UUID id = transaction.execute(status -> register(token, email, code).getId());
 
         EmailSendResult result = delivery.deliver(email, code.value());
-        transaction.executeWithoutResult(status -> emailVerificationRepository.findById(id).orElseThrow()
-                .recordSendResult(result, clock.instant()));
+        try {
+            transaction.executeWithoutResult(status -> emailVerificationRepository.findById(id).orElseThrow()
+                    .recordSendResult(result, clock.instant()));
+        } catch (DataAccessException | TransactionException e) {
+            // 문서: 접수 미확인도 503. 행은 PENDING으로 남아 집계 상한까지 한도에 들어가고, 기존 활성 코드는 건드리지 않았다(PR #20 2차 리뷰).
+            throw new ApiException(ErrorCode.EMAIL_CHALLENGE_DELIVERY_UNAVAILABLE);
+        }
         if (result != EmailSendResult.ACCEPTED) {
             throw new ApiException(ErrorCode.EMAIL_CHALLENGE_DELIVERY_UNAVAILABLE);
         }
@@ -88,10 +94,11 @@ public class SignupEmailChallengeService {
      * 발송하는 동안 세션이 만료, 소비, 삭제됐으면 401이다. 접수 기록은 앞 트랜잭션에서 이미 커밋돼 한도에 남는다(PR #20 리뷰).
      */
     private EmailVerification activate(UUID id) {
-        Instant now = clock.instant();
         EmailVerification verification = emailVerificationRepository.findById(id).orElseThrow();
-        signupSessionRepository.lockById(verification.getTargetId())
-                .filter(session -> session.isUsableAt(now))
+        Optional<SignupSession> session = signupSessionRepository.lockById(verification.getTargetId());
+        // 시각은 잠금을 얻은 뒤에 읽는다. 먼저 읽으면 잠금을 기다리는 동안 만료된 세션이 옛 시각으로 통과한다(PR #20 2차 리뷰).
+        Instant now = clock.instant();
+        session.filter(locked -> locked.isUsableAt(now))
                 .orElseThrow(() -> new ApiException(ErrorCode.SIGNUP_SESSION_UNAVAILABLE));
         List<EmailVerification> issued = emailVerificationRepository.findIssuedForSignup(verification.getTargetId());
         if (issued.stream().anyMatch(other -> other.isRequestedAfter(verification))) {

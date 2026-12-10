@@ -1,6 +1,8 @@
 package com.plasurf.api.auth.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 
 import com.plasurf.api.common.token.RandomToken;
 import com.plasurf.api.infra.mail.EmailCodeSender;
@@ -15,6 +17,7 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -25,6 +28,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.AfterEach;
@@ -43,6 +47,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -84,6 +91,13 @@ class SignupEmailChallengeTest {
     @Autowired
     ScriptedSender sender;
 
+    @Autowired
+    MovableClock clock;
+
+    // 결과 기록 트랜잭션(executeWithoutResult)만 실패시키려고 감싼다. 다른 호출은 진짜로 실행된다.
+    @MockitoSpyBean
+    TransactionTemplate transaction;
+
     private final HttpClient http = HttpClient.newHttpClient();
     private final JsonMapper json = JsonMapper.builder().build();
 
@@ -91,14 +105,34 @@ class SignupEmailChallengeTest {
     static class TestBeans {
         @Bean
         @Primary
-        Clock fixedClock() {
-            return Clock.fixed(NOW, ZoneOffset.UTC);
+        MovableClock movableClock() {
+            return new MovableClock();
         }
 
         @Bean
         @Primary
         ScriptedSender scriptedSender() {
             return new ScriptedSender();
+        }
+    }
+
+    /** NOW에 멈춰 있다가 테스트가 옮길 수 있는 시계. */
+    static class MovableClock extends Clock {
+        volatile Instant now = NOW;
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
         }
     }
 
@@ -215,6 +249,47 @@ class SignupEmailChallengeTest {
         assertThat(row.get("send_status")).isEqualTo("ACCEPTED");
         assertThat(row.get("accepted_at")).isNotNull();
         assertThat(row.get("issued_at")).isNull();
+    }
+
+    /**
+     * 리뷰 지적(PR #20 2차): 세션 잠금을 기다리는 동안 세션이 만료되면 잠금 전에 읽은 시각으로 통과하면 안 된다.
+     * 재현: 발송 중에 다른 연결이 세션 행을 잠그고, 활성화가 그 잠금을 기다리기 시작하면 시계를 만료 뒤로 옮기고 푼다.
+     */
+    @Test
+    @DisplayName("세션 잠금을 기다리는 동안 만료되면 401이고 접수 기록만 남는다")
+    void sessionExpiresWhileWaitingForLock() throws Exception {
+        String token = insertSession(NOW.plus(Duration.ofMinutes(20)), null);
+        CountDownLatch locked = new CountDownLatch(1);
+        Thread locker = new Thread(() -> holdSessionLockUntilWaited(locked, NOW.plus(Duration.ofMinutes(21))));
+        sender.duringSend = () -> {
+            locker.start();
+            await(locked);
+        };
+
+        HttpResponse<String> res = send(token, EMAIL);
+        locker.join(10_000);
+
+        assertThat(res.statusCode()).isEqualTo(401);
+        Map<String, Object> row = jdbc.queryForMap("SELECT * FROM email_verifications");
+        assertThat(row.get("send_status")).isEqualTo("ACCEPTED");
+        assertThat(row.get("issued_at")).isNull();
+    }
+
+    /** 리뷰 지적(PR #20 2차): 결과 기록이 DB 오류로 실패해도 500이 아니라 503이고 기존 활성 코드는 그대로다. */
+    @Test
+    @DisplayName("발송 결과 기록이 실패하면 503이고 기존 활성 코드는 그대로다")
+    void recordFailure() throws Exception {
+        String token = insertSession(NOW.plus(Duration.ofMinutes(20)), null);
+        String active = challengeId(send(token, EMAIL));
+        doThrow(new CannotCreateTransactionException("DB 연결 실패 흉내")).when(transaction).executeWithoutResult(any());
+
+        HttpResponse<String> res = send(token, EMAIL);
+
+        assertThat(res.statusCode()).isEqualTo(503);
+        assertThat(json.readTree(res.body()).get("code").asString()).isEqualTo("EMAIL_CHALLENGE_DELIVERY_UNAVAILABLE");
+        assertThat(invalidatedAt(active)).isNull();
+        assertThat(jdbc.queryForObject("SELECT send_status FROM email_verifications WHERE id <> ?", String.class,
+                UUID.fromString(active))).isEqualTo("PENDING");
     }
 
     /** 기준: design/api/README.md "이메일 코드 오류" (발송 실패·접수 미확인 → 503, 사용 중인 코드는 원래 만료 시각까지 유효) */
@@ -525,9 +600,36 @@ class SignupEmailChallengeTest {
         return mac.doFinal(code.getBytes(StandardCharsets.UTF_8));
     }
 
+    /** 세션 행을 잠그고, 다른 연결이 그 잠금을 기다리기 시작하면 시계를 movedTo로 옮긴 뒤 푼다. */
+    private void holdSessionLockUntilWaited(CountDownLatch locked, Instant movedTo) {
+        try (var connection = jdbc.getDataSource().getConnection()) {
+            connection.setAutoCommit(false);
+            connection.createStatement().execute("SELECT id FROM signup_sessions FOR UPDATE");
+            locked.countDown();
+            long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (System.nanoTime() < until && jdbc.queryForObject(
+                    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'", Integer.class) == 0) {
+                Thread.sleep(20);
+            }
+            clock.now = movedTo;
+            connection.commit();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            latch.await(5, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     private void clear() {
         jdbc.update("DELETE FROM email_verifications");
         jdbc.update("DELETE FROM signup_sessions");
         sender.reset();
+        clock.now = NOW;
     }
 }
