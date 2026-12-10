@@ -28,6 +28,13 @@ public enum ErrorCode {
     EMAIL_CHALLENGE_UNAVAILABLE(HttpStatus.CONFLICT, "인증 코드를 사용할 수 없습니다. 새 코드를 요청해 주세요."),
     // 근거: design/api/authentication.md "가입 인증 코드 확인". 화면 문구는 문서에 있고("이미 가입된 이메일이에요."), 응답 메시지는 다른 메시지처럼 "~습니다"로 쓴다.
     SIGNUP_EMAIL_IN_USE(HttpStatus.CONFLICT, "이미 가입된 이메일입니다."),
+    // 근거: design/api/README.md "비밀번호와 사용자명 오류", design/api/authentication.md "가입 완료", "가입 완료 조건".
+    // 메시지는 문서에 없어 정했다. 다른 메시지처럼 "~습니다"로 쓰고, 필드별 이유는 fieldErrors로 보낸다.
+    USERNAME_INVALID(HttpStatus.BAD_REQUEST, "사용할 수 없는 사용자명입니다."),
+    USERNAME_UNAVAILABLE(HttpStatus.CONFLICT, "이미 사용 중인 사용자명입니다."),
+    PASSWORD_INVALID(HttpStatus.BAD_REQUEST, "비밀번호 조건을 확인해 주세요."),
+    SIGNUP_EMAIL_VERIFICATION_REQUIRED(HttpStatus.CONFLICT, "이메일 확인이 필요합니다."),
+    SIGNUP_CONSENTS_CHANGED(HttpStatus.CONFLICT, "필수 동의 문서가 바뀌었습니다. 다시 확인해 주세요."),
     NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 대상을 찾을 수 없습니다."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식입니다."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 요청 형식입니다."),

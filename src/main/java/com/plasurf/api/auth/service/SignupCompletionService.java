@@ -1,0 +1,140 @@
+package com.plasurf.api.auth.service;
+
+import com.plasurf.api.auth.dto.CreatedAccount;
+import com.plasurf.api.auth.entity.Account;
+import com.plasurf.api.auth.entity.AccountConsent;
+import com.plasurf.api.auth.entity.ConsentDocumentVersion;
+import com.plasurf.api.auth.entity.EmailVerification;
+import com.plasurf.api.auth.entity.PasswordCredential;
+import com.plasurf.api.auth.entity.SignupSession;
+import com.plasurf.api.auth.repository.AccountConsentRepository;
+import com.plasurf.api.auth.repository.AccountRepository;
+import com.plasurf.api.auth.repository.ConsentDocumentVersionRepository;
+import com.plasurf.api.auth.repository.EmailVerificationRepository;
+import com.plasurf.api.auth.repository.PasswordCredentialRepository;
+import com.plasurf.api.auth.repository.SignupSessionRepository;
+import com.plasurf.api.common.error.ApiException;
+import com.plasurf.api.common.error.ErrorCode;
+import com.plasurf.api.common.token.RandomToken;
+import com.plasurf.api.profile.entity.Profile;
+import com.plasurf.api.profile.entity.Username;
+import com.plasurf.api.profile.repository.ProfileRepository;
+import com.plasurf.api.profile.service.UsernameAvailabilityService;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Set;
+import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 이메일 가입 완료. 가입 세션과 확인 결과를 소비하고 계정, 기본 프로필, 동의, 비밀번호를 한 트랜잭션에서 만든다.
+ * 오류로 끝나면 모두 되돌린다. 그래서 SIGNUP_EMAIL_IN_USE에서도 가입 세션이 남아 다른 이메일로 다시 확인할 수 있다.
+ *
+ * 근거: plasurf-docs design/api/authentication.md "가입 완료", "가입 완료 조건", design/authentication.md "회원 가입과 동의"
+ * 확인 순서는 문서에 없어 정했다(2026-12-10): 세션(401) → 입력 형식(400: 사용자명, 닉네임, 비밀번호) → 확인 결과, 동의, 사용자명, 이메일(409).
+ *   입력을 고치면 되는 오류를 상태 충돌보다 먼저 알린다.
+ * 주의: 사용자명, 이메일, 비밀번호는 로그와 예외 메시지에 넣지 않는다(docs/code-guide.md "9. 로그").
+ * 아직 HTTP로 노출하지 않는다. 로그인 세션, 갱신 쿠키, Access JWT 발급과 함께 엔드포인트를 연결한다(2026-12-10 사용자 결정, 두 PR로 나눔).
+ */
+@Service
+@RequiredArgsConstructor
+public class SignupCompletionService {
+
+    /** 근거: plasurf-infra migrations V8 (이메일과 사용자명의 고유 인덱스) */
+    private static final String EMAIL_UNIQUE = "uq_accounts_email";
+    private static final String USERNAME_UNIQUE = "uq_profiles_username";
+
+    private final SignupSessionRepository signupSessionRepository;
+    private final EmailVerificationRepository emailVerificationRepository;
+    private final ConsentDocumentVersionRepository consentDocumentVersionRepository;
+    private final AccountRepository accountRepository;
+    private final AccountConsentRepository accountConsentRepository;
+    private final PasswordCredentialRepository passwordCredentialRepository;
+    private final ProfileRepository profileRepository;
+    private final UsernameAvailabilityService usernameAvailabilityService;
+    private final PasswordPolicy passwordPolicy;
+    private final PasswordHasher passwordHasher;
+    private final Clock clock;
+
+    /**
+     * @param token 가입 쿠키 값
+     * @param consents 제출한 동의 문서 버전. 지금 적용 중인 필수 문서 목록과 정확히 같아야 한다
+     */
+    @Transactional
+    public CreatedAccount complete(String token, String rawUsername, String rawNickname, String password,
+            Set<ConsentDocumentVersion.Key> consents) {
+        SignupSession session = lockSession(token);
+        Username username = Username.normalize(rawUsername);
+        username.requireAllowed();
+        String nickname = Profile.normalizeNickname(rawNickname);
+        passwordPolicy.check(password).ifPresent(rejection -> {
+            throw new ApiException(ErrorCode.PASSWORD_INVALID, "password", rejection.name());
+        });
+
+        Instant now = clock.instant();
+        EmailVerification verification = emailVerificationRepository.findIssuedForSignup(session.getId()).stream()
+                .filter(EmailVerification::hasUsableVerification)
+                .findFirst()
+                .orElseThrow(() -> new ApiException(ErrorCode.SIGNUP_EMAIL_VERIFICATION_REQUIRED));
+        Set<ConsentDocumentVersion.Key> required = consentDocumentVersionRepository.findInEffectAt(now).stream()
+                .map(document -> new ConsentDocumentVersion.Key(document.getConsentCode(), document.getVersion()))
+                .collect(Collectors.toSet());
+        if (!required.equals(consents)) {
+            throw new ApiException(ErrorCode.SIGNUP_CONSENTS_CHANGED);
+        }
+        if (!usernameAvailabilityService.isFree(username)) {
+            throw new ApiException(ErrorCode.USERNAME_UNAVAILABLE);
+        }
+        if (emailVerificationRepository.existsAccountWithEmail(verification.getEmail())) {
+            throw new ApiException(ErrorCode.SIGNUP_EMAIL_IN_USE);
+        }
+
+        Account account;
+        Profile profile;
+        try {
+            // 위 확인과 저장 사이에 다른 가입이 같은 이메일이나 사용자명을 커밋하면 고유 인덱스가 막는다. 그 위반을 같은 409로 바꾼다.
+            // 근거: design/authentication.md "회원 가입과 동의" 2 (DB 고유 제약으로 동시 가입을 막는다)
+            account = accountRepository.saveAndFlush(Account.register(verification.getEmail(), verification.getVerifiedAt(), now));
+            profile = profileRepository.saveAndFlush(Profile.createDefault(account.getId(), username, nickname, now));
+        } catch (DataIntegrityViolationException e) {
+            throw conflictFor(e);
+        }
+        required.forEach(document -> accountConsentRepository.save(new AccountConsent(account.getId(), document, now)));
+        passwordCredentialRepository.save(new PasswordCredential(account.getId(), passwordHasher.hash(password), now));
+        verification.consume(now);
+        session.consume(now);
+        return new CreatedAccount(account.getId(), profile.getId());
+    }
+
+    /**
+     * 같은 가입 쿠키로 동시에 완료하면 뒤 요청은 앞 요청의 커밋을 기다렸다가 소비된 세션을 보고 401로 끝난다.
+     * 쿠키 없음, 모르는 토큰, 만료, 소비는 SignupSessionService.findUsable과 같은 401이다.
+     */
+    private SignupSession lockSession(String token) {
+        if (token == null || token.isEmpty()) {
+            throw new ApiException(ErrorCode.SIGNUP_SESSION_UNAVAILABLE);
+        }
+        // 시각은 잠금을 얻은 뒤에 읽는다. 먼저 읽으면 기다리는 동안 만료된 세션이 옛 시각으로 통과한다.
+        return signupSessionRepository.lockBySessionTokenHash(RandomToken.hashOf(token))
+                .filter(session -> session.isUsableAt(clock.instant()))
+                .orElseThrow(() -> new ApiException(ErrorCode.SIGNUP_SESSION_UNAVAILABLE));
+    }
+
+    private static ApiException conflictFor(DataIntegrityViolationException e) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ConstraintViolationException violation) {
+                if (EMAIL_UNIQUE.equals(violation.getConstraintName())) {
+                    return new ApiException(ErrorCode.SIGNUP_EMAIL_IN_USE);
+                }
+                if (USERNAME_UNIQUE.equals(violation.getConstraintName())) {
+                    return new ApiException(ErrorCode.USERNAME_UNAVAILABLE);
+                }
+            }
+        }
+        throw e;
+    }
+}

@@ -11,12 +11,15 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
 
 /**
  * 회원이 새로 정하는 비밀번호(가입, 첫 설정, 재설정)의 길이와 차단 목록 규칙.
  * 근거: plasurf-docs design/api/README.md "비밀번호와 사용자명 오류", design/authentication.md "비밀번호 설정과 재설정"
  * 주의: 비밀번호는 예외 메시지와 로그에 넣지 않는다(docs/code-guide.md "9. 로그").
  */
+@Component
 public class PasswordPolicy {
 
     /** 근거: design/api/README.md "비밀번호와 사용자명 오류" (최소 길이는 회원 10자, 최대는 128자) */
@@ -30,20 +33,29 @@ public class PasswordPolicy {
     /** 소문자로 바꾼 차단 항목 */
     private final Set<String> blocked;
 
+    /** 저장소에 넣은 차단 목록을 쓴다. */
+    @Autowired
+    public PasswordPolicy() {
+        this(readBundledList());
+    }
+
     public PasswordPolicy(Set<String> blocked) {
         this.blocked = blocked.stream().map(entry -> entry.toLowerCase(Locale.ROOT)).collect(Collectors.toUnmodifiableSet());
     }
 
     /** 저장소에 넣은 차단 목록(src/main/resources/password-blocklist.txt). #으로 시작하는 줄은 출처 설명이다. */
     public static PasswordPolicy fromBundledList() {
+        return new PasswordPolicy();
+    }
+
+    private static Set<String> readBundledList() {
         try (InputStream in = PasswordPolicy.class.getResourceAsStream(BUNDLED_LIST)) {
             if (in == null) {
                 throw new IllegalStateException(BUNDLED_LIST + "가 없다");
             }
-            Set<String> entries = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8)).lines()
+            return new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8)).lines()
                     .filter(line -> !line.isEmpty() && !line.startsWith("#"))
                     .collect(Collectors.toSet());
-            return new PasswordPolicy(entries);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

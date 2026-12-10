@@ -1,5 +1,7 @@
 package com.plasurf.api.profile.entity;
 
+import com.plasurf.api.common.error.ApiException;
+import com.plasurf.api.common.error.ErrorCode;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -47,6 +49,19 @@ public record Username(String value) {
 
     public boolean isReserved() {
         return RESERVED.contains(value);
+    }
+
+    /**
+     * 저장할 사용자명의 형식과 예약어를 확인한다. 위반이면 400 USERNAME_INVALID와 필드 코드 INVALID_FORMAT, RESERVED.
+     * 근거: plasurf-docs design/api/README.md "비밀번호와 사용자명 오류"
+     */
+    public void requireAllowed() {
+        if (!isWellFormed()) {
+            throw new ApiException(ErrorCode.USERNAME_INVALID, "username", "INVALID_FORMAT");
+        }
+        if (isReserved()) {
+            throw new ApiException(ErrorCode.USERNAME_INVALID, "username", "RESERVED");
+        }
     }
 
     /** 형식과 예약어만 본 결과. 저장할 때는 둘을 구분해 INVALID_FORMAT, RESERVED로 응답한다. */
