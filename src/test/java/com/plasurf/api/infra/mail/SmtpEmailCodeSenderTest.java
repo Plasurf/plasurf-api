@@ -2,12 +2,14 @@ package com.plasurf.api.infra.mail;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.plasurf.api.infra.mail.FakeSmtpServer.Behavior;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,6 +19,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.mail.autoconfigure.MailSenderAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
@@ -46,7 +49,7 @@ class SmtpEmailCodeSenderTest {
     private static final DockerImageName IMAGE = DockerImageName.parse(
             "axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d");
 
-    private static final GenericContainer<?> MAILPIT = startMailpit();
+    static final GenericContainer<?> MAILPIT = startMailpit();
 
     private final HttpClient http = HttpClient.newHttpClient();
     private final JsonMapper json = JsonMapper.builder().build();
@@ -60,7 +63,13 @@ class SmtpEmailCodeSenderTest {
     @Configuration(proxyBeanMethods = false)
     @ImportAutoConfiguration(MailSenderAutoConfiguration.class)
     @Import(SmtpEmailCodeSender.class)
-    static class MailOnly {}
+    static class MailOnly {
+
+        @Bean
+        Clock clock() {
+            return Clock.systemUTC();
+        }
+    }
 
     @DynamicPropertySource
     static void smtp(DynamicPropertyRegistry registry) {
@@ -94,11 +103,7 @@ class SmtpEmailCodeSenderTest {
     @Test
     @DisplayName("서버가 없으면 발송 결과가 실패다")
     void failsWithoutServer() throws IOException {
-        JavaMailSenderImpl unreachable = new JavaMailSenderImpl();
-        unreachable.setHost("localhost");
-        unreachable.setPort(closedPort());
-        EmailCodeDelivery delivery = new EmailCodeDelivery(
-                Optional.of(new SmtpEmailCodeSender(unreachable, "no-reply@plasurf.com")), Duration.ofSeconds(10));
+        EmailCodeDelivery delivery = delivery(smtpTo(closedPort()));
 
         EmailSendResult result = delivery.deliver("user@example.com", "123456");
 
@@ -114,19 +119,76 @@ class SmtpEmailCodeSenderTest {
                 .containsEntry("mail.smtp.writetimeout", "5000")
                 .containsEntry("mail.smtp.starttls.enable", "false")
                 .containsEntry("mail.smtp.starttls.required", "false")
+                .containsEntry("mail.smtp.ssl.checkserveridentity", "true")
                 .containsEntry("mail.debug", "false");
     }
 
     @Test
-    @DisplayName("사용자명이 비어 있으면 비밀번호가 있어도 인증에 쓰지 않는다")
-    void dropsPasswordWithoutUsername() {
+    @DisplayName("본문을 보낸 뒤 접수 응답 없이 연결이 끊기면 접수 미확인이다")
+    void unconfirmedWhenDisconnectedBeforeReply() throws IOException {
+        assertThat(deliverTo(Behavior.DISCONNECT_AFTER_DATA)).isEqualTo(EmailSendResult.UNCONFIRMED);
+    }
+
+    @Test
+    @DisplayName("본문을 보낸 뒤 접수 응답이 SMTP 읽기 시간 제한까지 오지 않으면 접수 미확인이다")
+    void unconfirmedWhenReplyTimesOut() throws IOException {
+        assertThat(deliverTo(Behavior.SILENT_AFTER_DATA)).isEqualTo(EmailSendResult.UNCONFIRMED);
+    }
+
+    @Test
+    @DisplayName("접수 응답을 받은 뒤 연결이 끊겨도 접수다")
+    void acceptedWhenDisconnectedAfterReply() throws IOException {
+        assertThat(deliverTo(Behavior.ACCEPT_THEN_DISCONNECT)).isEqualTo(EmailSendResult.ACCEPTED);
+    }
+
+    @Test
+    @DisplayName("서버가 본문을 오류 코드로 거절하면 실패다")
+    void failsWhenDataRejected() throws IOException {
+        assertThat(deliverTo(Behavior.REJECT_AFTER_DATA)).isEqualTo(EmailSendResult.FAILED);
+    }
+
+    @Test
+    @DisplayName("서버가 받는 주소를 오류 코드로 거절하면 실패다")
+    void failsWhenRecipientRejected() throws IOException {
+        assertThat(deliverTo(Behavior.REJECT_RECIPIENT)).isEqualTo(EmailSendResult.FAILED);
+    }
+
+    @Test
+    @DisplayName("사용자명이 비어 있으면 비밀번호가 있어도 인증하지 않는다")
+    void skipsAuthWithoutUsername() throws IOException {
+        try (FakeSmtpServer server = new FakeSmtpServer(Behavior.ACCEPT_THEN_DISCONNECT)) {
+            JavaMailSenderImpl smtp = smtpTo(server.port());
+            smtp.setUsername("");
+            smtp.setPassword("leftover");
+
+            sender(smtp).send("user@example.com", "123456");
+
+            assertThat(server.commands()).anyMatch(line -> line.startsWith("EHLO"));
+            assertThat(server.commands()).noneMatch(line -> line.startsWith("AUTH"));
+        }
+    }
+
+    private EmailSendResult deliverTo(Behavior behavior) throws IOException {
+        try (FakeSmtpServer server = new FakeSmtpServer(behavior)) {
+            return delivery(smtpTo(server.port())).deliver("user@example.com", "123456");
+        }
+    }
+
+    /** 발송 대기 제한(10초)보다 SMTP 읽기 제한(0.5초)을 짧게 둬 발송기의 판정을 본다. */
+    private static JavaMailSenderImpl smtpTo(int port) {
         JavaMailSenderImpl smtp = new JavaMailSenderImpl();
-        smtp.setUsername("");
-        smtp.setPassword("leftover");
+        smtp.setHost("localhost");
+        smtp.setPort(port);
+        smtp.getJavaMailProperties().put("mail.smtp.timeout", "500");
+        return smtp;
+    }
 
-        new SmtpEmailCodeSender(smtp, "no-reply@plasurf.com");
+    private static EmailCodeDelivery delivery(JavaMailSenderImpl smtp) {
+        return new EmailCodeDelivery(Optional.of(sender(smtp)), Duration.ofSeconds(10));
+    }
 
-        assertThat(smtp.getPassword()).isNull();
+    private static SmtpEmailCodeSender sender(JavaMailSenderImpl smtp) {
+        return new SmtpEmailCodeSender(smtp, "no-reply@plasurf.com", Clock.systemUTC());
     }
 
     private static GenericContainer<?> startMailpit() {

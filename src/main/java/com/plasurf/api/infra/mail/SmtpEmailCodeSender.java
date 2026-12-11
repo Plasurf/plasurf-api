@@ -1,17 +1,29 @@
 package com.plasurf.api.infra.mail;
 
+import jakarta.mail.Message;
+import jakarta.mail.MessagingException;
+import jakarta.mail.Session;
+import jakarta.mail.Transport;
+import jakarta.mail.internet.MimeMessage;
+import java.time.Clock;
+import java.util.Date;
+import org.eclipse.angus.mail.smtp.SMTPAddressFailedException;
+import org.eclipse.angus.mail.smtp.SMTPSendFailedException;
+import org.eclipse.angus.mail.smtp.SMTPSenderFailedException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mail.MailPreparationException;
+import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
+import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 /**
- * SMTP로 인증 코드 메일을 보낸다. 로컬은 Mailpit, 운영은 배포 때 설정만 바꿔 Resend의 SMTP를 쓴다(2026-12-12 결정).
+ * SMTP로 인증 코드 메일을 보낸다. 로컬은 Mailpit이고, 운영 발송 서비스는 배포 때 설정한다(2026-12-12 결정).
  *
  * 접속 설정과 시간 제한은 application-api.yml의 spring.mail이다.
+ * {@link JavaMailSenderImpl#send}를 쓰지 않는다. 연결 실패와 전송 중 응답 유실을 같은 예외로 알려 접수 미확인을 가려낼 수 없다.
  * 주의: 본문에 코드가 있으므로 JavaMail 디버그 로그(mail.debug)를 켜지 않는다 (docs/code-guide.md "9. 로그").
  */
 @Component
@@ -23,28 +35,100 @@ public class SmtpEmailCodeSender implements EmailCodeSender {
     /** "10분"의 근거: plasurf-docs design/authentication.md "이메일 확인과 발송" 5 */
     private static final String BODY = "Plasurf 인증 코드는 %s 입니다. 10분 동안 사용할 수 있어요. 요청하지 않았다면 이 메일을 무시해 주세요.";
 
-    private final JavaMailSender mailSender;
+    private final JavaMailSenderImpl smtp;
     private final String from;
+    private final Clock clock;
 
     /** 발신 주소 근거: plasurf-docs infrastructure/deployment.md "이메일 발송 · Amazon SES" */
-    public SmtpEmailCodeSender(JavaMailSender mailSender, @Value("${plasurf.mail.from:no-reply@plasurf.com}") String from) {
-        // 사용자명이 없으면 인증하지 않는다. 비밀번호만 남아 있으면 Jakarta Mail이 OS 계정 이름으로 인증을 시도해서 지운다.
-        if (mailSender instanceof JavaMailSenderImpl smtp && !StringUtils.hasText(smtp.getUsername())) {
-            smtp.setPassword(null);
-        }
-        this.mailSender = mailSender;
+    public SmtpEmailCodeSender(
+            JavaMailSenderImpl smtp, @Value("${plasurf.mail.from:no-reply@plasurf.com}") String from, Clock clock) {
+        this.smtp = smtp;
         this.from = from;
+        this.clock = clock;
     }
 
-    /** 예외 없이 끝나면 SMTP 서버가 받은 것이다. 제목에는 코드를 넣지 않는다(알림 미리보기와 메일 목록에 드러난다). */
+    /**
+     * 서버가 받았다고 답하면 접수, 오류 코드로 거절하면 실패, 전송을 시작한 뒤 답을 받지 못하면 접수 미확인이다.
+     * 제목에는 코드를 넣지 않는다(알림 미리보기와 메일 목록에 드러난다).
+     *
+     * 근거: plasurf-docs design/authentication.md "이메일 확인과 발송" 3
+     */
     @Override
     public EmailSendResult send(String email, String code) {
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setFrom(from);
-        message.setTo(email);
-        message.setSubject(SUBJECT);
-        message.setText(BODY.formatted(code));
-        mailSender.send(message);
-        return EmailSendResult.ACCEPTED;
+        MimeMessage message = compose(email, code);
+        Transport transport = connect();
+        try {
+            transport.sendMessage(message, message.getRecipients(Message.RecipientType.TO));
+            return EmailSendResult.ACCEPTED;
+        } catch (MessagingException e) {
+            if (rejected(e)) {
+                throw new MailSendException("SMTP 서버가 메일을 거절했다", e);
+            }
+            // 서버가 받았는데 답만 잃었을 수 있다. 애매하면 미확인으로 둬 기존 코드를 유지한다.
+            return EmailSendResult.UNCONFIRMED;
+        } finally {
+            close(transport);
+        }
+    }
+
+    private MimeMessage compose(String email, String code) {
+        try {
+            MimeMessage message = smtp.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, "UTF-8");
+            helper.setFrom(from);
+            helper.setTo(email);
+            helper.setSubject(SUBJECT);
+            helper.setText(BODY.formatted(code));
+            helper.setSentDate(Date.from(clock.instant()));
+            message.saveChanges();
+            return message;
+        } catch (MessagingException e) {
+            throw new MailPreparationException(e);
+        }
+    }
+
+    /** 여기서 실패하면 메일을 넘기기 전이라 실패다. */
+    private Transport connect() {
+        Session session = smtp.getSession();
+        try {
+            Transport transport = session.getTransport("smtp");
+            // 사용자명이 없으면 인증하지 않는다. 비밀번호만 넘기면 Jakarta Mail이 OS 계정 이름으로 인증을 시도해서 같이 뺀다.
+            boolean authenticate = StringUtils.hasText(smtp.getUsername());
+            transport.connect(
+                    smtp.getHost(),
+                    smtp.getPort(),
+                    authenticate ? smtp.getUsername() : null,
+                    authenticate ? smtp.getPassword() : null);
+            return transport;
+        } catch (MessagingException e) {
+            throw new MailSendException("SMTP 서버에 연결하지 못했다", e);
+        }
+    }
+
+    /**
+     * 서버가 오류 코드(400 이상)로 답했는지 본다.
+     * 주의: 예외 종류만 보면 안 된다. Angus Mail은 답을 받기 전에 연결이 끊겨도 코드 -1의 SMTPSendFailedException을 던진다.
+     */
+    private static boolean rejected(MessagingException e) {
+        for (Exception cause = e; cause instanceof MessagingException chained; cause = chained.getNextException()) {
+            int returnCode = switch (cause) {
+                case SMTPSendFailedException failed -> failed.getReturnCode();
+                case SMTPAddressFailedException failed -> failed.getReturnCode();
+                case SMTPSenderFailedException failed -> failed.getReturnCode();
+                default -> -1;
+            };
+            if (returnCode >= 400) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void close(Transport transport) {
+        try {
+            transport.close();
+        } catch (MessagingException e) {
+            // 접수 여부는 이미 정해졌다. 닫기 실패로 결과를 바꾸지 않는다.
+        }
     }
 }
