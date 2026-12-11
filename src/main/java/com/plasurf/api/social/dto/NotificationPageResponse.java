@@ -23,13 +23,15 @@ public record NotificationPageResponse(List<Item> items, String nextCursor, long
     }
 
     /**
+     * 알림 하나(Notification). 알림 읽음 처리의 응답도 같은 모양이다(social.md "알림 읽음 처리").
+     *
      * @param readAt 아직 읽지 않았으면 null
      * @param actor 행위자를 지금 볼 수 없으면 null
      * @param followRequestId 처리 권한이 있는 대기 요청일 때만 있다(ReceivedNotification.followRequestIdForActions)
      */
     public record Item(UUID id, NotificationKind kind, Instant createdAt, Instant readAt, ProfileRef actor, UUID followRequestId) {
 
-        static Item from(ReceivedNotification notification) {
+        public static Item from(ReceivedNotification notification) {
             ReceivedNotification.Actor actor = notification.actor();
             return new Item(notification.id(), notification.kind(), notification.createdAt(), notification.readAt(),
                     actor == null ? null : ProfileRef.of(actor.id(), actor.username(), actor.nickname(), actor.photoMediaId()),

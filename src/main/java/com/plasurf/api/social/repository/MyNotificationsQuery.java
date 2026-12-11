@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -25,7 +26,7 @@ import org.springframework.stereotype.Repository;
  * 행위자를 "지금 볼 수 있는" 조건은 관계 수, 피드와 같은 VisibleProfileSql.visibleTo다(viewer는 수신 프로필).
  * 어긋나면 actor는 null이고 알림은 목록에 남는다. 그래서 WHERE가 아니라 LEFT JOIN 조건에 붙인다.
  *
- * 읽음 시각은 바꾸지 않는다(문서). 이 클래스에는 SELECT만 있다.
+ * 읽음 시각은 바꾸지 않는다(문서). 이 클래스에는 SELECT만 있다. 읽음 기록은 NotificationRepository다.
  */
 @Repository
 @RequiredArgsConstructor
@@ -45,6 +46,8 @@ public class MyNotificationsQuery {
     private static final String FIRST_PAGE = SELECT + ORDER;
     private static final String NEXT_PAGE = SELECT + "AND (n.created_at, n.id) < (?, ?) " + ORDER;
 
+    private static final String FIND_ONE = SELECT + "AND n.id = ?";
+
     private static final String COUNT_UNREAD = "SELECT count(*) FROM notifications WHERE recipient_profile_id = ? AND read_at IS NULL";
 
     private static final RowMapper<ReceivedNotification> ROW = MyNotificationsQuery::map;
@@ -60,6 +63,15 @@ public class MyNotificationsQuery {
             return jdbc.query(FIRST_PAGE, ROW, recipientProfileId, fetchSize);
         }
         return jdbc.query(NEXT_PAGE, ROW, recipientProfileId, utc(after.createdAt()), after.id(), fetchSize);
+    }
+
+    /**
+     * 알림 하나를 목록 항목과 같은 조건으로 읽는다(알림 읽음 처리의 응답, social.md "알림 읽음 처리").
+     *
+     * @return 없거나 남이 받은 알림이면 빈 값
+     */
+    public Optional<ReceivedNotification> findOne(UUID recipientProfileId, UUID notificationId) {
+        return jdbc.query(FIND_ONE, ROW, recipientProfileId, notificationId).stream().findFirst();
     }
 
     /** 수신 프로필의 읽지 않은 알림 전체 수. 페이지와 행위자 열람 여부와 관계없이 센다(문서). */
