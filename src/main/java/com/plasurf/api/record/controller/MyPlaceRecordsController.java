@@ -1,11 +1,10 @@
 package com.plasurf.api.record.controller;
 
-import com.plasurf.api.common.error.ApiException;
-import com.plasurf.api.common.error.ErrorCode;
 import com.plasurf.api.common.page.PageLimit;
 import com.plasurf.api.common.web.ApiPaths;
 import com.plasurf.api.common.web.CacheHeaders;
 import com.plasurf.api.common.web.MemberPrincipal;
+import com.plasurf.api.common.web.QueryParams;
 import com.plasurf.api.record.dto.MyPlaceRecordPageResponse;
 import com.plasurf.api.record.entity.MyPlaceRecordFilter;
 import com.plasurf.api.record.service.MyPlaceRecordsService;
@@ -32,32 +31,17 @@ public class MyPlaceRecordsController {
      *
      * 쿼리를 @RequestParam이 아니라 요청의 원문 값 목록으로 읽는 이유: 문자열 인자는 여러 번 보낸 값을 Spring이 쉼표로 이어 붙여
      * 넘기고(중복인지 알 수 없다), 배열 인자는 값 하나인 "a,b"를 쉼표로 나눈다. 이어 붙인 값은 limit, view 등에서는 우연히 형식 오류가
-     * 되지만 cursor에서는 INVALID_CURSOR가 됐다(PR #59 리뷰). 중복 검사를 이 컨트롤러에 두고 공통 PageLimit은 바꾸지 않는다.
-     * 다른 목록 API의 중복 처리는 그대로다.
+     * 되지만 cursor에서는 INVALID_CURSOR가 됐다(PR #59 리뷰). 중복 검사는 QueryParams에 두고 공통 PageLimit은 바꾸지 않는다.
+     * 알림, 피드, 추천 목록의 중복 처리는 그대로다.
      */
     @GetMapping(ApiPaths.V1 + "/me/place-records")
     public ResponseEntity<MyPlaceRecordPageResponse> list(MemberPrincipal member, HttpServletRequest request) {
-        PageLimit limit = PageLimit.parse(single(request, "limit"));
-        MyPlaceRecordFilter filter = MyPlaceRecordFilter.parse(single(request, "view"), single(request, "visitStatus"),
-                single(request, "visibility"), single(request, "q"));
-        String cursor = single(request, "cursor");
+        PageLimit limit = PageLimit.parse(QueryParams.single(request, "limit"));
+        MyPlaceRecordFilter filter = MyPlaceRecordFilter.parse(QueryParams.single(request, "view"), QueryParams.single(request, "visitStatus"),
+                QueryParams.single(request, "visibility"), QueryParams.single(request, "q"));
+        String cursor = QueryParams.single(request, "cursor");
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, CacheHeaders.PRIVATE_NO_STORE)
                 .body(myPlaceRecordsService.list(member.profileId(), filter, cursor, limit));
-    }
-
-    /**
-     * @return 쿼리 원문 값. 보내지 않았으면 null
-     * @throws ApiException 400 VALIDATION_FAILED: 같은 이름을 여러 번 보냈다
-     */
-    private static String single(HttpServletRequest request, String name) {
-        String[] values = request.getParameterValues(name);
-        if (values == null) {
-            return null;
-        }
-        if (values.length > 1) {
-            throw new ApiException(ErrorCode.VALIDATION_FAILED);
-        }
-        return values[0];
     }
 }
