@@ -5,7 +5,7 @@ package com.plasurf.api.profile.repository;
  * 근거: plasurf-docs policies/product-policy.md "저장 수와 관계 수" (수는 목록과 같은 열람 조건),
  *       design/data-model.md profiles, profile_blocks, moderation_actions (현재 노출 제한 판정)
  *
- * 주의: 인자는 SQL에 그대로 이어 붙는다. 코드에 적은 열 이름이나 ?만 넘기고 요청 값은 넣지 않는다.
+ * 주의: 인자는 SQL에 그대로 이어 붙는다. 코드에 적은 열 참조만 넘긴다(? 금지, 차단 조건에 두 번 들어간다). 요청 값은 넣지 않는다.
  * 별칭 vp, va, vm, vb는 이 조각 안에서 쓰므로 바깥 쿼리에서 쓰지 않는다.
  */
 public final class VisibleProfileSql {
