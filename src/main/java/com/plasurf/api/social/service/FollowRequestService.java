@@ -64,8 +64,8 @@ public class FollowRequestService {
      * 대기가 끝났으면 같은 결정이면 같은 결과, 다른 결정이면 409.
      *
      * 먼저 끝난 결정만 남긴다: 요청 행을 PENDING일 때만 바꾸고(FollowRequestRepository.resolve), 동시에 온 다른 결정은 행 잠금을
-     * 기다린 뒤 0건이 되어 409다. 승인은 팔로우를 만들므로 팔로우 시작과 같은 순서로 두 프로필을 먼저 잠근다(data-model "follow_requests",
-     * "profile_blocks"). 승인하면 요청자에게 승인 알림만 만들고 대상에게 새 팔로워 알림은 만들지 않는다. 거절과 취소는 알림이 없다.
+     * 기다린 뒤 0건이 되어 409다. 세 결정 모두 팔로우 시작, 차단과 같은 순서로 두 프로필을 먼저 잠근 뒤 상대를 확인한다
+     * (data-model "follow_requests", "profile_blocks"). 그래서 차단이 대기 요청을 끝내는 것과 겹쳐도 차단이 먼저면 404, 결정이 먼저면 결정이 남는다. 승인하면 요청자에게 승인 알림만 만들고 대상에게 새 팔로워 알림은 만들지 않는다. 거절과 취소는 알림이 없다.
      *
      * @throws ApiException 403 FORBIDDEN, 404 NOT_FOUND, 409 FOLLOW_REQUEST_RESOLVED
      */
@@ -73,9 +73,7 @@ public class FollowRequestService {
     public FollowRequestResponse decide(UUID profileId, UUID requestId, FollowDecision decision) {
         FollowRequest request = followRequestRepository.find(requestId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
         request.authorize(profileId, decision);
-        if (decision == FollowDecision.APPROVE) {
-            followRepository.lockPair(request.requesterId(), request.targetId());
-        }
+        followRepository.lockPair(request.requesterId(), request.targetId());
         requireCounterpartReachable(profileId, request.counterpartOf(profileId));
         Instant now = clock.instant();
         if (followRequestRepository.resolve(requestId, decision.result(), now)) {
@@ -84,7 +82,8 @@ public class FollowRequestService {
                 notificationRepository.add(request.requesterId(), request.targetId(), NotificationKind.FOLLOW_REQUEST_APPROVED, requestId, now);
             }
         } else {
-            followRequestRepository.find(requestId).orElseThrow().requireResolvedAs(decision);
+            // 갱신 0건: 이미 끝난 요청이다. 행이 사라졌다면(지금은 요청 행을 지우는 경로가 없다) 없는 요청과 같은 404로 답한다.
+            followRequestRepository.find(requestId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND)).requireResolvedAs(decision);
         }
         return FollowRequestResponse.from(followRequestRepository.findEntry(requestId));
     }
