@@ -760,6 +760,87 @@ class MyPlaceRecordPatchControllerTest {
             assertThat(row().get("memo")).isEqualTo("메모");
         }
 
+        /**
+         * 가설: 기록 행을 INSERT한 뒤에야 계정과 프로필을 다시 확인하면, 그 사이 프로필 행이 사라질 때 FK 위반(500)이 난다.
+         * 다른 트랜잭션이 프로필 행을 지우고 커밋하기 전에 요청을 보내 기다리게 한다. 커밋 뒤 요청은 인증 계층이 프로필 행이 없을 때 주는
+         * 401 AUTHENTICATION_REQUIRED로 끝나고 기록을 만들지 않아야 한다(PR #66 2차 리뷰).
+         */
+        @Test
+        @DisplayName("리뷰 변경 중 프로필 행이 사라지면 FK 오류가 아니라 401 AUTHENTICATION_REQUIRED이고 기록을 만들지 않는다")
+        void profileRowGoneBeforeInsertForReview() throws Exception {
+            HttpResponse<String> res = afterUncommitted("DELETE FROM profiles WHERE id = ?", review("null", "{\"rating\":4}"));
+
+            f.assertError(res, 401, "AUTHENTICATION_REQUIRED");
+            assertThat(p.recordCount()).isZero();
+        }
+
+        @Test
+        @DisplayName("리뷰 외 첫 변경 중 프로필 행이 사라지면 FK 오류가 아니라 401 AUTHENTICATION_REQUIRED이고 기록을 만들지 않는다")
+        void profileRowGoneBeforeInsertForFields() throws Exception {
+            HttpResponse<String> res = afterUncommitted("DELETE FROM profiles WHERE id = ?", "{\"memo\":\"쓰면 안 됨\"}");
+
+            f.assertError(res, 401, "AUTHENTICATION_REQUIRED");
+            assertThat(p.recordCount()).isZero();
+        }
+
+        /** 다른 트랜잭션에서 sql(첫 인자 = 현재 프로필)을 실행만 하고 커밋하지 않은 채 요청을 보내 기다리게 한 뒤, 커밋하고 응답을 돌려준다. */
+        private HttpResponse<String> afterUncommitted(String sql, String body) throws Exception {
+            String token = f.bearer(me);
+            ExecutorService pool = Executors.newSingleThreadExecutor();
+            try (Connection other = Objects.requireNonNull(PostgresTestDatabase.migrateJdbc().getDataSource()).getConnection()) {
+                other.setAutoCommit(false);
+                try (PreparedStatement change = other.prepareStatement(sql)) {
+                    change.setObject(1, me);
+                    assertThat(change.executeUpdate()).isEqualTo(1);
+                }
+                Future<HttpResponse<String>> waiting = pool.submit(() -> patch(token, place.toString(), body));
+                assertThatThrownBy(() -> waiting.get(2, TimeUnit.SECONDS)).as("프로필 행을 기다려야 한다").isInstanceOf(TimeoutException.class);
+                other.commit();
+                return waiting.get(30, TimeUnit.SECONDS);
+            } finally {
+                pool.shutdownNow();
+            }
+        }
+
+        /**
+         * 가설: 변경 시각을 잠금 전에 읽으면, 시각을 먼저 읽고 잠금을 나중에 얻은 요청이 더 최근의 수정 시각을 과거 값으로 덮어써
+         * 목록 정렬(기록 수정 시각)이 거꾸로 간다. 기록 행을 쥔 다른 트랜잭션이 더 늦은 시각으로 고치고 커밋하는 동안 시계를 옮긴다.
+         * 기다리던 요청이 쓰는 수정 시각과 저장 시각은 잠금을 얻은 뒤의 시각이어야 한다(PR #66 2차 리뷰).
+         */
+        @Test
+        @DisplayName("기록 잠금을 기다린 요청의 수정 시각과 저장 시각은 잠금을 얻은 뒤의 시각이다")
+        void changeTimeReadAfterLock() throws Exception {
+            p.record(me, place).memo("원래").insert();
+            String token = f.bearer(me);
+            ExecutorService pool = Executors.newSingleThreadExecutor();
+            HttpResponse<String> res;
+            try (Connection other = Objects.requireNonNull(PostgresTestDatabase.migrateJdbc().getDataSource()).getConnection()) {
+                other.setAutoCommit(false);
+                try (PreparedStatement lock = other.prepareStatement(RECORD_LOCK)) {
+                    lock.setObject(1, me);
+                    lock.executeQuery().close();
+                }
+                Future<HttpResponse<String>> waiting = pool.submit(() -> patch(token, place.toString(), "{\"saved\":true,\"memo\":\"나중\"}"));
+                assertThatThrownBy(() -> waiting.get(2, TimeUnit.SECONDS)).as("기록 잠금을 기다려야 한다").isInstanceOf(TimeoutException.class);
+                clock.set(NOW.plusSeconds(10));
+                try (PreparedStatement first = other.prepareStatement("UPDATE profile_places SET memo = '먼저', updated_at = ? WHERE profile_id = ?")) {
+                    first.setObject(1, NOW.plusSeconds(5).atOffset(java.time.ZoneOffset.UTC));
+                    first.setObject(2, me);
+                    assertThat(first.executeUpdate()).isEqualTo(1);
+                }
+                other.commit();
+                res = waiting.get(30, TimeUnit.SECONDS);
+            } finally {
+                pool.shutdownNow();
+                clock.reset();
+            }
+
+            assertThat(res.statusCode()).isEqualTo(200);
+            assertThat(at(row().get("updated_at"))).as("먼저 커밋한 수정(NOW+5s)보다 뒤").isEqualTo(NOW.plusSeconds(10));
+            assertThat(at(row().get("saved_at"))).isEqualTo(NOW.plusSeconds(10));
+            assertThat(row().get("memo")).isEqualTo("나중");
+        }
+
         private static final String ACCOUNT_LOCK = "SELECT a.id FROM accounts a JOIN profiles p ON p.account_id = a.id WHERE p.id = ? FOR UPDATE OF a";
         private static final String RECORD_LOCK = "SELECT id FROM profile_places WHERE profile_id = ? FOR UPDATE";
 

@@ -39,8 +39,16 @@ public class PlaceRecordWriteService {
      *
      * 잠금 순서: 리뷰를 바꾸는 요청은 계정 행 → 이 장소 기록 행 → 관련 이미지 행(ID 오름차순)이다. 계정 행을 먼저 잠그는 이유는 계정 파기의
      * 잠금 순서와 맞추기 위해서다(data-model media, docs PR 25). 리뷰를 건드리지 않는 요청은 이미지를 바꾸지 않아 계정 행을 잠그지 않는다.
-     * 기록 행을 잠근 뒤 계정과 프로필을 인증 계층과 같은 규칙으로 다시 확인한다. 잠금을 기다리는 사이 탈퇴 처리가 시작되거나 프로필이 삭제됐으면
-     * 쓰기 전에 401 SESSION_UNAVAILABLE 또는 409 PROFILE_UNAVAILABLE로 끝난다(PR #66 리뷰).
+     * 기록 행을 만들기 전에 프로필 행을 FOR KEY SHARE로 잡는다(아래 placeRecordRepository.holdProfile).
+     *
+     * 계정과 프로필은 인증 계층과 같은 규칙으로 두 번 다시 확인한다(PR #66 1차, 2차 리뷰).
+     * - 기록 행 INSERT 전: 프로필 행이 사라졌거나 쓸 수 없으면 FK 오류(500) 대신 인증 계층과 같은 오류로 끝난다.
+     * - 기록 행을 잠근 뒤: 리뷰 외 변경은 계정을 잠그지 않아, 기록 잠금을 기다리는 사이 탈퇴 처리가 시작됐을 수 있다.
+     * 오류는 401 SESSION_UNAVAILABLE(계정), 409 PROFILE_UNAVAILABLE(프로필 상태), 401 AUTHENTICATION_REQUIRED(프로필 행 없음)다.
+     *
+     * 시각: 기록 행을 새로 만들 때의 작성 시각은 요청을 받은 시각이고, 변경 시각(기록 수정 시각, 저장 시각, 리뷰 시각, 이미지 정리 시각)은
+     * 기록 행 잠금을 얻은 뒤 읽는다. 먼저 읽은 시각으로 나중에 쓰면 먼저 커밋한 더 최근의 수정 시각을 과거 값으로 덮어써 목록 정렬이 거꾸로 간다
+     * (PR #66 2차 리뷰).
      * 같은 장소 기록을 잠근 뒤 버전을 확인하므로, 같은 버전을 본 두 수정 중 먼저 커밋한 것만 성공하고 나중 것은 바뀐 버전을 보고 409다.
      *
      * 사진 연결에서 빠진 이미지는 연결 행을 바꾼 뒤 프로필 사진, 리뷰, 게시글 어디에도 연결이 없으면 DELETING으로 바꾸고 파일 삭제 작업을 등록한다.
@@ -54,12 +62,14 @@ public class PlaceRecordWriteService {
     public PlaceRecordView patch(MemberPrincipal member, UUID placeId, RecordPatch patch) {
         UUID profileId = member.profileId();
         placeDetailPartsService.requireExists(placeId);
-        Instant now = clock.instant();
         if (patch.review() != null) {
             placeRecordRepository.lockAccount(member.accountId());
         }
-        LockedPlaceRecord locked = placeRecordRepository.lock(profileId, placeId, now);
+        placeRecordRepository.holdProfile(profileId);
         memberPrincipalResolver.recheck(member);
+        LockedPlaceRecord locked = placeRecordRepository.lock(profileId, placeId, clock.instant());
+        memberPrincipalResolver.recheck(member);
+        Instant now = clock.instant();
         PlaceRecordState current = locked.state();
         if (patch.review() != null) {
             current.requireReview(patch.review().expected());

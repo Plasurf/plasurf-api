@@ -42,7 +42,22 @@ public class PlaceRecordRepository {
      */
     private static final String LOCK_ACCOUNT = "SELECT id FROM accounts WHERE id = ? FOR NO KEY UPDATE";
 
+    /**
+     * KEY SHARE로 고른 이유: 기록 행 INSERT의 FK 확인이 거는 잠금과 같은 강도라 추가로 막는 것이 없다. 프로필 행 삭제와 키 변경만 커밋까지
+     * 기다리게 하고, 상태와 표시 정보 변경(FOR NO KEY UPDATE)과 다른 기록 쓰기의 FK 확인(KEY SHARE)은 막지 않는다.
+     * 계정 파기는 프로필 행을 지우지 않고 상태와 식별 정보만 바꾸므로(data-lifecycle "계정 파기" 4단계) 이 잠금과 서로 기다리지 않는다.
+     */
+    private static final String HOLD_PROFILE = "SELECT id FROM profiles WHERE id = ? FOR KEY SHARE";
+
     private final JdbcTemplate jdbc;
+
+    /**
+     * 기록 행을 만들기 전에 프로필 행이 커밋까지 남아 있게 한다. 다시 확인(MemberPrincipalResolver.recheck)과 INSERT 사이에 행이 사라져
+     * FK 오류가 나지 않게 한다. 행이 이미 없으면 아무것도 잠그지 않고, 이어지는 다시 확인이 인증 계층과 같은 401로 끝낸다.
+     */
+    public void holdProfile(UUID profileId) {
+        jdbc.queryForList(HOLD_PROFILE, UUID.class, profileId);
+    }
 
     /**
      * 리뷰 사진을 바꿀 수 있는 변경에서 기록 행보다 먼저 부른다(잠금 순서는 PlaceRecordWriteService.patch).
@@ -52,9 +67,13 @@ public class PlaceRecordRepository {
         jdbc.queryForList(LOCK_ACCOUNT, UUID.class, accountId);
     }
 
-    /** 현재 프로필의 이 장소 기록을 잠근다. 없으면 기본값 행을 만들고 잠근다. */
-    public LockedPlaceRecord lock(UUID profileId, UUID placeId, Instant now) {
-        jdbc.update(CREATE, profileId, placeId, utc(now), utc(now));
+    /**
+     * 현재 프로필의 이 장소 기록을 잠근다. 없으면 기본값 행을 만들고 잠근다.
+     *
+     * @param createdAt 새로 만들 때의 작성 시각과 수정 시각. 기존 행이면 쓰지 않는다
+     */
+    public LockedPlaceRecord lock(UUID profileId, UUID placeId, Instant createdAt) {
+        jdbc.update(CREATE, profileId, placeId, utc(createdAt), utc(createdAt));
         LockedPlaceRecord locked = jdbc.queryForObject(LOCK, (rs, row) -> map(rs), profileId, placeId);
         List<UUID> photos = jdbc.queryForList(PHOTOS, UUID.class, locked.rowId());
         if (locked.state().review() == null) {
