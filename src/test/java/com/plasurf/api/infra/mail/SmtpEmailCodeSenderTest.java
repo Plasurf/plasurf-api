@@ -15,10 +15,15 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.logging.LogLevel;
+import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.mail.autoconfigure.MailSenderAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
@@ -42,6 +47,7 @@ import tools.jackson.databind.json.JsonMapper;
         webEnvironment = SpringBootTest.WebEnvironment.NONE,
         properties = "plasurf.mail.sender=smtp")
 @ActiveProfiles("api")
+@ExtendWith(OutputCaptureExtension.class)
 @DisplayName("SMTP 인증 코드 발송")
 class SmtpEmailCodeSenderTest {
 
@@ -125,6 +131,24 @@ class SmtpEmailCodeSenderTest {
     }
 
     @Test
+    @DisplayName("보내는 주소의 응답 전에 연결이 끊기면 본문을 넘기지 않았으므로 실패다")
+    void failsWhenDisconnectedAtSender() throws IOException {
+        assertThat(deliverTo(Behavior.DISCONNECT_AT_MAIL)).isEqualTo(EmailSendResult.FAILED);
+    }
+
+    @Test
+    @DisplayName("받는 주소의 응답 전에 연결이 끊기면 본문을 넘기지 않았으므로 실패다")
+    void failsWhenDisconnectedAtRecipient() throws IOException {
+        assertThat(deliverTo(Behavior.DISCONNECT_AT_RECIPIENT)).isEqualTo(EmailSendResult.FAILED);
+    }
+
+    @Test
+    @DisplayName("본문 전송 허락(354) 전에 연결이 끊기면 실패다")
+    void failsWhenDisconnectedBeforeBody() throws IOException {
+        assertThat(deliverTo(Behavior.DISCONNECT_AT_DATA)).isEqualTo(EmailSendResult.FAILED);
+    }
+
+    @Test
     @DisplayName("본문을 보낸 뒤 접수 응답 없이 연결이 끊기면 접수 미확인이다")
     void unconfirmedWhenDisconnectedBeforeReply() throws IOException {
         assertThat(deliverTo(Behavior.DISCONNECT_AFTER_DATA)).isEqualTo(EmailSendResult.UNCONFIRMED);
@@ -184,6 +208,30 @@ class SmtpEmailCodeSenderTest {
             assertThat(server.commands()).anyMatch(line -> line.startsWith("EHLO"));
             assertThat(server.commands()).noneMatch(line -> line.startsWith("AUTH"));
         }
+    }
+
+    /**
+     * Angus Mail은 java.util.logging으로 SMTP 대화와 주소를 남긴다. 상위 로거를 TRACE로 올려도 설정 파일의 OFF가 남는지 본다.
+     * 근거: plasurf-docs infrastructure/operations.md "로그"
+     */
+    @Test
+    @DisplayName("상위 로그 수준을 TRACE로 올려도 발송 로그에 받는 주소와 코드가 남지 않는다")
+    void keepsAddressAndCodeOutOfLogs(CapturedOutput output) {
+        LoggingSystem logging = LoggingSystem.get(getClass().getClassLoader());
+        logging.setLogLevel("org.eclipse", LogLevel.TRACE);
+        try {
+            // 상위 로거를 올린 것이 실제 출력까지 닿는지 먼저 확인한다.
+            java.util.logging.Logger.getLogger("org.eclipse.probe").finest("probe-line");
+
+            sender.send("secret-address@example.com", "987654");
+        } finally {
+            logging.setLogLevel("org.eclipse", null);
+        }
+
+        assertThat(output.getAll())
+                .contains("probe-line")
+                .doesNotContain("secret-address@example.com")
+                .doesNotContain("987654");
     }
 
     private EmailSendResult deliverTo(Behavior behavior) throws IOException {

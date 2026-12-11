@@ -5,6 +5,8 @@ import jakarta.mail.MessagingException;
 import jakarta.mail.Session;
 import jakarta.mail.Transport;
 import jakarta.mail.internet.MimeMessage;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.time.Clock;
 import java.util.Date;
 import org.eclipse.angus.mail.smtp.SMTPAddressFailedException;
@@ -48,21 +50,22 @@ public class SmtpEmailCodeSender implements EmailCodeSender {
     }
 
     /**
-     * 서버가 받았다고 답하면 접수, 오류 코드로 거절하면 실패, 전송을 시작한 뒤 답을 받지 못하면 접수 미확인이다.
+     * 서버가 받았다고 답하면 접수, 오류 코드로 거절하거나 본문을 넘기기 전에 끊기면 실패, 본문을 넘기기 시작한 뒤 답을 받지 못하면
+     * 접수 미확인이다.
      * 제목에는 코드를 넣지 않는다(알림 미리보기와 메일 목록에 드러난다).
      *
      * 근거: plasurf-docs design/authentication.md "이메일 확인과 발송" 3
      */
     @Override
     public EmailSendResult send(String email, String code) {
-        MimeMessage message = compose(email, code);
+        TrackedMessage message = compose(email, code);
         Transport transport = connect();
         try {
             transport.sendMessage(message, message.getRecipients(Message.RecipientType.TO));
             return EmailSendResult.ACCEPTED;
         } catch (MessagingException e) {
-            if (rejected(e)) {
-                throw new MailSendException("SMTP 서버가 메일을 거절했다", e);
+            if (!message.bodyStarted || rejected(e)) {
+                throw new MailSendException("SMTP 서버가 메일을 받지 않았다", e);
             }
             // 서버가 받았는데 답만 잃었을 수 있다. 애매하면 미확인으로 둬 기존 코드를 유지한다.
             return EmailSendResult.UNCONFIRMED;
@@ -71,9 +74,9 @@ public class SmtpEmailCodeSender implements EmailCodeSender {
         }
     }
 
-    private MimeMessage compose(String email, String code) {
+    private TrackedMessage compose(String email, String code) {
         try {
-            MimeMessage message = smtp.createMimeMessage();
+            TrackedMessage message = new TrackedMessage(smtp.getSession());
             MimeMessageHelper helper = new MimeMessageHelper(message, "UTF-8");
             helper.setFrom(from);
             helper.setTo(email);
@@ -122,6 +125,25 @@ public class SmtpEmailCodeSender implements EmailCodeSender {
             }
         }
         return false;
+    }
+
+    /**
+     * 본문을 넘기기 시작했는지 기억하는 메일. Transport는 서버가 DATA를 354로 허락한 뒤에만 writeTo를 부른다.
+     * 버린 방법: SMTPTransport.getLastReturnCode()가 354인지 보기. 답을 기다리다 끊기면 Angus Mail이 이 값을 -1로 덮어쓴다.
+     */
+    private static final class TrackedMessage extends MimeMessage {
+
+        private boolean bodyStarted;
+
+        TrackedMessage(Session session) {
+            super(session);
+        }
+
+        @Override
+        public void writeTo(OutputStream out, String[] ignoreList) throws IOException, MessagingException {
+            bodyStarted = true;
+            super.writeTo(out, ignoreList);
+        }
     }
 
     private static void close(Transport transport) {

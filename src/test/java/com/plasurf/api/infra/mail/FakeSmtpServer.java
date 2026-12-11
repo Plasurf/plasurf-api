@@ -14,6 +14,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
 class FakeSmtpServer implements AutoCloseable {
 
     enum Behavior {
+        DISCONNECT_AT_MAIL,
+        DISCONNECT_AT_RECIPIENT,
+        DISCONNECT_AT_DATA,
         ACCEPT_THEN_DISCONNECT,
         ACCEPT_THEN_IGNORE_QUIT,
         DISCONNECT_AFTER_DATA,
@@ -54,6 +57,9 @@ class FakeSmtpServer implements AutoCloseable {
             String line;
             while ((line = in.readLine()) != null) {
                 commands.add(line);
+                if (disconnectsAt(line)) {
+                    return;
+                }
                 if (line.startsWith("EHLO")) {
                     reply(out, "250-fake\r\n250 AUTH PLAIN LOGIN");
                 } else if (line.startsWith("AUTH")) {
@@ -91,6 +97,16 @@ class FakeSmtpServer implements AutoCloseable {
         } catch (IOException e) {
             // 클라이언트가 먼저 끊었거나 테스트가 서버를 닫았다. 결과는 테스트가 발송기 쪽에서 확인한다.
         }
+    }
+
+    /** 해당 명령에 답하지 않고 끊는 경우. */
+    private boolean disconnectsAt(String line) {
+        return switch (behavior) {
+            case DISCONNECT_AT_MAIL -> line.startsWith("MAIL");
+            case DISCONNECT_AT_RECIPIENT -> line.startsWith("RCPT");
+            case DISCONNECT_AT_DATA -> line.equals("DATA");
+            default -> false;
+        };
     }
 
     private static void reply(OutputStream out, String line) throws IOException {

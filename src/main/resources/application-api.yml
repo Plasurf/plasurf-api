@@ -56,3 +56,10 @@ spring:
           writetimeout: ${PLASURF_SMTP_TIMEOUT_MILLIS:5000}
           # QUIT 응답을 기다리지 않는다. 기다리면 접수가 끝난 메일도 발송 대기 제한을 넘겨 접수 미확인으로 기록될 수 있다.
           quitwait: false
+
+logging:
+  level:
+    # Angus Mail은 mail.debug와 별개로 java.util.logging에도 SMTP 대화(받는 주소, 본문의 코드)와 주소 목록을 남긴다.
+    # 루트나 상위 패키지의 로그 수준을 올려도 꺼진 채로 둔다. 근거: plasurf-docs infrastructure/operations.md "로그"
+    org.eclipse.angus.mail.smtp: "OFF"
+    org.eclipse.angus.mail.smtp.protocol: "OFF"
