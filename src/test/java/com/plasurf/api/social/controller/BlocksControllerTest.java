@@ -278,17 +278,36 @@ class BlocksControllerTest {
         }
 
         @Test
-        @DisplayName("차단이 없어도 204다. 자기 자신이면 403, 대상이 없거나 숨김이면 404다")
-        void edges() throws Exception {
+        @DisplayName("차단 목록에 보이는 대상이면 노출 제한 중이거나 계정이 비활성이어도 해제하고 204다(plasurf-docs PR #23)")
+        void hiddenButListed() throws Exception {
             UUID restricted = f.member();
             f.block(me, restricted);
             f.restrict(restricted, null);
+            UUID withdrawing = f.profile(f.account("WITHDRAWAL_PENDING"), "PUBLIC");
+            f.block(me, withdrawing);
+
+            for (UUID target : List.of(restricted, withdrawing)) {
+                HttpResponse<String> res = unblock(target);
+
+                assertThat(res.statusCode()).isEqualTo(204);
+                f.assertNoStore(res);
+                assertThat(f.blocking(me, target)).isFalse();
+            }
+            assertThat(f.body(list("")).get("items").size()).isZero();
+        }
+
+        @Test
+        @DisplayName("차단이 없어도 204다. 자기 자신이면 403, 대상이 없거나 삭제된 프로필이면 404이고 차단 행은 그대로다")
+        void edges() throws Exception {
+            UUID deleted = f.member();
+            f.block(me, deleted);
+            f.deleteProfile(deleted);
 
             assertThat(unblock(f.member()).statusCode()).isEqualTo(204);
             f.assertError(unblock(me), 403, "FORBIDDEN");
-            f.assertError(unblock(restricted), 404, "NOT_FOUND");
+            f.assertError(unblock(deleted), 404, "NOT_FOUND");
             f.assertError(unblock(UUID.randomUUID()), 404, "NOT_FOUND");
-            assertThat(f.blocking(me, restricted)).isTrue();
+            assertThat(f.blocking(me, deleted)).isTrue();
         }
     }
 

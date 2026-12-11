@@ -1,6 +1,7 @@
 package com.plasurf.api.social.service;
 
 import com.plasurf.api.common.error.ApiException;
+import com.plasurf.api.common.error.ErrorCode;
 import com.plasurf.api.common.page.CursorCodec;
 import com.plasurf.api.common.page.CursorPage;
 import com.plasurf.api.common.page.CursorScope;
@@ -71,12 +72,17 @@ public class BlockService {
 
     /**
      * 현재 프로필이 대상에게 건 차단만 지운다(대상이 건 차단은 그대로). 없어도 204. 이전 관계는 복구하지 않는다.
+     * 다른 관계 API와 달리 숨김(계정 비활성, 노출 제한)이어도 처리한다: 차단 목록에 보이는 대상(삭제되지 않은 프로필)은 해제할 수 있어야
+     * 한다(social.md "대상 확인과 반복 요청", plasurf-docs PR #23). 그래서 RelationshipTargets를 쓰지 않는다.
      *
-     * @throws ApiException 403 FORBIDDEN(자기 자신), 404 NOT_FOUND(없거나 숨김)
+     * @throws ApiException 403 FORBIDDEN(자기 자신), 404 NOT_FOUND(없거나 삭제)
      */
     @Transactional
     public void unblock(UUID viewerId, UUID targetId) {
-        relationshipTargets.reachable(viewerId, targetId);
+        Relationship.rejectSelf(viewerId, targetId);
+        if (!blockRepository.listable(targetId)) {
+            throw new ApiException(ErrorCode.NOT_FOUND);
+        }
         blockRepository.delete(viewerId, targetId);
     }
 }

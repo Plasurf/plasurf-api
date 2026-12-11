@@ -32,11 +32,22 @@ public class BlockRepository {
             + "FROM profile_blocks b JOIN profiles p ON p.id = b.blocked_profile_id "
             + "WHERE b.blocker_profile_id = :viewer AND p.status <> 'DELETED'";
 
+    /** 차단 목록에 보일 수 있는 대상인지. 목록(BLOCKED)과 같은 조건이다: 삭제되지 않은 프로필. */
+    private static final String LISTABLE = "SELECT EXISTS (SELECT 1 FROM profiles p WHERE p.id = ? AND p.status <> 'DELETED')";
+
     private final JdbcTemplate jdbc;
     private final NamedParameterJdbcTemplate namedJdbc;
 
     public void insert(UUID blockerId, UUID blockedId, Instant now) {
         jdbc.update(INSERT, blockerId, blockedId, now.atOffset(ZoneOffset.UTC));
+    }
+
+    /**
+     * 차단 해제의 대상 확인. 계정 상태, 노출 제한, 상대의 차단은 보지 않는다(social.md "대상 확인과 반복 요청"의 차단 해제 예외,
+     * plasurf-docs PR #23).
+     */
+    public boolean listable(UUID profileId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(LISTABLE, Boolean.class, profileId));
     }
 
     /** 없으면 아무것도 하지 않는다. 이전 관계는 복구하지 않는다. */
