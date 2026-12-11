@@ -16,3 +16,5 @@ plasurf:
   access-token-signing-key: test-only-access-token-signing-key-000000
   # 로그인 실패 집계 HMAC 키. 32바이트 이상. 테스트 전용 값이다.
   login-throttle-hmac-key: test-only-login-throttle-hmac-key-00000000
+  # 공용 장소 사진 URL의 기준 주소(BaseUrlPlacePhotoUrls). 테스트는 api 프로필 없이 떠서 application-api.yml을 읽지 않는다.
+  place-photo-base-url: https://photos.test.invalid/media/

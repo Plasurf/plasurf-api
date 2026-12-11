@@ -21,6 +21,11 @@ plasurf:
   # 로그인 실패 집계(login_throttles.scope_key)의 HMAC 키. 다른 용도와 나눈 전용 키, 32바이트 이상. 기본값이 없어 빠지면 시작할 때 실패한다.
   # 운영 값은 Secret Manager, 로컬 값은 .env(.env.example). 근거: auth/service/LoginThrottleDigester
   login-throttle-hmac-key: ${PLASURF_LOGIN_THROTTLE_HMAC_KEY}
+
+  # 공용 장소 사진 URL의 기준 주소. 응답의 photo.url은 이 주소 뒤에 place_photos.storage_key를 붙인 값이다. http(s) 절대 주소이고 /로 끝난다.
+  # 운영 서명 URL 구현은 아직 없다(서명 유효시간 미결정, 버킷 연동 작업에서 만든다). 이 값은 로컬과 테스트용이다. 근거: infra/storage/PlacePhotoUrls
+  # 기본값의 .invalid는 절대 연결되지 않는 예약 도메인이다(RFC 2606). 설정을 빠뜨려도 엉뚱한 서버로 요청이 가지 않는다.
+  place-photo-base-url: ${PLASURF_PLACE_PHOTO_BASE_URL:https://place-photos.invalid/}
   mail:
     # 쓸 메일 발송기. smtp면 spring.mail의 서버로 보내고(로컬 Mailpit, 운영 발송 서비스는 배포 때 설정한다), fake면 보내지 않고 메모리에만 둔다(테스트).
     # 값이 없으면 발송이 늘 503으로 실패한다. 근거: infra/mail/SmtpEmailCodeSender
