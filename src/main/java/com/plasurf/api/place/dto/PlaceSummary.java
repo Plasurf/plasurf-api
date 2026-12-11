@@ -1,6 +1,7 @@
 package com.plasurf.api.place.dto;
 
 import com.plasurf.api.place.entity.PlaceCard;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 
@@ -9,19 +10,19 @@ import java.util.function.Function;
  *       common.yaml PlacePublicFields, Region, Position, PlaceCategory, PublicPhoto, design/api/places-and-records.md "장소 응답 형식"
  *
  * @param region 확인된 이름이 하나도 없으면 null. 확인되지 않은 단계는 null
- * @param photo 공용 사진이 없으면 null
+ * @param photo 공용 사진이 없거나, 사진 주소를 만들 수단이 설정되지 않았으면 null(BaseUrlPlacePhotoUrls)
  * @param viewer 회원 응답이라 null이 아니다(비회원 목록이 생기면 null을 넣는다)
  */
 public record PlaceSummary(UUID id, String name, String roadAddress, String lotAddress, Region region, Position position,
         Category primaryCategory, String businessStatus, Photo photo, Viewer viewer) {
 
-    /** @param photoUrl 공용 사진의 객체 키를 URL로 바꾼다(PlacePhotoUrls) */
-    public static PlaceSummary of(PlaceCard card, Function<String, String> photoUrl) {
+    /** @param photoUrl 공용 사진의 객체 키를 URL로 바꾼다(PlacePhotoUrls). 빈 값이면 photo는 null이다 */
+    public static PlaceSummary of(PlaceCard card, Function<String, Optional<String>> photoUrl) {
         return new PlaceSummary(card.id(), card.name(), card.roadAddress(), card.lotAddress(),
                 Region.of(card.sido(), card.sigungu(), card.eupmyeondong()), new Position(card.latitude(), card.longitude()),
                 new Category(card.primaryCategory().code(), card.primaryCategory().name(), card.primaryCategory().iconCode()),
                 businessStatus(card.businessStatus()),
-                card.photoStorageKey() == null ? null : new Photo(photoUrl.apply(card.photoStorageKey())),
+                Optional.ofNullable(card.photoStorageKey()).flatMap(photoUrl).map(Photo::new).orElse(null),
                 new Viewer(card.savedByMe(), card.savedByFollowing(), card.savedProfileCount(), visitStatus(card.visitStatus())));
     }
 

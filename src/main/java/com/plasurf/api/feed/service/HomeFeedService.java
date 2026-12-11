@@ -61,8 +61,8 @@ public class HomeFeedService {
         CursorPage<FeedEntry> page = CursorPage.of(homeFeedQuery.findPage(viewerProfileId, after, limit.fetchSize()), limit,
                 last -> cursorCodec.encode(scope, last.sortKey()));
 
-        Map<UUID, PostContent> posts = postContentQuery.findByIds(idsOf(page.items(), Kind.POST));
-        Map<UUID, ReviewContent> reviews = reviewContentQuery.findByReviewIds(idsOf(page.items(), Kind.REVIEW));
+        Map<UUID, PostContent> posts = postContentQuery.findVisibilityChecked(idsOf(page.items(), Kind.POST));
+        Map<UUID, ReviewContent> reviews = reviewContentQuery.findVisibilityChecked(idsOf(page.items(), Kind.REVIEW));
         Set<UUID> placeIds = new HashSet<>();
         posts.values().forEach(post -> placeIds.add(post.placeId()));
         reviews.values().forEach(review -> placeIds.add(review.placeId()));

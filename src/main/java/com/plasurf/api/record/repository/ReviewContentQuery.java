@@ -33,12 +33,18 @@ public class ReviewContentQuery {
 
     private final NamedParameterJdbcTemplate jdbc;
 
-    /** @return 리뷰 ID별 내용. 없는 ID는 빠진다 */
-    public Map<UUID, ReviewContent> findByReviewIds(Collection<UUID> reviewIds) {
-        if (reviewIds.isEmpty()) {
+    /**
+     * 전제조건: 현재 열람자 기준의 열람 판정(VisibleProfileSql.reviewVisibleTo)을 이미 통과한 리뷰 ID만 넘긴다. 이 메서드는
+     * 작성자 상태, 차단, 노출 제한, 기록 공개 범위를 보지 않으므로, 판정하지 않은 ID를 넘기면 볼 수 없는 리뷰가 응답에 들어간다.
+     *
+     * @param visibilityCheckedReviewIds 같은 트랜잭션에서 열람 판정을 통과한 profile_places.review_id(예: HomeFeedQuery 결과)
+     * @return 리뷰 ID별 내용. 없는 ID는 빠진다
+     */
+    public Map<UUID, ReviewContent> findVisibilityChecked(Collection<UUID> visibilityCheckedReviewIds) {
+        if (visibilityCheckedReviewIds.isEmpty()) {
             return Map.of();
         }
-        Map<String, Object> params = Map.of("ids", reviewIds);
+        Map<String, Object> params = Map.of("ids", visibilityCheckedReviewIds);
         Map<UUID, List<UUID>> photos = new HashMap<>();
         jdbc.query(PHOTOS, params, rs -> {
             photos.computeIfAbsent(rs.getObject("review_id", UUID.class), id -> new ArrayList<>()).add(rs.getObject("media_id", UUID.class));
