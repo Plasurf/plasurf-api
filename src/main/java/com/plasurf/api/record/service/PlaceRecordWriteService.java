@@ -34,7 +34,11 @@ public class PlaceRecordWriteService {
      * 아이콘 조건) → 이미지(400, 409 MEDIA_NOT_READY). 처음 어긋난 것을 반환한다.
      * 한 트랜잭션이라 어느 단계에서 실패해도 함께 보낸 저장, 메모, 방문 상태, 공개 범위와 처음 만든 기록 행까지 반영하지 않는다.
      *
+     * 잠금 순서: 리뷰를 바꾸는 요청은 계정 행 → 이 장소 기록 행 → 관련 이미지 행(ID 오름차순)이다. 계정 행을 먼저 잠그는 이유는 계정 파기의
+     * 잠금 순서와 맞추기 위해서다(data-model media, docs PR 25). 리뷰를 건드리지 않는 요청은 이미지를 바꾸지 않아 계정 행을 잠그지 않는다.
      * 같은 장소 기록을 잠근 뒤 버전을 확인하므로, 같은 버전을 본 두 수정 중 먼저 커밋한 것만 성공하고 나중 것은 바뀐 버전을 보고 409다.
+     *
+     * 사진 연결에서 빠진 이미지는 연결 행을 바꾼 뒤 프로필 사진, 리뷰, 게시글 어디에도 연결이 없으면 DELETING으로 바꾸고 파일 삭제 작업을 등록한다.
      * 실제로 바뀐 값이 없으면 기록 수정 시각(목록 정렬 기준)을 올리지 않는다.
      *
      * @return 반영 뒤 현재 프로필의 전체 기록
@@ -45,6 +49,9 @@ public class PlaceRecordWriteService {
     public PlaceRecordView patch(UUID profileId, UUID placeId, RecordPatch patch) {
         placeDetailPartsService.requireExists(placeId);
         Instant now = clock.instant();
+        if (patch.review() != null) {
+            placeRecordRepository.lockAccountOf(profileId);
+        }
         LockedPlaceRecord locked = placeRecordRepository.lock(profileId, placeId, now);
         PlaceRecordState current = locked.state();
         if (patch.review() != null) {
@@ -52,14 +59,17 @@ public class PlaceRecordWriteService {
         }
         PlaceRecordState next = current.apply(patch, now, placeRecordRepository::newReviewId);
         boolean photosChanged = current.photosChangedBy(next);
-        if (photosChanged && next.review() != null) {
-            mediaAttachmentService.attach(profileId, next.review().photoIds(), now);
+        List<UUID> nextPhotos = next.review() == null ? List.of() : next.review().photoIds();
+        List<UUID> removed = current.photosRemovedBy(next);
+        if (photosChanged) {
+            mediaAttachmentService.lockForRelink(profileId, nextPhotos, removed, now);
         }
         if (!next.equals(current)) {
             placeRecordRepository.save(locked.rowId(), next, now);
         }
         if (photosChanged) {
-            placeRecordRepository.replacePhotos(locked.rowId(), next.review() == null ? List.of() : next.review().photoIds());
+            placeRecordRepository.replacePhotos(locked.rowId(), nextPhotos);
+            mediaAttachmentService.releaseUnreferenced(removed, now);
         }
         return myPlaceRecordService.findView(profileId, placeId)
                 .orElseThrow(() -> new IllegalStateException("같은 트랜잭션에서 잠근 기록을 찾지 못했다"));

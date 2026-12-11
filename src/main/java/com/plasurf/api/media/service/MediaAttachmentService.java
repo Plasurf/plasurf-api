@@ -3,12 +3,22 @@ package com.plasurf.api.media.service;
 import com.plasurf.api.media.entity.AttachCandidate;
 import com.plasurf.api.media.repository.MediaAttachmentRepository;
 import java.time.Instant;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-/** 프로필 소유 이미지를 기록에 연결하기 전 확인. 근거: plasurf-docs design/data-model.md media, design/data-lifecycle.md "연결과 파일 삭제" */
+/**
+ * 프로필 소유 이미지를 기록에 연결하고 떼어 내는 처리. 부르는 쪽 트랜잭션 안에서 아래 순서로 부른다.
+ * 1. lockForRelink: 붙일 이미지와 뗄 이미지를 함께 ID 순서로 잠그고, 붙일 이미지를 확인한다.
+ * 2. 부르는 쪽이 연결 행을 바꾼다.
+ * 3. releaseUnreferenced: 뗀 이미지 가운데 어디에도 연결이 남지 않은 것을 삭제 대상으로 확정한다.
+ * 잠금은 커밋까지 유지되어, 사이에 미사용 정리나 다른 연결 변경이 같은 이미지의 상태와 참조를 바꾸지 못한다.
+ *
+ * 근거: plasurf-docs design/data-model.md media, media_deletion_jobs, design/data-lifecycle.md "연결과 파일 삭제"
+ */
 @Service
 @RequiredArgsConstructor
 public class MediaAttachmentService {
@@ -16,13 +26,23 @@ public class MediaAttachmentService {
     private final MediaAttachmentRepository mediaAttachmentRepository;
 
     /**
-     * 이미지를 잠그고 연결할 수 있는지 확인한 뒤 미첨부 표시를 지운다. 부르는 쪽 트랜잭션에서 연결 행을 넣기 전에 부른다.
-     * 잠금은 커밋까지 유지되어, 사이에 미사용 정리가 같은 이미지를 DELETING으로 바꾸지 못한다.
-     *
+     * @param attach 연결 뒤 남을 이미지 전부(이미 연결돼 있던 것 포함)
+     * @param detach 연결이 끊기는 이미지
      * @throws com.plasurf.api.common.error.ApiException 400 VALIDATION_FAILED, 409 MEDIA_NOT_READY
      */
-    public void attach(UUID ownerProfileId, List<UUID> mediaIds, Instant now) {
-        AttachCandidate.requireAttachable(mediaIds, mediaAttachmentRepository.lock(mediaIds), ownerProfileId, now);
-        mediaAttachmentRepository.markAttached(mediaIds);
+    public void lockForRelink(UUID ownerProfileId, List<UUID> attach, List<UUID> detach, Instant now) {
+        Set<UUID> all = new LinkedHashSet<>(attach);
+        all.addAll(detach);
+        AttachCandidate.requireAttachable(attach, mediaAttachmentRepository.lock(all), ownerProfileId, now);
+        mediaAttachmentRepository.markAttached(attach);
+    }
+
+    /** 전제조건: lockForRelink로 잠갔고 연결 행 변경을 반영했다. */
+    public void releaseUnreferenced(List<UUID> detached, Instant now) {
+        for (UUID mediaId : detached) {
+            if (!mediaAttachmentRepository.referenced(mediaId)) {
+                mediaAttachmentRepository.markDeleting(mediaId, now);
+            }
+        }
     }
 }

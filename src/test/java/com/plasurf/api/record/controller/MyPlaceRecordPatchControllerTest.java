@@ -2,6 +2,7 @@ package com.plasurf.api.record.controller;
 
 import static com.plasurf.api.social.controller.SocialFixture.NOW;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.plasurf.api.common.token.AccessTokenIssuer;
 import com.plasurf.api.social.controller.SocialFixture;
@@ -9,12 +10,15 @@ import com.plasurf.api.support.FixedTestClock;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.math.BigDecimal;
 import java.net.http.HttpResponse;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -22,6 +26,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -547,6 +552,94 @@ class MyPlaceRecordPatchControllerTest {
     }
 
     @Nested
+    @DisplayName("마지막 연결이 사라진 이미지")
+    class LastLink {
+
+        @Test
+        @DisplayName("사진을 바꿔 빠진 이미지가 어디에도 연결이 없으면 DELETING으로 바꾸고 표시용 파일 삭제 작업 1건을 함께 등록한다")
+        void replacedPhoto() throws Exception {
+            UUID kept = p.media(me, "READY", null);
+            UUID dropped = p.media(me, "READY", null);
+            UUID review = existingReview(List.of(kept, dropped));
+
+            ok(review(expected(review, 3), "{\"photoIds\":[\"" + kept + "\"]}"));
+
+            assertThat(p.mediaRow(dropped).get("status")).isEqualTo("DELETING");
+            assertThat(at(p.mediaRow(dropped).get("updated_at"))).isEqualTo(NOW);
+            assertThat(p.mediaRow(kept).get("status")).isEqualTo("READY");
+            List<Map<String, Object>> jobs = p.deletionJobs();
+            assertThat(jobs).hasSize(1);
+            assertThat(jobs.getFirst().get("owner_profile_id")).isEqualTo(me);
+            assertThat(jobs.getFirst().get("object_key")).isEqualTo("media/" + dropped);
+            assertThat(jobs.getFirst().get("status")).isEqualTo("QUEUED");
+            assertThat(jobs.getFirst().get("attempt_count")).isEqualTo(0);
+            assertThat(jobs.getFirst().get("account_purge_job_id")).isNull();
+            assertThat(at(jobs.getFirst().get("created_at"))).isEqualTo(NOW);
+        }
+
+        @Test
+        @DisplayName("리뷰를 지우면 사진 전부가 대상이다")
+        void deletedReview() throws Exception {
+            UUID a = p.media(me, "READY", null);
+            UUID b = p.media(me, "READY", null);
+            UUID review = existingReview(List.of(a, b));
+
+            ok(review(expected(review, 3), "null"));
+
+            assertThat(p.mediaRow(a).get("status")).isEqualTo("DELETING");
+            assertThat(p.mediaRow(b).get("status")).isEqualTo("DELETING");
+            assertThat(p.deletionJobs()).extracting(job -> job.get("object_key")).containsExactlyInAnyOrder("media/" + a, "media/" + b);
+        }
+
+        @Test
+        @DisplayName("다른 리뷰, 프로필 사진, 게시글 사진에 연결이 남아 있으면 상태를 그대로 두고 작업을 만들지 않는다")
+        void stillLinkedElsewhere() throws Exception {
+            UUID inReview = p.media(me, "READY", null);
+            UUID asProfilePhoto = p.media(me, "READY", null);
+            UUID inPost = p.media(me, "READY", null);
+            p.record(me, p.place("다른 곳")).review(UUID.randomUUID(), 1, null, "다른 리뷰", List.of(inReview)).insert();
+            p.profilePhoto(me, asProfilePhoto);
+            p.postPhoto(me, place, inPost);
+            UUID review = existingReview(List.of(inReview, asProfilePhoto, inPost));
+
+            ok(review(expected(review, 3), "null"));
+
+            for (UUID media : List.of(inReview, asProfilePhoto, inPost)) {
+                assertThat(p.mediaRow(media).get("status")).as(media.toString()).isEqualTo("READY");
+            }
+            assertThat(p.deletionJobs()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("사진 순서만 바꾸거나 같은 사진으로 다시 보내면 빠진 이미지가 없어 아무것도 지우지 않는다")
+        void reorderOnly() throws Exception {
+            UUID a = p.media(me, "READY", null);
+            UUID b = p.media(me, "READY", null);
+            UUID review = existingReview(List.of(a, b));
+
+            ok(review(expected(review, 3), "{\"photoIds\":[\"" + b + "\",\"" + a + "\"]}"));
+
+            assertThat(p.mediaRow(a).get("status")).isEqualTo("READY");
+            assertThat(p.mediaRow(b).get("status")).isEqualTo("READY");
+            assertThat(p.deletionJobs()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("빠질 이미지가 있어도 새로 붙일 이미지가 쓸 수 없어 실패하면 연결, 상태, 작업이 모두 그대로다")
+        void failedRequestKeepsLinks() throws Exception {
+            UUID dropped = p.media(me, "READY", null);
+            UUID review = existingReview(List.of(dropped));
+
+            f.assertError(patch(review(expected(review, 3), "{\"photoIds\":[\"" + p.media(me, "PENDING", NOW.plus(Duration.ofDays(1))) + "\"]}")),
+                    409, "MEDIA_NOT_READY");
+
+            assertThat(p.mediaRow(dropped).get("status")).isEqualTo("READY");
+            assertThat(p.reviewPhotos(me, place)).containsExactly(dropped);
+            assertThat(p.deletionJobs()).isEmpty();
+        }
+    }
+
+    @Nested
     @DisplayName("동시 처리")
     class Concurrency {
 
@@ -585,6 +678,37 @@ class MyPlaceRecordPatchControllerTest {
             assertThat(concurrently(calls)).allSatisfy(res -> assertThat(res.statusCode()).isEqualTo(200));
             assertThat(p.recordCount()).isEqualTo(1);
             assertThat(at(row().get("saved_at"))).isEqualTo(NOW);
+        }
+
+        /**
+         * 가설: 리뷰를 바꾸는 요청이 계정 행을 잠그지 않으면, 계정 파기가 계정 행을 쥐고 있어도 기다리지 않고 바로 끝난다.
+         * 계정 행을 다른 트랜잭션이 잠근 동안 리뷰 변경은 기다리고, 리뷰를 건드리지 않는 변경은 바로 끝나는지 본다.
+         */
+        @Test
+        @DisplayName("리뷰를 바꾸는 요청은 계정 행 잠금을 기다리고, 리뷰를 건드리지 않는 요청은 기다리지 않는다")
+        void reviewWaitsForAccountLock() throws Exception {
+            UUID review = existingReview(List.of());
+            String token = f.bearer(me);
+            ExecutorService pool = Executors.newSingleThreadExecutor();
+            try (Connection purge = Objects.requireNonNull(PostgresTestDatabase.migrateJdbc().getDataSource()).getConnection()) {
+                purge.setAutoCommit(false);
+                try (PreparedStatement lock = purge.prepareStatement(
+                        "SELECT a.id FROM accounts a JOIN profiles p ON p.account_id = a.id WHERE p.id = ? FOR UPDATE OF a")) {
+                    lock.setObject(1, me);
+                    lock.executeQuery().close();
+                }
+
+                assertThat(patch("{\"memo\":\"잠금과 무관\"}").statusCode()).isEqualTo(200);
+                Future<HttpResponse<String>> waiting = pool.submit(() -> patch(token, place.toString(),
+                        review(expected(review, 3), "{\"text\":\"잠금 뒤\"}")));
+                assertThatThrownBy(() -> waiting.get(2, TimeUnit.SECONDS)).isInstanceOf(TimeoutException.class);
+
+                purge.rollback();
+                assertThat(waiting.get(30, TimeUnit.SECONDS).statusCode()).isEqualTo(200);
+            } finally {
+                pool.shutdownNow();
+            }
+            assertThat(row().get("review")).isEqualTo("잠금 뒤");
         }
 
         private List<HttpResponse<String>> concurrently(List<Callable<HttpResponse<String>>> calls) throws Exception {

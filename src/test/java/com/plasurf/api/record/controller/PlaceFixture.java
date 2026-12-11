@@ -195,6 +195,25 @@ final class PlaceFixture {
         return jdbc.queryForMap("SELECT * FROM media WHERE id = ?", id);
     }
 
+    /** 파일 삭제 작업(owner_profile_id, object_key, status)을 객체 키 순서로 */
+    List<Map<String, Object>> deletionJobs() {
+        return jdbc.queryForList("SELECT owner_profile_id, object_key, status, attempt_count, account_purge_job_id, created_at "
+                + "FROM media_deletion_jobs ORDER BY object_key");
+    }
+
+    /** 이미지를 프로필 사진으로 건다. */
+    void profilePhoto(UUID profile, UUID media) {
+        owner.update("UPDATE profiles SET photo_media_id = ? WHERE id = ?", media, profile);
+    }
+
+    /** 이미지를 게시글 사진으로 건다(게시글을 하나 만든다). */
+    void postPhoto(UUID author, UUID place, UUID media) {
+        UUID post = UUID.randomUUID();
+        owner.update("INSERT INTO posts (id, author_profile_id, place_id, body, created_at, updated_at) VALUES (?, ?, ?, '게시글', ?, ?)",
+                post, author, place, ts(NOW), ts(NOW));
+        owner.update("INSERT INTO post_photos (post_id, media_id, position) VALUES (?, ?, 1)", post, media);
+    }
+
     /** 대표 리뷰에 진행 중인 노출 제한을 건다. */
     void restrictReview(UUID reviewId, UUID author) {
         if (admin == null) {
@@ -211,6 +230,9 @@ final class PlaceFixture {
     void clear(SocialFixture social) {
         jdbc.update("DELETE FROM profile_place_photos");
         jdbc.update("DELETE FROM profile_places");
+        owner.update("DELETE FROM post_photos");
+        owner.update("DELETE FROM posts");
+        owner.update("UPDATE profiles SET photo_media_id = NULL WHERE photo_media_id IS NOT NULL");
         owner.update("DELETE FROM media_deletion_jobs");
         owner.update("DELETE FROM place_photos");
         owner.update("DELETE FROM place_label_assignments");
