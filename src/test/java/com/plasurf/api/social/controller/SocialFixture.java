@@ -20,22 +20,22 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 관계 API 테스트 세 클래스(RelationshipControllerTest, FollowRequestsControllerTest, MyNotificationReadTest)가 같이 쓰는 데이터 준비와 HTTP 호출.
- * 같은 준비 코드가 세 클래스에 반복돼 한 곳에 둔다. 알림, 추천 테스트의 도우미와 같은 SQL이다.
+ * 관계 API 테스트와 다른 프로필 조회 테스트(profile.controller.ProfileControllerTest)가 같이 쓰는 데이터 준비와 HTTP 호출.
+ * 같은 준비 코드가 여러 클래스에 반복돼 한 곳에 둔다. 알림, 추천 테스트의 도우미와 같은 SQL이다.
  */
-final class SocialFixture {
+public final class SocialFixture {
 
-    static final Instant NOW = FixedTestClock.NOW;
+    public static final Instant NOW = FixedTestClock.NOW;
 
     private final int port;
     private final JdbcTemplate jdbc;
     private final AccessTokenIssuer issuer;
     private final JdbcTemplate owner = PostgresTestDatabase.migrateJdbc();
     private final HttpClient http = HttpClient.newHttpClient();
-    final JsonMapper json = JsonMapper.builder().build();
+    public final JsonMapper json = JsonMapper.builder().build();
     private UUID admin;
 
-    SocialFixture(int port, JdbcTemplate jdbc, AccessTokenIssuer issuer) {
+    public SocialFixture(int port, JdbcTemplate jdbc, AccessTokenIssuer issuer) {
         this.port = port;
         this.jdbc = jdbc;
         this.issuer = issuer;
@@ -44,17 +44,17 @@ final class SocialFixture {
     // ---- 데이터 준비
 
     /** 활성 계정의 공개 프로필 */
-    UUID member() {
+    public UUID member() {
         return profile(account("ACTIVE"), "PUBLIC");
     }
 
     /** 활성 계정의 비공개 프로필 */
-    UUID privateMember() {
+    public UUID privateMember() {
         return profile(account("ACTIVE"), "PRIVATE");
     }
 
     /** @param status ACTIVE가 아니면 탈퇴 예약 상태로 넣는다(WITHDRAWAL_PENDING) */
-    UUID account(String status) {
+    public UUID account(String status) {
         UUID id = UUID.randomUUID();
         boolean withdrawing = !status.equals("ACTIVE");
         jdbc.update("INSERT INTO accounts (id, email, email_verified_at, status, withdrawal_requested_at, purge_after, created_at, updated_at) "
@@ -65,7 +65,7 @@ final class SocialFixture {
     }
 
     /** 계정의 첫 프로필이면 기본 프로필로 넣는다. */
-    UUID profile(UUID account, String visibility) {
+    public UUID profile(UUID account, String visibility) {
         UUID id = UUID.randomUUID();
         Integer existing = jdbc.queryForObject("SELECT count(*) FROM profiles WHERE account_id = ?", Integer.class, account);
         jdbc.update("INSERT INTO profiles (id, account_id, status, is_default, username, nickname, visibility, created_at, updated_at) "
@@ -73,40 +73,58 @@ final class SocialFixture {
         return id;
     }
 
-    static String username(UUID profile) {
+    public static String username(UUID profile) {
         return "u" + profile.toString().substring(24);
     }
 
-    void deleteProfile(UUID profile) {
+    public void deleteProfile(UUID profile) {
         jdbc.update("UPDATE profiles SET status = 'DELETED', is_default = false, username = NULL, nickname = NULL, visibility = NULL, "
                 + "deleted_at = ? WHERE id = ?", ts(NOW), profile);
     }
 
-    void setVisibility(UUID profile, String visibility) {
+    public void setVisibility(UUID profile, String visibility) {
         jdbc.update("UPDATE profiles SET visibility = ? WHERE id = ?", visibility, profile);
     }
 
-    void block(UUID blocker, UUID blocked) {
-        jdbc.update("INSERT INTO profile_blocks (blocker_profile_id, blocked_profile_id, created_at) VALUES (?, ?, ?)", blocker, blocked, ts(NOW));
+    public void block(UUID blocker, UUID blocked) {
+        block(blocker, blocked, NOW);
     }
 
-    void follow(UUID follower, UUID followed, boolean closeFriend) {
+    public void block(UUID blocker, UUID blocked, Instant at) {
+        jdbc.update("INSERT INTO profile_blocks (blocker_profile_id, blocked_profile_id, created_at) VALUES (?, ?, ?)", blocker, blocked, ts(at));
+    }
+
+    public boolean blocking(UUID blocker, UUID blocked) {
+        return count("SELECT count(*) FROM profile_blocks WHERE blocker_profile_id = ? AND blocked_profile_id = ?", blocker, blocked) == 1;
+    }
+
+    public Instant blockedAt(UUID blocker, UUID blocked) {
+        return jdbc.queryForObject("SELECT created_at FROM profile_blocks WHERE blocker_profile_id = ? AND blocked_profile_id = ?",
+                Timestamp.class, blocker, blocked).toInstant();
+    }
+
+    /** @param closeFriendAt 친한 친구 지정 시각. 지정하지 않았으면 null */
+    public void follow(UUID follower, UUID followed, Instant closeFriendAt) {
         jdbc.update("INSERT INTO follows (follower_profile_id, followed_profile_id, close_friend_at, created_at) VALUES (?, ?, ?, ?)",
-                follower, followed, closeFriend ? ts(NOW) : null, ts(NOW.minus(Duration.ofDays(1))));
+                follower, followed, closeFriendAt == null ? null : ts(closeFriendAt), ts(NOW.minus(Duration.ofDays(1))));
     }
 
-    UUID request(UUID requester, UUID target, String status) {
+    public void follow(UUID follower, UUID followed, boolean closeFriend) {
+        follow(follower, followed, closeFriend ? NOW : null);
+    }
+
+    public UUID request(UUID requester, UUID target, String status) {
         return request(UUID.randomUUID(), requester, target, status, NOW.minus(Duration.ofHours(1)));
     }
 
-    UUID request(UUID id, UUID requester, UUID target, String status, Instant createdAt) {
+    public UUID request(UUID id, UUID requester, UUID target, String status, Instant createdAt) {
         boolean pending = status.equals("PENDING");
         jdbc.update("INSERT INTO follow_requests (id, requester_profile_id, target_profile_id, status, created_at, resolved_at) "
                 + "VALUES (?, ?, ?, ?, ?, ?)", id, requester, target, status, ts(createdAt), pending ? null : ts(createdAt));
         return id;
     }
 
-    UUID notification(UUID recipient, UUID actor, String kind, UUID request, Instant readAt) {
+    public UUID notification(UUID recipient, UUID actor, String kind, UUID request, Instant readAt) {
         UUID id = UUID.randomUUID();
         jdbc.update("INSERT INTO notifications (id, recipient_profile_id, actor_profile_id, kind, follow_request_id, created_at, read_at) "
                 + "VALUES (?, ?, ?, ?, ?, ?, ?)", id, recipient, actor, kind, request, ts(NOW.minus(Duration.ofHours(1))), readAt == null ? null : ts(readAt));
@@ -118,7 +136,7 @@ final class SocialFixture {
      *
      * @param endedAt 끝난 제한이면 종료 시각, 진행 중이면 null
      */
-    void restrict(UUID profile, Instant endedAt) {
+    public void restrict(UUID profile, Instant endedAt) {
         if (admin == null) {
             admin = UUID.randomUUID();
             owner.update("INSERT INTO admin_accounts (id, email, password_hash, status, created_at, updated_at, activated_at) "
@@ -130,7 +148,7 @@ final class SocialFixture {
                 endedAt == null ? null : ts(endedAt), endedAt == null ? null : ts(endedAt.plus(Duration.ofDays(90))));
     }
 
-    UUID media(UUID ownerProfile) {
+    public UUID media(UUID ownerProfile) {
         UUID id = UUID.randomUUID();
         owner.update("INSERT INTO media (id, owner_profile_id, storage_key, content_type, size_bytes, status, upload_expires_at, created_at, updated_at) "
                 + "VALUES (?, ?, ?, 'image/webp', 1024, 'READY', ?, ?, ?)", id, ownerProfile, "profiles/" + id, ts(NOW), ts(NOW), ts(NOW));
@@ -140,31 +158,31 @@ final class SocialFixture {
 
     // ---- DB 확인
 
-    boolean following(UUID follower, UUID followed) {
+    public boolean following(UUID follower, UUID followed) {
         return count("SELECT count(*) FROM follows WHERE follower_profile_id = ? AND followed_profile_id = ?", follower, followed) == 1;
     }
 
-    Map<String, Object> followRow(UUID follower, UUID followed) {
+    public Map<String, Object> followRow(UUID follower, UUID followed) {
         return jdbc.queryForMap("SELECT close_friend_at, created_at FROM follows WHERE follower_profile_id = ? AND followed_profile_id = ?",
                 follower, followed);
     }
 
-    long requests(UUID requester, UUID target, String status) {
+    public long requests(UUID requester, UUID target, String status) {
         return count("SELECT count(*) FROM follow_requests WHERE requester_profile_id = ? AND target_profile_id = ? AND status = ?",
                 requester, target, status);
     }
 
-    Map<String, Object> requestRow(UUID id) {
+    public Map<String, Object> requestRow(UUID id) {
         return jdbc.queryForMap("SELECT status, resolved_at FROM follow_requests WHERE id = ?", id);
     }
 
     /** 받은 알림 전체(kind, actor_profile_id, follow_request_id, created_at, read_at) */
-    List<Map<String, Object>> notificationsOf(UUID recipient) {
+    public List<Map<String, Object>> notificationsOf(UUID recipient) {
         return jdbc.queryForList("SELECT kind, actor_profile_id, follow_request_id, created_at, read_at FROM notifications "
                 + "WHERE recipient_profile_id = ? ORDER BY created_at", recipient);
     }
 
-    long allNotifications() {
+    public long allNotifications() {
         return count("SELECT count(*) FROM notifications");
     }
 
@@ -175,7 +193,7 @@ final class SocialFixture {
 
     // ---- HTTP
 
-    String bearer(UUID profile) {
+    public String bearer(UUID profile) {
         UUID account = jdbc.queryForObject("SELECT account_id FROM profiles WHERE id = ?", UUID.class, profile);
         return "Bearer " + issuer.issue(account, UUID.randomUUID(), profile, 1, NOW, NOW.plus(Duration.ofDays(1))).value();
     }
@@ -184,7 +202,7 @@ final class SocialFixture {
      * @param authorization 없으면 null
      * @param body JSON 본문. 없으면 null
      */
-    HttpResponse<String> send(String method, String path, String authorization, String body) throws Exception {
+    public HttpResponse<String> send(String method, String path, String authorization, String body) throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1" + path))
                 .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));
         if (body != null) {
@@ -196,26 +214,26 @@ final class SocialFixture {
         return http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 
-    JsonNode body(HttpResponse<String> res) {
+    public JsonNode body(HttpResponse<String> res) {
         return json.readTree(res.body());
     }
 
     /** 실패해도 응답 본문이 찍히지 않게 고정 설명을 쓴다(PR #30 리뷰). */
-    void assertError(HttpResponse<String> res, int status, String code) {
+    public void assertError(HttpResponse<String> res, int status, String code) {
         assertThat(res.statusCode()).as("상태 코드").isEqualTo(status);
         assertThat(json.readTree(res.body()).get("code").asString()).as("오류 코드").isEqualTo(code);
         assertThat(res.headers().firstValue("Cache-Control")).contains("private, no-store");
     }
 
-    void assertNoStore(HttpResponse<String> res) {
+    public void assertNoStore(HttpResponse<String> res) {
         assertThat(res.headers().firstValue("Cache-Control")).contains("private, no-store");
     }
 
-    static Timestamp ts(Instant instant) {
+    public static Timestamp ts(Instant instant) {
         return Timestamp.from(instant);
     }
 
-    void clear() {
+    public void clear() {
         jdbc.update("DELETE FROM notifications");
         jdbc.update("DELETE FROM follow_requests");
         jdbc.update("DELETE FROM follows");

@@ -45,6 +45,10 @@ public class FollowRequestRepository {
     /** 먼저 끝난 결정만 남긴다: PENDING일 때만 바꾼다. 동시에 온 다른 결정은 행 잠금을 기다린 뒤 조건을 다시 보고 0건이 된다. */
     private static final String RESOLVE = "UPDATE follow_requests SET status = :status, resolved_at = :now WHERE id = :id AND status = 'PENDING'";
 
+    /** 두 방향의 대기 요청을 끝낸다(차단). 끝난 요청은 건드리지 않는다(social.md "대상 확인과 반복 요청", plasurf-docs PR #19). */
+    private static final String CANCEL_BETWEEN = "UPDATE follow_requests SET status = 'CANCELED', resolved_at = :now WHERE status = 'PENDING' "
+            + "AND ((requester_profile_id = :first AND target_profile_id = :second) OR (requester_profile_id = :second AND target_profile_id = :first))";
+
     private static final String SELECT_ENTRY = "SELECT r.id, r.status, r.created_at, "
             + "f.id AS from_id, f.username AS from_username, f.nickname AS from_nickname, f.photo_media_id AS from_photo_media_id, "
             + "t.id AS to_id, t.username AS to_username, t.nickname AS to_nickname, t.photo_media_id AS to_photo_media_id "
@@ -99,6 +103,11 @@ public class FollowRequestRepository {
      */
     public boolean resolve(UUID id, FollowRequestStatus status, Instant now) {
         return jdbc.update(RESOLVE, Map.of("id", id, "status", status.name(), "now", utc(now))) == 1;
+    }
+
+    /** 두 프로필 사이의 대기 요청을 방향과 관계없이 CANCELED와 끝난 시각으로 바꾼다. */
+    public void cancelPendingBetween(UUID first, UUID second, Instant now) {
+        jdbc.update(CANCEL_BETWEEN, Map.of("first", first, "second", second, "now", utc(now)));
     }
 
     public FollowRequestEntry findEntry(UUID id) {
