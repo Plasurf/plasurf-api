@@ -1,7 +1,7 @@
 package com.plasurf.api.auth.repository;
 
 import com.plasurf.api.auth.dto.MyProfilesResponse.Item;
-import com.plasurf.api.auth.dto.MyProfilesResponse.Photo;
+import com.plasurf.api.profile.dto.ProfilePhoto;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -28,7 +28,7 @@ public class MyProfilesQuery {
             UUID id = rs.getObject("id", UUID.class);
             UUID mediaId = rs.getObject("photo_media_id", UUID.class);
             return new Item(id, rs.getString("username"), rs.getString("nickname"),
-                    mediaId == null ? null : Photo.ofProfile(id, mediaId), rs.getBoolean("is_default"));
+                    mediaId == null ? null : ProfilePhoto.of(id, mediaId), rs.getBoolean("is_default"));
         }, accountId);
     }
 }
