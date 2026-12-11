@@ -14,6 +14,9 @@ import org.springframework.http.HttpStatus;
 public enum ErrorCode {
 
     VALIDATION_FAILED(HttpStatus.BAD_REQUEST, "입력값을 확인해 주세요."),
+    // 근거: design/api/README.md "페이지 조회", design/api/openapi/common.yaml InvalidPage. 웹은 커서를 버리고 첫 페이지부터 다시 읽는다.
+    // 메시지는 문서에 없어 정했다. 다른 메시지처럼 "~습니다"로 쓰고, 어느 대조에서 실패했는지는 말하지 않는다.
+    INVALID_CURSOR(HttpStatus.BAD_REQUEST, "목록 위치 정보가 올바르지 않습니다. 처음부터 다시 불러와 주세요."),
     // 요청 출처 거절 등. 근거: plasurf-docs design/api/openapi/common.yaml Forbidden (코드 목록 없음). 거절 이유는 로그에만 남긴다.
     FORBIDDEN(HttpStatus.FORBIDDEN, "요청을 처리할 수 없습니다."),
     // 가입 쿠키가 없거나, 세션이 없거나 만료, 소비됐을 때. 근거: design/api/authentication.md "회원 가입". 메시지는 문서에 없어 정했다. 다른 메시지처럼 "~습니다"로 쓰고, 쿠키가 없을 때도 맞도록 원인을 말하지 않는다.
