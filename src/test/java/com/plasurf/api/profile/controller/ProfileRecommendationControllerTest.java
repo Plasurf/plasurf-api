@@ -426,18 +426,31 @@ class ProfileRecommendationControllerTest {
         }
 
         @Test
-        @DisplayName("다른 프로필에 발급된 커서는 같은 계정의 프로필이어도, 다른 목록의 커서도 400 INVALID_CURSOR")
-        void rejectsCursorOfAnotherProfileOrList() throws Exception {
+        @DisplayName("다른 프로필에 발급된 커서는 같은 계정의 프로필이어도 400 INVALID_CURSOR")
+        void rejectsCursorOfAnotherProfile() throws Exception {
             UUID f = friend();
             candidate(UUID.randomUUID(), "PUBLIC", f);
             candidate(UUID.randomUUID(), "PUBLIC", f);
             UUID sibling = insertProfile(UUID.randomUUID(), meAccount, false, "PUBLIC");
             String cursor = json.readTree(get(bearer(me), "limit=1").body()).get("nextCursor").asString();
-            String feedCursor = envelope("GET /feed/home", "{\"activityAt\":\"" + NOW + "\",\"kind\":\"post\",\"id\":\"" + id(1) + "\"}");
 
             assertThat(get(bearer(me), "limit=1&cursor=" + cursor).statusCode()).isEqualTo(200);
             assertError(get(bearer(sibling), "limit=1&cursor=" + cursor), 400, "INVALID_CURSOR");
-            assertError(get(bearer(me), "cursor=" + feedCursor), 400, "INVALID_CURSOR");
+        }
+
+        /**
+         * PR #57 리뷰: 다른 목록의 커서는 키 모양도 달라 경로 검사가 없어도 400이 된다. 같은 프로필, 유효한 추천 정렬 키로 경로만 바꿔
+         * 경로 검사만 확인한다(경로 검사를 지우면 이 테스트만 실패함을 2026-12-11 확인).
+         */
+        @Test
+        @DisplayName("유효한 추천 정렬 키라도 다른 경로에 발급된 커서는 400 INVALID_CURSOR")
+        void rejectsCursorOfAnotherRoute() throws Exception {
+            String key = "{\"mutualCount\":1,\"id\":\"" + id(1) + "\"}";
+
+            assertThat(get(bearer(me), "cursor=" + envelope(ROUTE, key)).statusCode()).isEqualTo(200);
+            for (String route : List.of("GET /feed/home", "GET /me/notifications", "GET /discovery/places")) {
+                assertError(get(bearer(me), "cursor=" + envelope(route, key)), 400, "INVALID_CURSOR");
+            }
         }
 
         /** 서버는 1 이상의 정수만 발급한다. 그 밖의 모양은 모두 형식 오류다. */
@@ -455,6 +468,17 @@ class ProfileRecommendationControllerTest {
             assertThat(get(bearer(me), "cursor=" + keyCursor("1")).statusCode()).isEqualTo(200);
         }
 
+        /** PR #57 리뷰: 키의 id가 null이면 SQL 행 비교가 NULL이 되어 빈 페이지가 200으로 나갈 수 있다. 누락과 명시적 null을 따로 본다. */
+        @Test
+        @DisplayName("정렬 키의 id가 null로 적혀 있거나 빠지면 400 INVALID_CURSOR")
+        void rejectsNullOrMissingId() throws Exception {
+            String nullId = envelope(ROUTE, "{\"mutualCount\":1,\"id\":null}");
+            String missingId = envelope(ROUTE, "{\"mutualCount\":1}");
+
+            assertError(get(bearer(me), "cursor=" + nullId), 400, "INVALID_CURSOR");
+            assertError(get(bearer(me), "cursor=" + missingId), 400, "INVALID_CURSOR");
+        }
+
         @Test
         @DisplayName("키로 이어 읽으면 같은 수의 더 작은 ID와 더 적은 수의 후보만 나온다")
         void continuesAfterKey() throws Exception {
@@ -467,17 +491,6 @@ class ProfileRecommendationControllerTest {
 
             String after = "{\"mutualCount\":2,\"id\":\"" + id(5) + "\"}";
             JsonNode items = json.readTree(get(bearer(me), "cursor=" + envelope(ROUTE, after)).body()).get("items");
-
-        /** PR #57 리뷰: 키의 id가 null이면 SQL 행 비교가 NULL이 되어 빈 페이지가 200으로 나갈 수 있다. 누락과 명시적 null을 따로 본다. */
-        @Test
-        @DisplayName("정렬 키의 id가 null로 적혀 있거나 빠지면 400 INVALID_CURSOR")
-        void rejectsNullOrMissingId() throws Exception {
-            String nullId = envelope(ROUTE, "{\"mutualCount\":1,\"id\":null}");
-            String missingId = envelope(ROUTE, "{\"mutualCount\":1}");
-
-            assertError(get(bearer(me), "cursor=" + nullId), 400, "INVALID_CURSOR");
-            assertError(get(bearer(me), "cursor=" + missingId), 400, "INVALID_CURSOR");
-        }
 
             assertThat(ids(items)).containsExactly(smaller, fewer);
         }
