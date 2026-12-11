@@ -378,6 +378,25 @@ class MyPlaceRecordPatchControllerTest {
             assertThat(ok(review("null", "{\"rating\":4.50}")).get("representativeReview").get("rating").decimalValue()).isEqualByComparingTo("4.5");
         }
 
+        /**
+         * 가설: 0.5 단위 연산(곱셈, stripTrailingZeros)을 범위 검사보다 먼저 하면 지수가 극단적인 값에서 스케일이 넘쳐 500이 된다.
+         * 범위(1~5)를 먼저 보면 연산 전에 400으로 끝난다(PR #66 4차 리뷰).
+         * 확인(2026-12-12, 고치기 전): 500은 두 곳에서 났다. 100e2147483647은 stripTrailingZeros의 스케일 넘침(ArithmeticException),
+         * 1e-2147483648, 1e2147483648, 0.5e-2147483647은 본문을 읽을 때 Jackson의 NumberFormatException(값 한도 초과)이었다.
+         */
+        @Test
+        @DisplayName("지수가 극단적인 별점(1e-2147483647, 1e2147483647 등)은 500이 아니라 400 VALIDATION_FAILED다")
+        void ratingExtremeExponent() throws Exception {
+            Map<String, Integer> statuses = new LinkedHashMap<>();
+            for (String rating : List.of("1e-2147483647", "1e2147483647", "1e-2147483648", "1e2147483648", "5e-2147483647", "-1e2147483647",
+                    "0.5e-2147483647", "100e2147483647", "4.5e-2147483647")) {
+                statuses.put(rating, patch(review("null", "{\"rating\":" + rating + "}")).statusCode());
+            }
+
+            assertThat(statuses).allSatisfy((rating, status) -> assertThat(status).as(rating).isEqualTo(400));
+            assertThat(row()).isNull();
+        }
+
         @Test
         @DisplayName("본문 2,000자(공백 정리 뒤)와 별점 1, 5, 정수 표기는 받는다")
         void acceptsBoundaries() throws Exception {

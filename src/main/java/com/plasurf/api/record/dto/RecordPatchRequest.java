@@ -67,7 +67,9 @@ public final class RecordPatchRequest {
         JsonNode tree;
         try {
             tree = mapper.readerFor(JsonNode.class).with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readValue(body);
-        } catch (JacksonException e) {
+        } catch (JacksonException | NumberFormatException e) {
+            // NumberFormatException: BigDecimal로 읽을 수 없는 지수(1e-2147483648 등)는 Jackson이 JacksonException으로 감싸지 않고
+            // 그대로 던졌다(2026-12-12 확인, PR #66 4차 리뷰). 숫자 형식 오류라 같은 400이다.
             throw invalid();
         }
         return parse(tree);
@@ -139,8 +141,12 @@ public final class RecordPatchRequest {
             throw invalid();
         }
         BigDecimal value = node.decimalValue();
-        boolean halfStep = value.multiply(BigDecimal.TWO).stripTrailingZeros().scale() <= 0;
-        if (value.compareTo(RATING_MIN) < 0 || value.compareTo(RATING_MAX) > 0 || !halfStep) {
+        // 범위를 먼저 본다. 0.5 단위 연산을 먼저 하면 지수가 극단적인 값(100e2147483647)에서 stripTrailingZeros의 스케일이 넘쳐
+        // ArithmeticException(500)이 났다(PR #66 4차 리뷰). 1~5 안의 값만 남으면 연산 결과의 스케일이 넘치지 않는다.
+        if (value.compareTo(RATING_MIN) < 0 || value.compareTo(RATING_MAX) > 0) {
+            throw invalid();
+        }
+        if (value.multiply(BigDecimal.TWO).stripTrailingZeros().scale() > 0) {
             throw invalid();
         }
         return value.setScale(1, RoundingMode.UNNECESSARY);
