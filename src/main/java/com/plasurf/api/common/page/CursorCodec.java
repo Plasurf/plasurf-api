@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.plasurf.api.common.error.ApiException;
 import com.plasurf.api.common.error.ErrorCode;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -12,7 +13,10 @@ import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.MapperFeature;
 import tools.jackson.databind.ObjectReader;
+import tools.jackson.databind.cfg.CoercionAction;
+import tools.jackson.databind.cfg.CoercionInputShape;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -33,6 +37,14 @@ import tools.jackson.databind.json.JsonMapper;
  * 앱의 HTTP JSON 설정(Spring의 JsonMapper 빈)을 쓰지 않고 따로 둔다. 응답 형식 설정이 바뀌어도 커서 형식이 따라 바뀌지 않게 하고,
  * 빠진 필드를 엄격하게 거절하려는 것이다.
  *
+ * 값의 자동 변환을 받지 않는다(PR #51 2차 리뷰: 기본 설정이 v: 1.5를 1로 읽었다). 서버가 만든 모양이 아니면 잘못된 커서다.
+ *   - 봉투와 조회 조건 값: 스칼라 coercion을 모두 Fail로 둔다. 실수→정수, 문자열→숫자, 숫자와 불리언→문자열이 실패한다.
+ *     Jackson 3.1에서 확인한 것: ACCEPT_FLOAT_AS_INT와 ALLOW_COERCION_OF_SCALARS를 꺼도 c의 숫자, 불리언 값은 문자열로 바뀐다.
+ *     coercion 기본값(Integer, Float, Boolean, String, EmptyString → Fail)이 이것까지 막는다. 두 기능도 같은 뜻이라 함께 끈다.
+ *   - 정렬 키: 읽은 키를 다시 JSON으로 만들어 커서 안의 키와 같은지 본다. Instant는 epoch 숫자를 coercion 설정과 관계없이
+ *     받고(숫자는 Instant의 정식 입력이다), 대문자 UUID도 읽힌다. 키마다 이런 예외를 따로 막지 않고 서버가 쓴 모양과 대조한다.
+ *     그래서 정렬 키 record는 읽고 다시 쓰면 같은 JSON이 되는 타입(문자열로 쓰는 시각, UUID, 문자열)으로 만든다.
+ *
  * 주의: 커서 원문은 로그와 예외 메시지에 넣지 않는다. 조회 조건(검색어 등)이 들어 있다. 그래서 파싱 예외도 원인으로 잇지 않는다.
  */
 @Component
@@ -44,6 +56,14 @@ public class CursorCodec {
     private static final JsonMapper MAPPER = JsonMapper.builder()
             .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
+            .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
+            .withCoercionConfigDefaults(config -> {
+                for (CoercionInputShape shape : List.of(CoercionInputShape.Integer, CoercionInputShape.Float, CoercionInputShape.Boolean,
+                        CoercionInputShape.String, CoercionInputShape.EmptyString)) {
+                    config.setCoercion(shape, CoercionAction.Fail);
+                }
+            })
             .build();
     /** 봉투의 required 필드가 빠지면 실패시킨다. null은 허용해(p) 값 검사는 isIssuedFor가 한다. */
     private static final ObjectReader ENVELOPE = MAPPER.readerFor(Envelope.class)
@@ -73,7 +93,7 @@ public class CursorCodec {
         }
         try {
             K key = KEY.forType(keyType).readValue(envelope.key());
-            if (key == null) {
+            if (key == null || !MAPPER.valueToTree(key).equals(envelope.key())) {
                 throw invalid();
             }
             return Optional.of(key);

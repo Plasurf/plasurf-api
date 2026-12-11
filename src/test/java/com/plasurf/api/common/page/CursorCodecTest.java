@@ -99,6 +99,44 @@ class CursorCodecTest {
         assertInvalid(() -> codec.decode(envelope(1, "null"), SCOPE, Key.class));
     }
 
+    /** PR #51 2차 리뷰: Jackson 기본 설정이 v: 1.5를 1로 바꿔 통과시켰다. */
+    @Test
+    @DisplayName("형식 버전 v는 정수 1만 받는다. 1.5, 1.0, \"1\", true는 400 INVALID_CURSOR")
+    void rejectsCoercedVersion() {
+        String rest = ",\"r\":\"GET /things\",\"c\":{\"q\":\"카페\",\"sort\":\"recent\"},\"p\":\"" + VIEWER
+                + "\",\"k\":{\"createdAt\":\"2026-12-11T03:00:00Z\",\"id\":\"" + KEY.id() + "\"}}";
+
+        assertThat(codec.decode(wrap("{\"v\":1" + rest), SCOPE, Key.class)).isPresent();
+        for (String version : new String[] {"1.5", "1.0", "\"1\"", "true"}) {
+            assertInvalid(() -> codec.decode(wrap("{\"v\":" + version + rest), SCOPE, Key.class));
+        }
+    }
+
+    @Test
+    @DisplayName("조회 조건 c의 값이 문자열이 아니면(숫자, 불리언) 같은 문자열 조건이어도 400 INVALID_CURSOR")
+    void rejectsCoercedConditionValue() {
+        CursorScope scope = new CursorScope("GET /things", Map.of("page", "1", "open", "true"), VIEWER);
+        String key = ",\"p\":\"" + VIEWER + "\",\"k\":{\"createdAt\":\"2026-12-11T03:00:00Z\",\"id\":\"" + KEY.id() + "\"}}";
+
+        assertThat(codec.decode(wrap("{\"v\":1,\"r\":\"GET /things\",\"c\":{\"page\":\"1\",\"open\":\"true\"}" + key), scope, Key.class))
+                .isPresent();
+        assertInvalid(() -> codec.decode(wrap("{\"v\":1,\"r\":\"GET /things\",\"c\":{\"page\":1,\"open\":\"true\"}" + key), scope, Key.class));
+        assertInvalid(() -> codec.decode(wrap("{\"v\":1,\"r\":\"GET /things\",\"c\":{\"page\":\"1\",\"open\":true}" + key), scope, Key.class));
+    }
+
+    @Test
+    @DisplayName("정렬 키는 서버가 만든 모양(시각 문자열, UUID 문자열)만 받는다. id가 숫자이거나 시각이 epoch 숫자, 대문자 UUID면 400 INVALID_CURSOR")
+    void rejectsKeyInOtherShape() {
+        String time = "\"createdAt\":\"2026-12-11T03:00:00Z\"";
+        String id = "\"id\":\"" + KEY.id() + "\"";
+
+        assertThat(codec.decode(envelope(1, "{" + time + "," + id + "}"), SCOPE, Key.class)).isPresent();
+        assertInvalid(() -> codec.decode(envelope(1, "{" + time + ",\"id\":12345}"), SCOPE, Key.class));
+        assertInvalid(() -> codec.decode(envelope(1, "{\"createdAt\":1765422000," + id + "}"), SCOPE, Key.class));
+        assertInvalid(() -> codec.decode(envelope(1, "{\"createdAt\":1765422000.5," + id + "}"), SCOPE, Key.class));
+        assertInvalid(() -> codec.decode(envelope(1, "{" + time + ",\"id\":\"" + KEY.id().toString().toUpperCase() + "\"}"), SCOPE, Key.class));
+    }
+
     @Test
     @DisplayName("형식 버전이 다르면 400 INVALID_CURSOR")
     void rejectsOtherVersion() {
