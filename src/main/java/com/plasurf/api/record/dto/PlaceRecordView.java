@@ -1,6 +1,7 @@
 package com.plasurf.api.record.dto;
 
 import com.plasurf.api.record.entity.MyPlaceRecord;
+import com.plasurf.api.record.entity.RecordVisibility;
 import java.util.UUID;
 
 /**
@@ -15,6 +16,14 @@ import java.util.UUID;
  */
 public record PlaceRecordView(UUID placeId, boolean saved, String savedPlaceIconCode, String memo, String visitStatus, String visibility,
         OwnReviewView representativeReview) {
+
+    /**
+     * 아직 기록이 없는 장소의 기본값. 공개 범위는 첫 생성 기본값인 public이다.
+     * 근거: plasurf-docs design/api/places-and-records.md "내 장소 기록 조회"의 기본값 예시, "변경 요청 필드" visibility
+     */
+    public static PlaceRecordView empty(UUID placeId) {
+        return new PlaceRecordView(placeId, false, null, null, null, RecordVisibility.PUBLIC.code(), null);
+    }
 
     /** @param review 기록에 대표 리뷰가 없으면 null */
     public static PlaceRecordView of(MyPlaceRecord record, OwnReviewView review) {
