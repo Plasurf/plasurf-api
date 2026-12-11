@@ -3,6 +3,7 @@ package com.plasurf.api.feed.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.plasurf.api.common.token.AccessTokenIssuer;
+import com.plasurf.api.support.FixedTestClock;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.math.BigDecimal;
 import java.net.URI;
@@ -11,10 +12,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -27,12 +26,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.annotation.DirtiesContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -45,14 +40,11 @@ import tools.jackson.databind.json.JsonMapper;
  *       components.yaml PlaceSummary, PlaceViewer, RepresentativeReview, ReviewContent, MediaRef, ProfileRef, common.yaml PlacePublicFields
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@Import({PostgresTestDatabase.class, HomeFeedControllerTest.TestBeans.class})
-// 끝나면 컨텍스트와 연결 풀을 닫는다. 남겨 두면 캐시된 컨텍스트의 풀이 쌓여 뒤에 도는 MyNotificationsControllerTest가
-// "Failed to obtain JDBC Connection"으로 실패했다(2026-12-12 ./gradlew build, 17건).
-@DirtiesContext
+@Import({PostgresTestDatabase.class, FixedTestClock.class})
 @DisplayName("홈 피드 API")
 class HomeFeedControllerTest {
 
-    static final Instant NOW = Instant.parse("2026-12-12T03:00:00Z");
+    static final Instant NOW = FixedTestClock.NOW;
     private static final String FEED = "/api/v1/feed/home";
     /** src/test/resources/config/application.yml plasurf.place-photo-base-url */
     private static final String PHOTO_BASE = "https://photos.test.invalid/media/";
@@ -75,15 +67,6 @@ class HomeFeedControllerTest {
     private UUID admin;
     private UUID category;
     private UUID place;
-
-    @TestConfiguration(proxyBeanMethods = false)
-    static class TestBeans {
-        @Bean
-        @Primary
-        Clock fixedClock() {
-            return Clock.fixed(NOW, ZoneOffset.UTC);
-        }
-    }
 
     @BeforeEach
     void setUp() {
