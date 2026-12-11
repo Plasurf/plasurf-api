@@ -77,7 +77,7 @@ public record MyPlaceRecordFilter(RecordView view, VisitStatus visitStatus, Reco
             return null;
         }
         String normalized = Normalizer.normalize(q.strip(), Normalizer.Form.NFC);
-        if (normalized.indexOf('\u0000') >= 0) {
+        if (normalized.indexOf(0) >= 0) {
             throw invalid();
         }
         return normalized.isEmpty() ? null : normalized;
