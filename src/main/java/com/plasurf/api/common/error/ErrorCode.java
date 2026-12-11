@@ -21,7 +21,7 @@ public enum ErrorCode {
     FORBIDDEN(HttpStatus.FORBIDDEN, "요청을 처리할 수 없습니다."),
     // 가입 쿠키가 없거나, 세션이 없거나 만료, 소비됐을 때. 근거: design/api/authentication.md "회원 가입". 메시지는 문서에 없어 정했다. 다른 메시지처럼 "~습니다"로 쓰고, 쿠키가 없을 때도 맞도록 원인을 말하지 않는다.
     SIGNUP_SESSION_UNAVAILABLE(HttpStatus.UNAUTHORIZED, "가입 정보를 확인할 수 없습니다. 처음부터 다시 시작해 주세요."),
-    // 메시지는 문서에 없어 정했다. 다른 메시지처럼 "~습니다"로 쓴다.
+    // 메시지는 계약 값이 아닌 표시 문구라 서버가 정한다(design/api/README.md "오류와 재시도"). 다른 메시지처럼 "~습니다"로 쓴다.
     EMAIL_CHALLENGE_RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "인증 코드 요청이 너무 많습니다. 잠시 후 다시 요청해 주세요."),
     // 기존 활성 코드는 원래 만료 시각까지 유효하다(문서). 메시지는 문서에 없어 정했다.
     EMAIL_CHALLENGE_DELIVERY_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "인증 코드를 보내지 못했습니다. 잠시 후 다시 요청해 주세요."),
@@ -49,6 +49,9 @@ public enum ErrorCode {
     // LOGIN_RATE_LIMITED는 이메일 차단인지 출처 차단인지 말하지 않는다.
     INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다."),
     LOGIN_RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "로그인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요."),
+    // 근거: design/api/social.md "팔로우 요청 승인·거절·취소", "관계 상태와 요청 처리"(먼저 끝난 결정을 기록하고 다른 결정이 도착하면 409).
+    // 메시지는 계약 값이 아닌 표시 문구라 서버가 정한다(design/api/README.md "오류와 재시도"). 다른 메시지처럼 "~습니다"로 쓴다.
+    FOLLOW_REQUEST_RESOLVED(HttpStatus.CONFLICT, "이미 처리된 팔로우 요청입니다."),
     NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 대상을 찾을 수 없습니다."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식입니다."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 요청 형식입니다."),

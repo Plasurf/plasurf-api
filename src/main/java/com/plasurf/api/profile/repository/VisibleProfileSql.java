@@ -35,12 +35,25 @@ public final class VisibleProfileSql {
      * 어느 방향으로도 차단 없음.
      */
     public static String visibleTo(String viewerIdSql, String targetIdSql) {
+        return "(" + available(targetIdSql) + " AND NOT " + blockedEitherWay(viewerIdSql, targetIdSql) + ")";
+    }
+
+    /**
+     * target을 누구에게도 숨기지 않으면 참: 프로필과 그 계정이 ACTIVE(탈퇴 예약 제외)이고 활성 노출 제한이 없다. 차단은 보지 않는다.
+     * 관계 API가 따로 쓰는 이유: 차단 관계의 대상은 404가 아니라 403(팔로우 시작)이나 관계 상태로 답한다
+     * (plasurf-docs design/api/social.md "대상 확인과 반복 요청").
+     */
+    public static String available(String targetIdSql) {
         return "EXISTS (SELECT 1 FROM profiles vp JOIN accounts va ON va.id = vp.account_id"
                 + " WHERE vp.id = " + targetIdSql + " AND vp.status = 'ACTIVE' AND va.status = 'ACTIVE'"
-                + " AND NOT " + restricted("vp.id")
-                + " AND NOT EXISTS (SELECT 1 FROM profile_blocks vb"
-                + " WHERE (vb.blocker_profile_id = " + viewerIdSql + " AND vb.blocked_profile_id = vp.id)"
-                + " OR (vb.blocker_profile_id = vp.id AND vb.blocked_profile_id = " + viewerIdSql + ")))";
+                + " AND NOT " + restricted("vp.id") + ")";
+    }
+
+    /** 어느 방향으로든 두 프로필 사이에 차단이 있으면 참 */
+    public static String blockedEitherWay(String viewerIdSql, String targetIdSql) {
+        return "EXISTS (SELECT 1 FROM profile_blocks vb"
+                + " WHERE (vb.blocker_profile_id = " + viewerIdSql + " AND vb.blocked_profile_id = " + targetIdSql + ")"
+                + " OR (vb.blocker_profile_id = " + targetIdSql + " AND vb.blocked_profile_id = " + viewerIdSql + "))";
     }
 
     /**
