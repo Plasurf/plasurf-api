@@ -1,7 +1,6 @@
 package com.plasurf.api.social.service;
 
 import com.plasurf.api.common.error.ApiException;
-import com.plasurf.api.common.error.ErrorCode;
 import com.plasurf.api.social.dto.FollowResultResponse;
 import com.plasurf.api.social.dto.ProfileRelationshipResponse;
 import com.plasurf.api.social.entity.NotificationKind;
@@ -9,7 +8,6 @@ import com.plasurf.api.social.entity.Relationship;
 import com.plasurf.api.social.repository.FollowRepository;
 import com.plasurf.api.social.repository.FollowRequestRepository;
 import com.plasurf.api.social.repository.NotificationRepository;
-import com.plasurf.api.social.repository.RelationshipQuery;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.UUID;
@@ -28,7 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class FollowService {
 
-    private final RelationshipQuery relationshipQuery;
+    private final RelationshipTargets relationshipTargets;
     private final FollowRepository followRepository;
     private final FollowRequestRepository followRequestRepository;
     private final NotificationRepository notificationRepository;
@@ -39,7 +37,7 @@ public class FollowService {
      */
     @Transactional(readOnly = true)
     public ProfileRelationshipResponse relationship(UUID viewerId, UUID targetId) {
-        return ProfileRelationshipResponse.from(reachable(viewerId, targetId));
+        return ProfileRelationshipResponse.from(relationshipTargets.reachable(viewerId, targetId));
     }
 
     /**
@@ -56,7 +54,7 @@ public class FollowService {
     public FollowResultResponse follow(UUID viewerId, UUID targetId) {
         Relationship.rejectSelf(viewerId, targetId);
         followRepository.lockPair(viewerId, targetId);
-        Relationship relationship = reachable(viewerId, targetId);
+        Relationship relationship = relationshipTargets.reachable(viewerId, targetId);
         relationship.requireNotBlocked();
         if (relationship.following()) {
             return FollowResultResponse.following();
@@ -88,16 +86,7 @@ public class FollowService {
      */
     @Transactional
     public void unfollow(UUID viewerId, UUID targetId) {
-        reachable(viewerId, targetId);
+        relationshipTargets.reachable(viewerId, targetId);
         followRepository.delete(viewerId, targetId);
-    }
-
-    /** 자기 자신이면 403, 대상이 없거나 숨김이면 404. 차단은 여기서 보지 않는다. */
-    private Relationship reachable(UUID viewerId, UUID targetId) {
-        Relationship.rejectSelf(viewerId, targetId);
-        Relationship relationship = relationshipQuery.find(viewerId, targetId)
-                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
-        relationship.requireAvailable();
-        return relationship;
     }
 }
