@@ -61,6 +61,10 @@ public class PlaceRecordWriteService {
     @Transactional
     public PlaceRecordView patch(MemberPrincipal member, UUID placeId, RecordPatch patch) {
         UUID profileId = member.profileId();
+        // 장소 행은 잠그지 않는다. 장소 행은 물리적으로 지우지 않아 이 확인과 기록 행 INSERT 사이에 사라지지 않는다.
+        // 근거: plasurf-docs design/data-model.md "places"(폐업만으로 장소와 연결 기록을 삭제하지 않고 자동으로 병합하지 않는다),
+        //       design/api/admin.md "공용 장소 등록", "공용 장소 수정"(장소 API는 등록과 수정뿐이다).
+        // 주의: 장소 삭제나 병합이 생기면 여기서 장소 행을 잠가야 한다(FOR KEY SHARE). 그러지 않으면 INSERT가 FK 오류(500)로 끝난다.
         placeDetailPartsService.requireExists(placeId);
         if (patch.review() != null) {
             placeRecordRepository.lockAccount(member.accountId());
