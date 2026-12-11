@@ -1,6 +1,7 @@
 package com.plasurf.api.social.dto;
 
 import com.plasurf.api.common.page.CursorPage;
+import com.plasurf.api.profile.dto.ProfileRef;
 import com.plasurf.api.social.entity.NotificationKind;
 import com.plasurf.api.social.entity.ReceivedNotification;
 import java.time.Instant;
@@ -31,32 +32,8 @@ public record NotificationPageResponse(List<Item> items, String nextCursor, long
         static Item from(ReceivedNotification notification) {
             ReceivedNotification.Actor actor = notification.actor();
             return new Item(notification.id(), notification.kind(), notification.createdAt(), notification.readAt(),
-                    actor == null ? null : ProfileRef.from(actor), notification.followRequestIdForActions());
-        }
-    }
-
-    /**
-     * ProfileRef. 주의: 같은 모양이 auth.dto.MyProfilesResponse(Item, Photo)에도 있다. 공용 ProfileRef가 생기면 그쪽으로 합친다.
-     *
-     * @param nickname 없으면 null
-     * @param photo 사진이 없으면 null
-     */
-    public record ProfileRef(UUID id, String username, String nickname, Photo photo) {
-
-        static ProfileRef from(ReceivedNotification.Actor actor) {
-            return new ProfileRef(actor.id(), actor.username(), actor.nickname(),
-                    actor.photoMediaId() == null ? null : Photo.ofProfile(actor.id(), actor.photoMediaId()));
-        }
-    }
-
-    /**
-     * 회원 첨부 MediaRef. accessPath는 회원 API 기본 주소(/api/v1) 뒤에 붙는 경로다(design/api/places-and-records.md MediaRef).
-     * 경로 모양은 MyProfilesResponse.Photo.ofProfile과 같다.
-     */
-    public record Photo(UUID id, String accessPath) {
-
-        static Photo ofProfile(UUID profileId, UUID mediaId) {
-            return new Photo(mediaId, "/profiles/" + profileId + "/photo/" + mediaId);
+                    actor == null ? null : ProfileRef.of(actor.id(), actor.username(), actor.nickname(), actor.photoMediaId()),
+                    notification.followRequestIdForActions());
         }
     }
 }
