@@ -2,6 +2,7 @@ package com.plasurf.api.support;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -23,7 +24,39 @@ public class FixedTestClock {
 
     @Bean
     @Primary
-    Clock fixedClock() {
-        return Clock.fixed(NOW, ZoneOffset.UTC);
+    Adjustable fixedClock() {
+        return new Adjustable();
+    }
+
+    /**
+     * 평소에는 NOW에 멈춰 있는 시계. 요청 처리 중에 시각이 흐르는 경우(잠금을 기다리는 사이 기한이 지남)를 재현할 때만 set으로 옮긴다.
+     * 주의: 컨텍스트를 같이 쓰는 다른 테스트도 이 시계를 본다. 옮긴 테스트는 끝날 때 반드시 reset한다(테스트는 한 JVM에서 차례로 돈다).
+     */
+    public static final class Adjustable extends Clock {
+
+        private volatile Instant instant = NOW;
+
+        public void set(Instant instant) {
+            this.instant = instant;
+        }
+
+        public void reset() {
+            this.instant = NOW;
+        }
+
+        @Override
+        public Instant instant() {
+            return instant;
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return Clock.fixed(instant, zone);
+        }
     }
 }

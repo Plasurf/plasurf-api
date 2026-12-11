@@ -52,6 +52,11 @@ public enum ErrorCode {
     // 근거: design/api/social.md "팔로우 요청 승인·거절·취소", "관계 상태와 요청 처리"(먼저 끝난 결정을 기록하고 다른 결정이 도착하면 409).
     // 메시지는 계약 값이 아닌 표시 문구라 서버가 정한다(design/api/README.md "오류와 재시도"). 다른 메시지처럼 "~습니다"로 쓴다.
     FOLLOW_REQUEST_RESOLVED(HttpStatus.CONFLICT, "이미 처리된 팔로우 요청입니다."),
+    // 내 장소 기록 변경. 근거: design/api/places-and-records.md "내 장소 기록 변경", "리뷰 쓰기·수정·삭제", openapi member/records.yaml
+    // patchMyPlaceRecord. REVIEW_CHANGED 문구는 records.yaml 409 예시와 같다. 나머지 둘은 문서에 문구가 없어 정했다.
+    REVIEW_EMPTY(HttpStatus.BAD_REQUEST, "별점, 본문, 사진 중 하나 이상을 입력해 주세요."),
+    REVIEW_CHANGED(HttpStatus.CONFLICT, "리뷰가 변경되었습니다. 최신 내용을 확인해 주세요."),
+    MEDIA_NOT_READY(HttpStatus.CONFLICT, "아직 사용할 수 없는 이미지가 있습니다. 잠시 후 다시 시도해 주세요."),
     NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 대상을 찾을 수 없습니다."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식입니다."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 요청 형식입니다."),

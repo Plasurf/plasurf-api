@@ -15,6 +15,7 @@ import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -77,6 +78,16 @@ public class MyPlaceRecordQuery {
         }
         sql.append(" ORDER BY ").append(sortColumn).append(" DESC, pp.place_id DESC LIMIT :limit");
         return jdbc.query(sql.toString(), params, MyPlaceRecordQuery::map);
+    }
+
+    /**
+     * 장소 하나의 내 기록. 목록과 같은 열과 판정(restricted)으로 읽는다.
+     *
+     * @return 기록이 없으면 빈 값
+     */
+    public Optional<MyPlaceRecord> findOne(UUID profileId, UUID placeId) {
+        return jdbc.query(SELECT + " AND pp.place_id = :place", Map.of("profile", profileId, "place", placeId), MyPlaceRecordQuery::map)
+                .stream().findFirst();
     }
 
     private static String viewCondition(RecordView view) {

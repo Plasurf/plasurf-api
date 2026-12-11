@@ -27,7 +27,7 @@ public record PlaceSummary(UUID id, String name, String roadAddress, String lotA
     }
 
     /** DB 값을 응답 enum으로 바꾼다. 모르는 값은 스키마 위반이라 조용히 넘기지 않는다. */
-    private static String businessStatus(String value) {
+    static String businessStatus(String value) {
         return switch (value) {
             case "OPERATING" -> "operating";
             case "TEMPORARILY_CLOSED" -> "temporarilyClosed";
