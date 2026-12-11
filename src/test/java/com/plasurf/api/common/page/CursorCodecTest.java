@@ -108,6 +108,53 @@ class CursorCodecTest {
         assertInvalid(() -> codec.decode(envelope(CursorCodec.VERSION + 1, key), SCOPE, Key.class));
     }
 
+    /** PR #51 리뷰: p를 빼도 명시적 null과 같게 읽혀 통과했다. */
+    @Test
+    @DisplayName("접근 주체 p는 null이면 비로그인 목록으로 받고, 필드가 아예 없으면 400 INVALID_CURSOR")
+    void requiresViewerField() {
+        CursorScope anonymous = new CursorScope("GET /things", Map.of(), null);
+        String key = "{\"createdAt\":\"2026-12-11T03:00:00Z\",\"id\":\"" + KEY.id() + "\"}";
+
+        assertThat(codec.decode(wrap("{\"v\":1,\"r\":\"GET /things\",\"c\":{},\"p\":null,\"k\":" + key + "}"), anonymous, Key.class))
+                .isPresent();
+        assertInvalid(() -> codec.decode(wrap("{\"v\":1,\"r\":\"GET /things\",\"c\":{},\"k\":" + key + "}"), anonymous, Key.class));
+    }
+
+    @Test
+    @DisplayName("봉투의 v, r, c, k 중 하나라도 없으면 400 INVALID_CURSOR")
+    void requiresEveryEnvelopeField() {
+        String key = "\"k\":{\"createdAt\":\"2026-12-11T03:00:00Z\",\"id\":\"" + KEY.id() + "\"}";
+        String scope = "\"c\":{\"q\":\"카페\",\"sort\":\"recent\"},\"p\":\"" + VIEWER + "\"";
+
+        assertInvalid(() -> codec.decode(wrap("{\"r\":\"GET /things\"," + scope + "," + key + "}"), SCOPE, Key.class));
+        assertInvalid(() -> codec.decode(wrap("{\"v\":1," + scope + "," + key + "}"), SCOPE, Key.class));
+        assertInvalid(() -> codec.decode(wrap("{\"v\":1,\"r\":\"GET /things\",\"p\":\"" + VIEWER + "\"," + key + "}"),
+                new CursorScope("GET /things", Map.of(), VIEWER), Key.class));
+        assertInvalid(() -> codec.decode(wrap("{\"v\":1,\"r\":\"GET /things\"," + scope + "}"), SCOPE, Key.class));
+    }
+
+    record CheckedKey(Instant createdAt, UUID id) {
+        CheckedKey {
+            CursorKeys.requireStorable(createdAt);
+        }
+    }
+
+    /** PR #51 리뷰: Instant로는 읽히지만 DB에 넘길 수 없는 시각이 500이 됐다. 키 생성자가 거절하면 잘못된 커서다. */
+    @Test
+    @DisplayName("키 생성자가 거절한 값(범위 밖 시각)은 400 INVALID_CURSOR, 범위 끝은 받는다")
+    void rejectsKeyRefusedByConstructor() {
+        CursorScope scope = new CursorScope("GET /things", Map.of(), null);
+        String id = "\"id\":\"" + KEY.id() + "\"";
+
+        for (String time : new String[] {"+1000000000-12-31T23:59:59.999999999Z", "+300000-01-01T00:00:00Z", "+10000-01-01T00:00:00Z",
+                "0000-12-31T23:59:59.999999999Z", "-5000-01-01T00:00:00Z"}) {
+            String cursor = wrap("{\"v\":1,\"r\":\"GET /things\",\"c\":{},\"p\":null,\"k\":{\"createdAt\":\"" + time + "\"," + id + "}}");
+            assertInvalid(() -> codec.decode(cursor, scope, CheckedKey.class));
+        }
+        assertThat(codec.decode(codec.encode(scope, new Key(CursorKeys.MIN_TIME, KEY.id())), scope, CheckedKey.class)).isPresent();
+        assertThat(codec.decode(codec.encode(scope, new Key(CursorKeys.MAX_TIME, KEY.id())), scope, CheckedKey.class)).isPresent();
+    }
+
     private static String envelope(int version, String keyJson) {
         return wrap("{\"v\":" + version + ",\"r\":\"GET /things\",\"c\":{\"q\":\"카페\",\"sort\":\"recent\"},\"p\":\"" + VIEWER + "\",\"k\":" + keyJson + "}");
     }

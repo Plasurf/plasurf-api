@@ -20,7 +20,9 @@ import tools.jackson.databind.json.JsonMapper;
  * 근거: plasurf-docs design/api/README.md "페이지 조회", design/api/openapi/common.yaml Cursor, InvalidPage
  *
  * 커서 = base64url(패딩 없음)로 감싼 JSON { v: 형식 버전, r: 경로 구분값, c: 조회 조건, p: 접근 주체, k: 마지막 항목의 정렬 키 }.
+ * 다섯 필드는 모두 있어야 한다. p는 비로그인 목록이면 null이지만 필드 자체가 없으면 잘못된 커서다(PR #51 리뷰).
  * 정렬 키는 목록마다 다른 record로 둔다(예: 생성 시각과 id). 키의 필드가 빠졌거나 null이면 잘못된 커서다.
+ * 키 값의 범위(예: DB에 넘길 수 있는 시각)는 키 record의 생성자가 검사하고(CursorKeys), 생성자가 던지면 잘못된 커서다.
  *
  * 서명하지 않는 이유: 커서를 조작해도 자기 데이터 밖을 읽을 수 없다.
  *   - 서버가 페이지마다 현재 열람 권한을 다시 적용한다(문서). 커서는 "어디부터"만 정하고 "무엇을 볼 수 있나"는 정하지 않는다.
@@ -43,7 +45,9 @@ public class CursorCodec {
             .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
             .build();
-    private static final ObjectReader ENVELOPE = MAPPER.readerFor(Envelope.class);
+    /** 봉투의 required 필드가 빠지면 실패시킨다. null은 허용해(p) 값 검사는 isIssuedFor가 한다. */
+    private static final ObjectReader ENVELOPE = MAPPER.readerFor(Envelope.class)
+            .with(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES);
     /** 키 record의 필드가 빠졌거나 null이면 실패시킨다. 봉투의 p(접근 주체)는 null일 수 있어 키에만 적용한다. */
     private static final ObjectReader KEY = MAPPER.reader()
             .with(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES, DeserializationFeature.FAIL_ON_NULL_CREATOR_PROPERTIES);
@@ -57,7 +61,7 @@ public class CursorCodec {
     /**
      * @param cursor 쿼리의 cursor 원문. 없으면(null) 첫 페이지라 빈 값
      * @return 이전 페이지 마지막 항목의 정렬 키
-     * @throws ApiException 400 INVALID_CURSOR: 형식이 잘못됐거나 다른 경로, 조회 조건, 접근 주체에 발급된 커서
+     * @throws ApiException 400 INVALID_CURSOR: 형식이 잘못됐거나(키 생성자가 거절한 값 포함) 다른 경로, 조회 조건, 접근 주체에 발급된 커서
      */
     public <K> Optional<K> decode(String cursor, CursorScope scope, Class<K> keyType) {
         if (cursor == null) {
@@ -73,7 +77,8 @@ public class CursorCodec {
                 throw invalid();
             }
             return Optional.of(key);
-        } catch (JacksonException e) {
+        } catch (IllegalArgumentException | JacksonException e) {
+            // Jackson은 생성자 예외를 ValueInstantiationException(JacksonException)으로 감싼다. 감싸지 않는 경우도 같이 받는다.
             throw invalid();
         }
     }
@@ -96,11 +101,11 @@ public class CursorCodec {
 
     /** 커서 안의 JSON. 커서를 짧게 하려고 이름을 한 글자로 쓴다. */
     record Envelope(
-            @JsonProperty("v") int version,
-            @JsonProperty("r") String route,
-            @JsonProperty("c") Map<String, String> conditions,
-            @JsonProperty("p") UUID viewer,
-            @JsonProperty("k") JsonNode key) {
+            @JsonProperty(value = "v", required = true) int version,
+            @JsonProperty(value = "r", required = true) String route,
+            @JsonProperty(value = "c", required = true) Map<String, String> conditions,
+            @JsonProperty(value = "p", required = true) UUID viewer,
+            @JsonProperty(value = "k", required = true) JsonNode key) {
 
         boolean isIssuedFor(CursorScope scope) {
             return version == VERSION

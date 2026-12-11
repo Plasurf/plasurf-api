@@ -184,6 +184,41 @@ class MyNotificationsControllerTest {
         }
     }
 
+    /**
+     * PR #51 리뷰: Instant로는 읽히지만 UTC OffsetDateTime으로 바꿀 수 없거나(Instant.MAX) PostgreSQL timestamptz 범위를 벗어나는
+     * 정렬 키가 500이 됐다. 형식이 잘못된 커서라 400 INVALID_CURSOR여야 한다.
+     */
+    @Test
+    @DisplayName("정렬 키의 시각이 저장할 수 없는 범위면 400 INVALID_CURSOR다. 500이 아니다")
+    void rejectsSortKeyOutOfRange() throws Exception {
+        for (String createdAt : List.of("+1000000000-12-31T23:59:59.999999999Z", "+300000-01-01T00:00:00Z",
+                "-5000-01-01T00:00:00Z", "+10000-01-01T00:00:00Z", "0000-12-31T23:59:59.999999Z")) {
+            assertError(get(bearer(me), "cursor=" + forgedCursor(createdAt)), 400, "INVALID_CURSOR");
+        }
+    }
+
+    @Test
+    @DisplayName("정렬 키의 시각이 허용 범위의 양 끝(0001년 처음, 9999년 끝)이면 받는다")
+    void acceptsSortKeyAtRangeEdges() throws Exception {
+        UUID actor = visibleActor();
+        UUID notification = insertNotification(me, actor, "FOLLOWER_ADDED", null, NOW, null);
+
+        HttpResponse<String> latest = get(bearer(me), "cursor=" + forgedCursor("9999-12-31T23:59:59.999999Z"));
+        HttpResponse<String> earliest = get(bearer(me), "cursor=" + forgedCursor("0001-01-01T00:00:00Z"));
+
+        assertThat(latest.statusCode()).isEqualTo(200);
+        assertThat(ids(json.readTree(latest.body()).get("items"))).containsExactly(notification.toString());
+        assertThat(earliest.statusCode()).isEqualTo(200);
+        assertThat(json.readTree(earliest.body()).get("items").size()).isZero();
+    }
+
+    /** 내 프로필에 발급된 것처럼 만든 커서. 정렬 키의 시각만 바꾼다. */
+    private String forgedCursor(String createdAt) {
+        String envelope = "{\"v\":1,\"r\":\"GET /me/notifications\",\"c\":{},\"p\":\"" + me + "\",\"k\":{\"createdAt\":\"" + createdAt
+                + "\",\"id\":\"" + id(1) + "\"}}";
+        return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(envelope.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
     @Test
     @DisplayName("다른 프로필에 발급된 커서는 같은 계정의 프로필이어도 400 INVALID_CURSOR")
     void rejectsCursorOfAnotherProfile() throws Exception {

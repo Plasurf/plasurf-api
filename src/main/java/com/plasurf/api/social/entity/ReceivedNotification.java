@@ -1,5 +1,6 @@
 package com.plasurf.api.social.entity;
 
+import com.plasurf.api.common.page.CursorKeys;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -34,7 +35,14 @@ public record ReceivedNotification(UUID id, NotificationKind kind, Instant creat
     public record Actor(UUID id, String username, String nickname, UUID photoMediaId) {
     }
 
-    /** 커서에 담는 정렬 키. 이 키보다 뒤(더 오래됐거나, 같은 시각이면 id가 작은) 알림이 다음 페이지다. */
+    /**
+     * 커서에 담는 정렬 키. 이 키보다 뒤(더 오래됐거나, 같은 시각이면 id가 작은) 알림이 다음 페이지다.
+     * 커서에서 읽을 때 DB에 넘길 수 없는 시각은 생성자가 거절한다(400 INVALID_CURSOR, CursorKeys).
+     */
     public record SortKey(Instant createdAt, UUID id) {
+
+        public SortKey {
+            CursorKeys.requireStorable(createdAt);
+        }
     }
 }
