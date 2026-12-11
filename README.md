@@ -43,6 +43,12 @@ docker compose run --rm migrate
 - 회원 API는 `http://127.0.0.1:8080/api/v1` 아래에 있다. 로컬 웹(`http://127.0.0.1:3000`)과 호스트를 `127.0.0.1`로 맞춘다.
 - 웹이 부를 수 있는 출처는 `.env`의 `PLASURF_ALLOWED_ORIGINS`(쉼표로 여러 개)다. 줄을 지우면 운영 값 `https://plasurf.com`만 허용한다. 설정은 `application-api.yml`의 `plasurf.allowed-origins`.
 
+인증 코드 메일은 Mailpit으로 받는다. 앱을 띄우기 전에 켜고, 받은 메일은 `http://localhost:8025`에서 본다.
+
+```bash
+docker compose up -d mailpit
+```
+
 ```bash
 set -a; . ./.env; set +a
 ./gradlew bootRun --args='--spring.profiles.active=api'

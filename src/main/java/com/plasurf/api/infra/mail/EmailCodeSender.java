@@ -1,7 +1,7 @@
 package com.plasurf.api.infra.mail;
 
 /**
- * 이메일 인증 코드를 메일 발송 서비스에 넘긴다. 운영 구현(Amazon SES)은 별도 작업이다.
+ * 이메일 인증 코드를 메일 발송 서비스에 넘긴다. SMTP 구현은 {@link SmtpEmailCodeSender}다.
  *
  * 구현은 발송 서비스가 접수했는지만 돌려준다. 제한 시간은 {@link EmailCodeDelivery}가 지킨다.
  * 근거: plasurf-docs design/authentication.md "이메일 확인과 발송" 3 (접수, 실패, 접수 미확인을 나눠 기록한다)

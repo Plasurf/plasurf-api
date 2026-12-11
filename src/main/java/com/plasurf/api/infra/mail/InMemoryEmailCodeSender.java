@@ -9,12 +9,12 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
- * 메일을 보내지 않고 받은 코드를 메모리에만 두는 가짜 발송기. 로컬 실행과 테스트에서 쓴다.
+ * 메일을 보내지 않고 받은 코드를 메모리에만 두는 가짜 발송기. 테스트에서 쓴다.
  *
- * 직접 정함(2026-12-10, C3 작업 지시): SES 연동은 IAM 설정이 필요해 별도 이슈로 미룬다.
+ * 로컬에서 코드를 화면으로 받아 보려면 {@link SmtpEmailCodeSender}와 Mailpit을 쓴다.
  * 주의: plasurf.mail.sender=fake일 때만 뜬다. 값이 없으면 발송기가 없어 발송이 늘 실패한다(EmailCodeDelivery).
  *       기본이 가짜면 운영에서 메일 없이 성공을 돌려준다(PR #20 리뷰).
- *       코드와 이메일을 로그에 쓰지 않는다. 로컬에서 코드가 필요하면 디버거나 테스트에서 {@link #sent()}로 본다.
+ *       코드와 이메일을 로그에 쓰지 않는다. 보낸 코드는 {@link #sent()}로 본다.
  */
 @Component
 @ConditionalOnProperty(name = "plasurf.mail.sender", havingValue = "fake")
