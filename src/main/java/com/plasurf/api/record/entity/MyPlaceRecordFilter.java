@@ -22,10 +22,10 @@ public record MyPlaceRecordFilter(RecordView view, VisitStatus visitStatus, Reco
 
     /**
      * 쿼리 원문을 조건으로 바꾼다. 값은 대소문자까지 정한 값과 같아야 한다. 빈 값(view=)도 정한 값이 아니라 오류다.
-     * 같은 이름을 여러 번 보내면 Spring이 쉼표로 이어 붙여 넘기므로 정한 값이 아니게 되어 오류다(PageLimit와 같다).
+     * 같은 이름을 여러 번 보낸 요청은 부르는 쪽(컨트롤러)이 먼저 거절한다. 여기에는 쿼리마다 원문 값 하나가 온다.
      *
      * @param view 필수. 없으면(null) 오류
-     * @param q 검색어 원문. 여러 번 보낸 값은 부르는 쪽이 거절한다
+     * @param q 검색어 원문
      * @throws ApiException 400 VALIDATION_FAILED(common.yaml InvalidPage. 문서가 조회 조건 오류에 정한 코드다)
      */
     public static MyPlaceRecordFilter parse(String view, String visitStatus, String visibility, String q) {

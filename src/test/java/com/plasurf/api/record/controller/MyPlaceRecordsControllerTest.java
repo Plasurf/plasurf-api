@@ -615,6 +615,53 @@ class MyPlaceRecordsControllerTest {
         @DisplayName("q를 여러 번 보내면 400 VALIDATION_FAILED")
         void rejectsRepeatedQ() throws Exception {
             assertError(get(bearer(me), "view=all&q=a&q=b"), 400, "VALIDATION_FAILED");
+            assertError(get(bearer(me), "view=all&q=a&q=a"), 400, "VALIDATION_FAILED");
+        }
+
+        /** 같은 값을 두 번 보내도 거절한다. 값이 하나뿐이면 통과하는 요청이라 중복 자체가 이유임을 드러낸다(places-and-records "내 장소 기록 목록 조회"). */
+        @Test
+        @DisplayName("view, visitStatus, visibility를 같은 값으로 여러 번 보내도 400 VALIDATION_FAILED")
+        void rejectsRepeatedConditions() throws Exception {
+            for (String query : List.of("view=all&view=all", "view=all&visitStatus=visited&visitStatus=visited",
+                    "view=all&visibility=private&visibility=private")) {
+                assertError(get(bearer(me), query), 400, "VALIDATION_FAILED");
+            }
+        }
+
+        @Test
+        @DisplayName("limit을 여러 번 보내면 같은 유효한 값이어도 400 VALIDATION_FAILED")
+        void rejectsRepeatedLimit() throws Exception {
+            assertError(get(bearer(me), "view=all&limit=1&limit=1"), 400, "VALIDATION_FAILED");
+            assertError(get(bearer(me), "view=all&limit=1&limit=2"), 400, "VALIDATION_FAILED");
+        }
+
+        /** 한 번만 보내면 통과하는 커서를 두 번 보낸다. 디코딩 전에 막아야 INVALID_CURSOR가 아니라 VALIDATION_FAILED다(PR #59 리뷰). */
+        @Test
+        @DisplayName("cursor를 여러 번 보내면 유효한 커서여도 디코딩 전에 400 VALIDATION_FAILED")
+        void rejectsRepeatedCursor() throws Exception {
+            for (int i = 0; i < 2; i++) {
+                row(insertPlace("P" + i, "OPERATING")).saved(NOW.minusSeconds(i), null).insert();
+            }
+            String cursor = json.readTree(get(bearer(me), "view=saved&limit=1").body()).get("nextCursor").asString();
+
+            assertThat(get(bearer(me), "view=saved&limit=1&cursor=" + cursor).statusCode()).isEqualTo(200);
+            assertError(get(bearer(me), "view=saved&limit=1&cursor=" + cursor + "&cursor=" + cursor), 400, "VALIDATION_FAILED");
+            assertError(get(bearer(me), "view=saved&limit=1&cursor=" + cursor + "&cursor=!!!"), 400, "VALIDATION_FAILED");
+        }
+
+        @Test
+        @DisplayName("검사 순서는 limit, 조회 조건, cursor다. 앞의 것이 어긋나면 뒤의 cursor 오류는 나오지 않는다")
+        void checksInDocumentedOrder() throws Exception {
+            assertError(get(bearer(me), "view=all&limit=1&limit=1&cursor=!!!"), 400, "VALIDATION_FAILED");
+            assertError(get(bearer(me), "view=all&view=all&cursor=!!!"), 400, "VALIDATION_FAILED");
+            assertError(get(bearer(me), "view=all&cursor=!!!&cursor=!!!"), 400, "VALIDATION_FAILED");
+            assertError(get(bearer(me), "view=all&cursor=!!!"), 400, "INVALID_CURSOR");
+        }
+
+        @Test
+        @DisplayName("토큰이 없으면 쿼리를 여러 번 보내도 401 AUTHENTICATION_REQUIRED")
+        void tokenBeforeRepeatedQueries() throws Exception {
+            assertError(get(null, "view=all&view=all&limit=1&limit=1&cursor=a&cursor=b"), 401, "AUTHENTICATION_REQUIRED");
         }
 
         @Test
