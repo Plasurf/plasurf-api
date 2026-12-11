@@ -1,6 +1,7 @@
 package com.plasurf.api.record.repository;
 
 import com.plasurf.api.profile.repository.VisibleProfileSql;
+import com.plasurf.api.record.entity.SaverScope;
 import com.plasurf.api.social.entity.ListedProfile;
 import com.plasurf.api.social.entity.ListedProfile.SortKey;
 import java.time.OffsetDateTime;
@@ -25,10 +26,6 @@ import org.springframework.stereotype.Repository;
 @RequiredArgsConstructor
 public class PlaceSaverQuery {
 
-    public enum Scope {
-        VISIBLE, FOLLOWING
-    }
-
     private static final String SELECT = "SELECT p.id, p.username, p.nickname, p.photo_media_id, s.saved_at AS listed_at "
             + "FROM profile_places s JOIN profiles p ON p.id = s.profile_id ";
     private static final String VISIBLE = SELECT + "WHERE s.place_id = :place AND s.saved_at IS NOT NULL "
@@ -39,12 +36,12 @@ public class PlaceSaverQuery {
     private final NamedParameterJdbcTemplate jdbc;
 
     /** 저장 시각 내림차순, 같으면 프로필 ID 내림차순(문서). 커서 조건도 같은 순서의 행 비교다. */
-    public List<ListedProfile> findPage(UUID viewer, UUID place, Scope scope, SortKey after, int fetchSize) {
+    public List<ListedProfile> findPage(UUID viewer, UUID place, SaverScope scope, SortKey after, int fetchSize) {
         Map<String, Object> params = new HashMap<>();
         params.put("viewer", viewer);
         params.put("place", place);
         params.put("limit", fetchSize);
-        StringBuilder sql = new StringBuilder(scope == Scope.VISIBLE ? VISIBLE : FOLLOWING);
+        StringBuilder sql = new StringBuilder(scope == SaverScope.VISIBLE ? VISIBLE : FOLLOWING);
         if (after != null) {
             sql.append(" AND (s.saved_at, p.id) < (:afterAt, :afterId)");
             params.put("afterAt", after.listedAt().atOffset(ZoneOffset.UTC));

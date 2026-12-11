@@ -5,7 +5,7 @@ import com.plasurf.api.common.web.ApiPaths;
 import com.plasurf.api.common.web.CacheHeaders;
 import com.plasurf.api.common.web.MemberPrincipal;
 import com.plasurf.api.common.web.QueryParams;
-import com.plasurf.api.record.repository.PlaceSaverQuery.Scope;
+import com.plasurf.api.record.entity.SaverScope;
 import com.plasurf.api.record.service.PlaceSaverService;
 import com.plasurf.api.social.dto.ProfilePageResponse;
 import jakarta.servlet.http.HttpServletRequest;
@@ -31,7 +31,7 @@ public class PlaceSaversController {
     @GetMapping(ApiPaths.V1 + "/places/{placeId}/savers")
     public ResponseEntity<ProfilePageResponse> list(MemberPrincipal member, @PathVariable UUID placeId, HttpServletRequest request) {
         PageLimit limit = PageLimit.parse(QueryParams.single(request, "limit"));
-        Scope scope = PlaceSaverService.parseScope(QueryParams.single(request, "scope"));
+        SaverScope scope = SaverScope.parse(QueryParams.single(request, "scope"));
         String cursor = QueryParams.single(request, "cursor");
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, CacheHeaders.PRIVATE_NO_STORE)

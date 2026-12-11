@@ -103,12 +103,64 @@ class PlaceAudienceControllerTest {
         return other;
     }
 
+    /** 커서를 따라 끝까지 읽은 항목 ID */
+    private List<String> all(String path, int limit) throws Exception {
+        List<String> seen = new ArrayList<>();
+        String cursor = null;
+        do {
+            JsonNode page = ok(path + (path.contains("?") ? "&" : "?") + "limit=" + limit + (cursor == null ? "" : "&cursor=" + cursor));
+            seen.addAll(ids(page));
+            cursor = page.get("nextCursor").isNull() ? null : page.get("nextCursor").asString();
+        } while (cursor != null);
+        return seen;
+    }
+
+    /** 같은 시각의 항목이 ID 내림차순으로 놓이도록 정렬한 ID 목록 */
+    private static List<String> descending(List<UUID> ids) {
+        return ids.stream().map(UUID::toString).sorted(java.util.Comparator.reverseOrder()).toList();
+    }
+
     private static UUID max(UUID a, UUID b) {
         return a.toString().compareTo(b.toString()) > 0 ? a : b;
     }
 
     private static UUID min(UUID a, UUID b) {
         return a.toString().compareTo(b.toString()) > 0 ? b : a;
+    }
+
+    @Test
+    @DisplayName("같은 공개 범위 픽스처에서 세 목록의 전체 항목 수는 장소 상세의 savedProfileCount, followingSavedProfileCount, followingReviewCount와 같다")
+    void countsMatchDetail() throws Exception {
+        Instant t = NOW.minus(Duration.ofHours(1));
+        p.record(me, place).saved(t, null).visibility("PRIVATE").review(UUID.randomUUID(), 1, new BigDecimal("3.0"), "내 리뷰", List.of()).insert();
+        UUID designatedMe = followed();
+        f.follow(designatedMe, me, true);
+        List<UUID> authors = new ArrayList<>(List.of(followed(), followed(), designatedMe, followed(), followed(), f.member(), f.member(),
+                f.privateMember(), followed(), followed()));
+        String[] visibility = {"PUBLIC", "PRIVATE", "CLOSE_FRIENDS", "CLOSE_FRIENDS", "PUBLIC", "PUBLIC", "CLOSE_FRIENDS", "PUBLIC", "PUBLIC",
+                "PUBLIC"};
+        List<UUID> reviews = new ArrayList<>();
+        for (int i = 0; i < authors.size(); i++) {
+            UUID review = UUID.randomUUID();
+            p.record(authors.get(i), place).saved(t.minusSeconds(i), null).visibility(visibility[i])
+                    .review(review, 1, new BigDecimal("4.0"), "리뷰", List.of()).insert();
+            reviews.add(review);
+        }
+        p.restrictReview(reviews.get(4), authors.get(4));
+        f.block(authors.get(8), me);
+        f.restrict(authors.get(9), null);
+        UUID followedNotSaved = followed();
+        p.record(followedNotSaved, place).memo("저장하지 않은 기록").insert();
+
+        JsonNode viewer = ok("/places/" + place).get("viewer");
+        int visible = all("/places/" + place + "/savers", 3).size();
+        int followingSaved = all("/places/" + place + "/savers?scope=following", 3).size();
+        int followingReviews = all("/places/" + place + "/representative-reviews?scope=following", 3).size();
+
+        assertThat(List.of(visible, followingSaved, followingReviews)).as("목록 수가 0이나 전체로 뭉개지지 않았는지").containsExactly(5, 3, 2);
+        assertThat(visible).isEqualTo(viewer.get("savedProfileCount").asInt());
+        assertThat(followingSaved).isEqualTo(viewer.get("followingSavedProfileCount").asInt());
+        assertThat(followingReviews).isEqualTo(viewer.get("followingReviewCount").asInt());
     }
 
     @Nested
@@ -165,22 +217,20 @@ class PlaceAudienceControllerTest {
         }
 
         @Test
-        @DisplayName("다음 페이지는 커서로 이어 받고, 다른 scope나 다른 장소의 커서는 400 INVALID_CURSOR다")
+        @DisplayName("다음 페이지는 커서로 이어 받고(같은 저장 시각이 페이지 경계에 걸쳐도 빠지거나 겹치지 않음), 다른 scope나 다른 장소의 커서는 400 INVALID_CURSOR다")
         void pages() throws Exception {
-            List<UUID> savers = new ArrayList<>();
+            List<UUID> sameTime = new ArrayList<>();
             for (int i = 0; i < 3; i++) {
                 UUID saver = f.member();
-                saved(saver, T.minusSeconds(i), "PUBLIC");
-                savers.add(saver);
+                saved(saver, T, "PUBLIC");
+                sameTime.add(saver);
             }
-            List<String> seen = new ArrayList<>();
-            String cursor = null;
-            do {
-                JsonNode page = ok("/places/" + place + "/savers?limit=2" + (cursor == null ? "" : "&cursor=" + cursor));
-                seen.addAll(ids(page));
-                cursor = page.get("nextCursor").isNull() ? null : page.get("nextCursor").asString();
-            } while (cursor != null);
-            assertThat(seen).containsExactly(savers.stream().map(UUID::toString).toArray(String[]::new));
+            UUID older = f.member();
+            saved(older, T.minusSeconds(1), "PUBLIC");
+            List<String> expected = new ArrayList<>(descending(sameTime));
+            expected.add(older.toString());
+
+            assertThat(all("/places/" + place + "/savers", 2)).containsExactlyElementsOf(expected);
 
             String next = ok("/places/" + place + "/savers?limit=1").get("nextCursor").asString();
             f.assertError(get("/places/" + place + "/savers?scope=following&cursor=" + next), 400, "INVALID_CURSOR");
@@ -233,19 +283,18 @@ class PlaceAudienceControllerTest {
         }
 
         @Test
-        @DisplayName("지인 리뷰는 커서로 이어 받고, 다른 장소의 커서는 400 INVALID_CURSOR다")
+        @DisplayName("지인 리뷰는 커서로 이어 받고(같은 변경 시각이 페이지 경계에 걸쳐도 빠지거나 겹치지 않음), 다른 장소의 커서는 400 INVALID_CURSOR다")
         void pages() throws Exception {
-            List<String> reviews = new ArrayList<>();
+            List<UUID> sameTime = new ArrayList<>();
             for (int i = 0; i < 3; i++) {
-                reviews.add(reviewed(followed(), T.minusSeconds(i), "PUBLIC").toString());
+                sameTime.add(reviewed(followed(), T, "PUBLIC"));
             }
-            JsonNode first = ok("/places/" + place + "/representative-reviews?scope=following&limit=2");
-            String cursor = first.get("nextCursor").asString();
-            JsonNode second = ok("/places/" + place + "/representative-reviews?scope=following&limit=2&cursor=" + cursor);
+            UUID older = reviewed(followed(), T.minusSeconds(1), "PUBLIC");
+            List<String> expected = new ArrayList<>(descending(sameTime));
+            expected.add(older.toString());
 
-            assertThat(ids(first)).containsExactly(reviews.get(0), reviews.get(1));
-            assertThat(ids(second)).containsExactly(reviews.get(2));
-            assertThat(second.get("nextCursor").isNull()).isTrue();
+            assertThat(all("/places/" + place + "/representative-reviews?scope=following", 2)).containsExactlyElementsOf(expected);
+            String cursor = ok("/places/" + place + "/representative-reviews?scope=following&limit=2").get("nextCursor").asString();
             f.assertError(get("/places/" + p.place("다른 곳") + "/representative-reviews?scope=following&cursor=" + cursor), 400, "INVALID_CURSOR");
         }
 
