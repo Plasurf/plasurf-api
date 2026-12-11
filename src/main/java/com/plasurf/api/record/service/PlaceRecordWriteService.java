@@ -1,5 +1,7 @@
 package com.plasurf.api.record.service;
 
+import com.plasurf.api.common.web.MemberPrincipal;
+import com.plasurf.api.common.web.MemberPrincipalResolver;
 import com.plasurf.api.media.service.MediaAttachmentService;
 import com.plasurf.api.place.service.PlaceDetailPartsService;
 import com.plasurf.api.record.dto.PlaceRecordView;
@@ -27,6 +29,7 @@ public class PlaceRecordWriteService {
     private final PlaceRecordRepository placeRecordRepository;
     private final MediaAttachmentService mediaAttachmentService;
     private final MyPlaceRecordService myPlaceRecordService;
+    private final MemberPrincipalResolver memberPrincipalResolver;
     private final Clock clock;
 
     /**
@@ -36,23 +39,27 @@ public class PlaceRecordWriteService {
      *
      * 잠금 순서: 리뷰를 바꾸는 요청은 계정 행 → 이 장소 기록 행 → 관련 이미지 행(ID 오름차순)이다. 계정 행을 먼저 잠그는 이유는 계정 파기의
      * 잠금 순서와 맞추기 위해서다(data-model media, docs PR 25). 리뷰를 건드리지 않는 요청은 이미지를 바꾸지 않아 계정 행을 잠그지 않는다.
+     * 기록 행을 잠근 뒤 계정과 프로필을 인증 계층과 같은 규칙으로 다시 확인한다. 잠금을 기다리는 사이 탈퇴 처리가 시작되거나 프로필이 삭제됐으면
+     * 쓰기 전에 401 SESSION_UNAVAILABLE 또는 409 PROFILE_UNAVAILABLE로 끝난다(PR #66 리뷰).
      * 같은 장소 기록을 잠근 뒤 버전을 확인하므로, 같은 버전을 본 두 수정 중 먼저 커밋한 것만 성공하고 나중 것은 바뀐 버전을 보고 409다.
      *
      * 사진 연결에서 빠진 이미지는 연결 행을 바꾼 뒤 프로필 사진, 리뷰, 게시글 어디에도 연결이 없으면 DELETING으로 바꾸고 파일 삭제 작업을 등록한다.
      * 실제로 바뀐 값이 없으면 기록 수정 시각(목록 정렬 기준)을 올리지 않는다.
      *
      * @return 반영 뒤 현재 프로필의 전체 기록
-     * @throws com.plasurf.api.common.error.ApiException 404 NOT_FOUND, 409 REVIEW_CHANGED, 400 REVIEW_EMPTY, 400 VALIDATION_FAILED,
+     * @throws com.plasurf.api.common.error.ApiException 404 NOT_FOUND, 401 SESSION_UNAVAILABLE, 409 PROFILE_UNAVAILABLE, 409 REVIEW_CHANGED, 400 REVIEW_EMPTY, 400 VALIDATION_FAILED,
      *         409 MEDIA_NOT_READY
      */
     @Transactional
-    public PlaceRecordView patch(UUID profileId, UUID placeId, RecordPatch patch) {
+    public PlaceRecordView patch(MemberPrincipal member, UUID placeId, RecordPatch patch) {
+        UUID profileId = member.profileId();
         placeDetailPartsService.requireExists(placeId);
         Instant now = clock.instant();
         if (patch.review() != null) {
-            placeRecordRepository.lockAccountOf(profileId);
+            placeRecordRepository.lockAccount(member.accountId());
         }
         LockedPlaceRecord locked = placeRecordRepository.lock(profileId, placeId, now);
+        memberPrincipalResolver.recheck(member);
         PlaceRecordState current = locked.state();
         if (patch.review() != null) {
             current.requireReview(patch.review().expected());
@@ -62,7 +69,7 @@ public class PlaceRecordWriteService {
         List<UUID> nextPhotos = next.review() == null ? List.of() : next.review().photoIds();
         List<UUID> removed = current.photosRemovedBy(next);
         if (photosChanged) {
-            mediaAttachmentService.lockForRelink(profileId, nextPhotos, removed, now);
+            mediaAttachmentService.lockForRelink(profileId, nextPhotos, removed);
         }
         if (!next.equals(current)) {
             placeRecordRepository.save(locked.rowId(), next, now);

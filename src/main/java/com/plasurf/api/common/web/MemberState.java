@@ -19,15 +19,20 @@ record MemberState(String accountStatus, long authVersion, UUID profileAccountId
      * 다른 계정 프로필은 삭제됐어도 401이다. 409를 주면 남의 프로필이 삭제됐는지 드러난다.
      */
     MemberPrincipal toPrincipal(VerifiedAccessToken token) {
-        if (!"ACTIVE".equals(accountStatus) || authVersion != token.authVersion()) {
+        requireUsable(token.accountId(), token.authVersion());
+        return new MemberPrincipal(token.accountId(), token.sessionId(), token.profileId(), token.authVersion());
+    }
+
+    /** 토큰의 계정과 인증 버전으로 판정한다. 요청 처음과 잠근 뒤 다시 확인할 때(MemberPrincipalResolver.recheck) 같은 규칙을 쓴다. */
+    void requireUsable(UUID tokenAccountId, long tokenAuthVersion) {
+        if (!"ACTIVE".equals(accountStatus) || authVersion != tokenAuthVersion) {
             throw new ApiException(ErrorCode.SESSION_UNAVAILABLE);
         }
-        if (!token.accountId().equals(profileAccountId)) {
+        if (!tokenAccountId.equals(profileAccountId)) {
             throw new ApiException(ErrorCode.AUTHENTICATION_REQUIRED);
         }
         if (!"ACTIVE".equals(profileStatus)) {
             throw new ApiException(ErrorCode.PROFILE_UNAVAILABLE);
         }
-        return new MemberPrincipal(token.accountId(), token.sessionId(), token.profileId(), token.authVersion());
     }
 }

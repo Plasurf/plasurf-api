@@ -42,6 +42,6 @@ public class MyPlaceRecordController {
     public ResponseEntity<PlaceRecordView> patch(MemberPrincipal member, @PathVariable UUID placeId, @RequestBody JsonNode body) {
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, CacheHeaders.PRIVATE_NO_STORE)
-                .body(placeRecordWriteService.patch(member.profileId(), placeId, RecordPatchRequest.parse(body)));
+                .body(placeRecordWriteService.patch(member, placeId, RecordPatchRequest.parse(body)));
     }
 }

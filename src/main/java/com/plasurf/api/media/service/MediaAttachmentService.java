@@ -2,9 +2,11 @@ package com.plasurf.api.media.service;
 
 import com.plasurf.api.media.entity.AttachCandidate;
 import com.plasurf.api.media.repository.MediaAttachmentRepository;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -24,16 +26,19 @@ import org.springframework.stereotype.Service;
 public class MediaAttachmentService {
 
     private final MediaAttachmentRepository mediaAttachmentRepository;
+    private final Clock clock;
 
     /**
      * @param attach 연결 뒤 남을 이미지 전부(이미 연결돼 있던 것 포함)
      * @param detach 연결이 끊기는 이미지
      * @throws com.plasurf.api.common.error.ApiException 400 VALIDATION_FAILED, 409 MEDIA_NOT_READY
      */
-    public void lockForRelink(UUID ownerProfileId, List<UUID> attach, List<UUID> detach, Instant now) {
+    public void lockForRelink(UUID ownerProfileId, List<UUID> attach, List<UUID> detach) {
         Set<UUID> all = new LinkedHashSet<>(attach);
         all.addAll(detach);
-        AttachCandidate.requireAttachable(attach, mediaAttachmentRepository.lock(all), ownerProfileId, now);
+        Map<UUID, AttachCandidate> locked = mediaAttachmentRepository.lock(all);
+        // 미첨부 기한은 잠근 뒤 읽은 시각으로 판정한다. 요청 처음 시각을 쓰면 잠금을 기다리는 사이 기한이 지난 이미지를 연결할 수 있다(PR #66 리뷰).
+        AttachCandidate.requireAttachable(attach, locked, ownerProfileId, clock.instant());
         mediaAttachmentRepository.markAttached(attach);
     }
 

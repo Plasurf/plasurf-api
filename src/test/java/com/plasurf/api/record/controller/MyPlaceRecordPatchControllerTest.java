@@ -61,6 +61,9 @@ class MyPlaceRecordPatchControllerTest {
     @Autowired
     AccessTokenIssuer issuer;
 
+    @Autowired
+    FixedTestClock.Adjustable clock;
+
     private SocialFixture f;
     private PlaceFixture p;
     private UUID me;
@@ -77,6 +80,7 @@ class MyPlaceRecordPatchControllerTest {
 
     @AfterEach
     void tearDown() {
+        clock.reset();
         p.clear(f);
     }
 
@@ -709,6 +713,113 @@ class MyPlaceRecordPatchControllerTest {
                 pool.shutdownNow();
             }
             assertThat(row().get("review")).isEqualTo("잠금 뒤");
+        }
+
+        /**
+         * 가설: 인증을 통과한 뒤 잠금을 기다리는 사이에 계정이나 프로필을 쓸 수 없게 되어도, 잠근 뒤 다시 확인하지 않으면 그대로 쓴다.
+         * 다른 트랜잭션이 계정 행(리뷰 변경)이나 기록 행(리뷰 외 변경)을 쥔 채 상태를 바꾸고 커밋하면, 기다리던 요청은 인증 계층과 같은
+         * 오류로 끝나고 아무것도 쓰지 않아야 한다.
+         */
+        @Test
+        @DisplayName("리뷰 변경이 계정 잠금을 기다리는 사이 계정이 탈퇴 처리 중이 되면 401 SESSION_UNAVAILABLE이고 아무것도 쓰지 않는다")
+        void accountLeftWhileWaitingForReview() throws Exception {
+            UUID review = existingReview(List.of());
+
+            HttpResponse<String> res = whileHolding(ACCOUNT_LOCK, me, review(expected(review, 3), "{\"text\":\"쓰면 안 됨\"}"),
+                    "UPDATE accounts SET status = 'PURGING', withdrawal_requested_at = now(), purge_after = now() "
+                            + "WHERE id = (SELECT account_id FROM profiles WHERE id = ?)");
+
+            f.assertError(res, 401, "SESSION_UNAVAILABLE");
+            assertThat(row().get("review")).isEqualTo("원래");
+            assertThat(row().get("review_version")).isEqualTo(3L);
+        }
+
+        @Test
+        @DisplayName("리뷰 변경이 계정 잠금을 기다리는 사이 프로필이 삭제되면 409 PROFILE_UNAVAILABLE이고 아무것도 쓰지 않는다")
+        void profileDeletedWhileWaitingForReview() throws Exception {
+            UUID review = existingReview(List.of());
+
+            HttpResponse<String> res = whileHolding(ACCOUNT_LOCK, me, review(expected(review, 3), "{\"text\":\"쓰면 안 됨\"}"),
+                    "UPDATE profiles SET status = 'DELETED', is_default = false, username = NULL, nickname = NULL, visibility = NULL, "
+                            + "deleted_at = now() WHERE id = ?");
+
+            f.assertError(res, 409, "PROFILE_UNAVAILABLE");
+            assertThat(row().get("review")).isEqualTo("원래");
+        }
+
+        @Test
+        @DisplayName("리뷰 외 변경이 기록 잠금을 기다리는 사이 계정이 탈퇴 처리 중이 되면 401 SESSION_UNAVAILABLE이고 아무것도 쓰지 않는다")
+        void accountLeftWhileWaitingForRecord() throws Exception {
+            existingReview(List.of());
+
+            HttpResponse<String> res = whileHolding(RECORD_LOCK, me, "{\"memo\":\"쓰면 안 됨\"}",
+                    "UPDATE accounts SET status = 'PURGING', withdrawal_requested_at = now(), purge_after = now() "
+                            + "WHERE id = (SELECT account_id FROM profiles WHERE id = ?)");
+
+            f.assertError(res, 401, "SESSION_UNAVAILABLE");
+            assertThat(row().get("memo")).isEqualTo("메모");
+        }
+
+        private static final String ACCOUNT_LOCK = "SELECT a.id FROM accounts a JOIN profiles p ON p.account_id = a.id WHERE p.id = ? FOR UPDATE OF a";
+        private static final String RECORD_LOCK = "SELECT id FROM profile_places WHERE profile_id = ? FOR UPDATE";
+
+        /**
+         * 다른 트랜잭션에서 lockSql로 행을 잠근 채 요청을 보내 기다리게 하고, 같은 트랜잭션에서 change를 실행해 커밋한 뒤 응답을 돌려준다.
+         * 두 SQL 모두 첫 번째 인자로 profile을 받는다.
+         */
+        private HttpResponse<String> whileHolding(String lockSql, UUID profile, String body, String change) throws Exception {
+            String token = f.bearer(me);
+            ExecutorService pool = Executors.newSingleThreadExecutor();
+            try (Connection other = Objects.requireNonNull(PostgresTestDatabase.migrateJdbc().getDataSource()).getConnection()) {
+                other.setAutoCommit(false);
+                try (PreparedStatement lock = other.prepareStatement(lockSql)) {
+                    lock.setObject(1, profile);
+                    lock.executeQuery().close();
+                }
+                Future<HttpResponse<String>> waiting = pool.submit(() -> patch(token, place.toString(), body));
+                assertThatThrownBy(() -> waiting.get(2, TimeUnit.SECONDS)).as("잠금을 기다려야 한다").isInstanceOf(TimeoutException.class);
+                try (PreparedStatement update = other.prepareStatement(change)) {
+                    update.setObject(1, profile);
+                    assertThat(update.executeUpdate()).isEqualTo(1);
+                }
+                other.commit();
+                return waiting.get(30, TimeUnit.SECONDS);
+            } finally {
+                pool.shutdownNow();
+            }
+        }
+
+        /**
+         * 가설: 미첨부 기한을 이미지 잠금 전에 읽은 시각으로 판정하면, 잠금을 기다리는 사이 기한이 지난 이미지를 연결할 수 있다.
+         * 이미지 행을 다른 트랜잭션이 쥔 동안 시계를 기한 뒤로 옮기고 놓으면, 기다리던 요청은 409여야 한다.
+         */
+        @Test
+        @DisplayName("이미지 잠금을 기다리는 사이 미첨부 기한이 지나면 409 MEDIA_NOT_READY이고 연결하지 않는다")
+        void unattachedExpiresWhileWaiting() throws Exception {
+            UUID media = p.media(me, "READY", NOW.plusSeconds(60));
+            String token = f.bearer(me);
+            ExecutorService pool = Executors.newSingleThreadExecutor();
+            HttpResponse<String> res;
+            try (Connection other = Objects.requireNonNull(PostgresTestDatabase.migrateJdbc().getDataSource()).getConnection()) {
+                other.setAutoCommit(false);
+                try (PreparedStatement lock = other.prepareStatement("SELECT id FROM media WHERE id = ? FOR UPDATE")) {
+                    lock.setObject(1, media);
+                    lock.executeQuery().close();
+                }
+                Future<HttpResponse<String>> waiting = pool.submit(() -> patch(token, place.toString(),
+                        review("null", "{\"photoIds\":[\"" + media + "\"]}")));
+                assertThatThrownBy(() -> waiting.get(2, TimeUnit.SECONDS)).as("잠금을 기다려야 한다").isInstanceOf(TimeoutException.class);
+                clock.set(NOW.plusSeconds(61));
+                other.rollback();
+                res = waiting.get(30, TimeUnit.SECONDS);
+            } finally {
+                pool.shutdownNow();
+                clock.reset();
+            }
+
+            f.assertError(res, 409, "MEDIA_NOT_READY");
+            assertThat(row()).isNull();
+            assertThat(p.mediaRow(media).get("unattached_expires_at")).isNotNull();
         }
 
         private List<HttpResponse<String>> concurrently(List<Callable<HttpResponse<String>>> calls) throws Exception {

@@ -62,11 +62,23 @@ public class MemberPrincipalResolver implements HandlerMethodArgumentResolver {
             throw new ApiException(ErrorCode.AUTHENTICATION_REQUIRED);
         }
         VerifiedAccessToken token = verifier.verify(header.substring(BEARER.length()), clock.instant());
+        return state(token.accountId(), token.profileId()).toPrincipal(token);
+    }
+
+    /**
+     * 요청 처음에 확인한 계정과 프로필을 같은 규칙으로 다시 확인한다. 잠금을 기다리는 사이 탈퇴 처리나 프로필 삭제가 끝났을 수 있는 쓰기가,
+     * 잠금을 얻은 뒤 쓰기 전에 부른다. 오류는 요청 처음과 같다(계정 401 SESSION_UNAVAILABLE, 프로필 409 PROFILE_UNAVAILABLE, 계정 없음 401).
+     * 부르는 쪽 트랜잭션 안에서 읽는다. READ COMMITTED에서 이 문장은 잠금을 얻기 전에 커밋된 변경을 본다.
+     */
+    public void recheck(MemberPrincipal principal) {
+        state(principal.accountId(), principal.profileId()).requireUsable(principal.accountId(), principal.authVersion());
+    }
+
+    private MemberState state(UUID accountId, UUID profileId) {
         return jdbc.query(STATE_SQL, (rs, row) -> new MemberState(rs.getString(1), rs.getLong(2), rs.getObject(3, UUID.class), rs.getString(4)),
-                        token.profileId(), token.accountId())
+                        profileId, accountId)
                 .stream()
                 .findFirst()
-                .orElseThrow(() -> new ApiException(ErrorCode.AUTHENTICATION_REQUIRED))
-                .toPrincipal(token);
+                .orElseThrow(() -> new ApiException(ErrorCode.AUTHENTICATION_REQUIRED));
     }
 }

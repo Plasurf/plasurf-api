@@ -37,17 +37,19 @@ public class PlaceRecordRepository {
     private static final String INSERT_PHOTO = "INSERT INTO profile_place_photos (profile_place_id, media_id, position) VALUES (?, ?, ?)";
 
     /**
-     * 현재 프로필의 계정 행. NO KEY UPDATE로도 계정 파기와 탈퇴의 계정 잠금(FOR UPDATE 또는 NO KEY UPDATE)과 부딪히고,
+     * 토큰의 계정 행. NO KEY UPDATE로도 계정 파기와 탈퇴의 계정 잠금(FOR UPDATE 또는 NO KEY UPDATE)과 부딪히고,
      * 계정을 FK로 참조하는 다른 행 쓰기(KEY SHARE)는 막지 않는다.
      */
-    private static final String LOCK_ACCOUNT = "SELECT a.id FROM accounts a JOIN profiles p ON p.account_id = a.id WHERE p.id = ? "
-            + "FOR NO KEY UPDATE OF a";
+    private static final String LOCK_ACCOUNT = "SELECT id FROM accounts WHERE id = ? FOR NO KEY UPDATE";
 
     private final JdbcTemplate jdbc;
 
-    /** 리뷰 사진을 바꿀 수 있는 변경에서 기록 행보다 먼저 부른다(잠금 순서는 PlaceRecordWriteService.patch). */
-    public void lockAccountOf(UUID profileId) {
-        jdbc.queryForObject(LOCK_ACCOUNT, UUID.class, profileId);
+    /**
+     * 리뷰 사진을 바꿀 수 있는 변경에서 기록 행보다 먼저 부른다(잠금 순서는 PlaceRecordWriteService.patch).
+     * 행이 없어도 예외를 내지 않는다. 계정이 없거나 쓸 수 없는지는 잠근 뒤의 다시 확인이 인증 계층과 같은 오류로 판정한다.
+     */
+    public void lockAccount(UUID accountId) {
+        jdbc.queryForList(LOCK_ACCOUNT, UUID.class, accountId);
     }
 
     /** 현재 프로필의 이 장소 기록을 잠근다. 없으면 기본값 행을 만들고 잠근다. */
