@@ -120,6 +120,7 @@ class SmtpEmailCodeSenderTest {
                 .containsEntry("mail.smtp.starttls.enable", "false")
                 .containsEntry("mail.smtp.starttls.required", "false")
                 .containsEntry("mail.smtp.ssl.checkserveridentity", "true")
+                .containsEntry("mail.smtp.quitwait", "false")
                 .containsEntry("mail.debug", "false");
     }
 
@@ -139,6 +140,23 @@ class SmtpEmailCodeSenderTest {
     @DisplayName("접수 응답을 받은 뒤 연결이 끊겨도 접수다")
     void acceptedWhenDisconnectedAfterReply() throws IOException {
         assertThat(deliverTo(Behavior.ACCEPT_THEN_DISCONNECT)).isEqualTo(EmailSendResult.ACCEPTED);
+    }
+
+    @Test
+    @DisplayName("접수 응답 뒤 서버가 QUIT에 답하지 않아도 기다리지 않고 접수다")
+    void acceptedWithoutWaitingForQuitReply() throws IOException {
+        try (FakeSmtpServer server = new FakeSmtpServer(Behavior.ACCEPT_THEN_IGNORE_QUIT)) {
+            // 설정 파일의 값을 그대로 쓴다(SMTP 읽기 제한 5초). 발송 대기는 그보다 짧은 2초로 둔다.
+            JavaMailSenderImpl smtp = new JavaMailSenderImpl();
+            smtp.setHost("localhost");
+            smtp.setPort(server.port());
+            smtp.setJavaMailProperties(mailSender.getJavaMailProperties());
+            EmailCodeDelivery delivery = new EmailCodeDelivery(Optional.of(sender(smtp)), Duration.ofSeconds(2));
+
+            EmailSendResult result = delivery.deliver("user@example.com", "123456");
+
+            assertThat(result).isEqualTo(EmailSendResult.ACCEPTED);
+        }
     }
 
     @Test

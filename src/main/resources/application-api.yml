@@ -54,3 +54,5 @@ spring:
           connectiontimeout: ${PLASURF_SMTP_TIMEOUT_MILLIS:5000}
           timeout: ${PLASURF_SMTP_TIMEOUT_MILLIS:5000}
           writetimeout: ${PLASURF_SMTP_TIMEOUT_MILLIS:5000}
+          # QUIT 응답을 기다리지 않는다. 기다리면 접수가 끝난 메일도 발송 대기 제한을 넘겨 접수 미확인으로 기록될 수 있다.
+          quitwait: false

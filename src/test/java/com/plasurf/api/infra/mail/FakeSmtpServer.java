@@ -15,6 +15,7 @@ class FakeSmtpServer implements AutoCloseable {
 
     enum Behavior {
         ACCEPT_THEN_DISCONNECT,
+        ACCEPT_THEN_IGNORE_QUIT,
         DISCONNECT_AFTER_DATA,
         SILENT_AFTER_DATA,
         REJECT_AFTER_DATA,
@@ -61,9 +62,14 @@ class FakeSmtpServer implements AutoCloseable {
                     reply(out, "550 no such user");
                 } else if (line.equals("DATA")) {
                     reply(out, "354 go ahead");
-                    while (!".".equals(in.readLine())) {
-                        // 본문은 버린다.
-                    }
+                    String body;
+                    do {
+                        body = in.readLine();
+                        if (body == null) {
+                            // 본문 끝(.)을 보내기 전에 클라이언트가 끊었다.
+                            return;
+                        }
+                    } while (!".".equals(body));
                     if (behavior == Behavior.DISCONNECT_AFTER_DATA) {
                         return;
                     }
@@ -75,6 +81,9 @@ class FakeSmtpServer implements AutoCloseable {
                     if (behavior == Behavior.ACCEPT_THEN_DISCONNECT) {
                         return;
                     }
+                } else if (line.equals("QUIT") && behavior == Behavior.ACCEPT_THEN_IGNORE_QUIT) {
+                    // 답하지 않고 연결도 닫지 않는다. 클라이언트가 끊을 때까지 읽는다.
+                    continue;
                 } else {
                     reply(out, "250 ok");
                 }
