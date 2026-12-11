@@ -22,6 +22,10 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
     runtimeOnly 'org.postgresql:postgresql'
+    // 인증 코드 메일 SMTP 발송(infra/mail/SmtpEmailCodeSender)
+    implementation 'org.springframework.boot:spring-boot-starter-mail'
+    // SMTP 응답 코드를 읽는 예외 타입을 쓴다. 버전은 Spring Boot BOM이 정한다.
+    implementation 'org.eclipse.angus:angus-mail'
     // 회원 비밀번호 Argon2id. Argon2PasswordEncoder가 Bouncy Castle의 구현을 쓴다.
     // 근거: plasurf-docs design/authentication.md "비밀번호 설정과 재설정". Bouncy Castle은 Boot BOM에 없어 버전을 적는다.
     implementation 'org.springframework.security:spring-security-crypto'

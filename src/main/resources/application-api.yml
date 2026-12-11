@@ -22,8 +22,44 @@ plasurf:
   # 운영 값은 Secret Manager, 로컬 값은 .env(.env.example). 근거: auth/service/LoginThrottleDigester
   login-throttle-hmac-key: ${PLASURF_LOGIN_THROTTLE_HMAC_KEY}
   mail:
-    # 쓸 메일 발송기. fake면 보내지 않고 메모리에만 둔다(로컬). 값이 없으면 발송이 늘 503으로 실패한다.
-    # 운영 발송기(SES)는 별도 작업이다. 근거: infra/mail/InMemoryEmailCodeSender
+    # 쓸 메일 발송기. smtp면 spring.mail의 서버로 보내고(로컬 Mailpit, 운영 발송 서비스는 배포 때 설정한다), fake면 보내지 않고 메모리에만 둔다(테스트).
+    # 값이 없으면 발송이 늘 503으로 실패한다. 근거: infra/mail/SmtpEmailCodeSender
     sender: ${PLASURF_MAIL_SENDER:}
     # 메일 발송 접수를 기다리는 시간. 문서에 값이 없어 정했다(2026-12-10, C3). 근거: infra/mail/EmailCodeDelivery
     send-timeout: ${PLASURF_MAIL_SEND_TIMEOUT:5s}
+    from: ${PLASURF_MAIL_FROM:no-reply@plasurf.com}
+
+spring:
+  # plasurf.mail.sender=smtp일 때 쓰는 SMTP 서버. 운영 비밀번호는 Secret Manager, 로컬 값은 .env(.env.example).
+  mail:
+    host: ${PLASURF_SMTP_HOST:}
+    port: ${PLASURF_SMTP_PORT:587}
+    # 사용자명이 비어 있으면 SMTP 인증을 하지 않는다.
+    username: ${PLASURF_SMTP_USERNAME:}
+    password: ${PLASURF_SMTP_PASSWORD:}
+    properties:
+      mail:
+        # 본문에 인증 코드가 있어 프로토콜 로그를 끈다.
+        debug: false
+        smtp:
+          # 서버 인증서의 호스트명을 대조한다. 다른 호스트의 인증서로는 자격 증명과 코드를 보내지 않는다.
+          ssl:
+            checkserveridentity: true
+          # 기본값은 켬이다. 설정을 빠뜨려도 비밀번호와 코드가 평문으로 나가지 않게 한다. Mailpit은 TLS가 없어 로컬에서만 끈다.
+          # required도 같이 둔다. enable만 켜면 서버가 STARTTLS를 알리지 않을 때 평문으로 보낸다.
+          starttls:
+            enable: ${PLASURF_SMTP_STARTTLS:true}
+            required: ${PLASURF_SMTP_STARTTLS:true}
+          # 연결, 읽기, 쓰기 시간 제한(밀리초). EmailCodeDelivery가 기다리기를 그만둬도 소켓이 끝없이 붙잡히지 않게 한다.
+          connectiontimeout: ${PLASURF_SMTP_TIMEOUT_MILLIS:5000}
+          timeout: ${PLASURF_SMTP_TIMEOUT_MILLIS:5000}
+          writetimeout: ${PLASURF_SMTP_TIMEOUT_MILLIS:5000}
+          # QUIT 응답을 기다리지 않는다. 기다리면 접수가 끝난 메일도 발송 대기 제한을 넘겨 접수 미확인으로 기록될 수 있다.
+          quitwait: false
+
+logging:
+  level:
+    # Angus Mail은 mail.debug와 별개로 java.util.logging에도 SMTP 대화(받는 주소, 본문의 코드)와 주소 목록을 남긴다.
+    # 루트나 상위 패키지의 로그 수준을 올려도 꺼진 채로 둔다. 근거: plasurf-docs infrastructure/operations.md "로그"
+    org.eclipse.angus.mail.smtp: "OFF"
+    org.eclipse.angus.mail.smtp.protocol: "OFF"
