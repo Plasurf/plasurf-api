@@ -67,12 +67,19 @@ public record MyPlaceRecordFilter(RecordView view, VisitStatus visitStatus, Reco
         throw invalid();
     }
 
-    /** 앞뒤 공백 제거(탭, 줄바꿈 포함) → NFC. product-policy "공통 입력 기준"과 같은 순서다. */
+    /**
+     * 앞뒤 공백 제거(탭, 줄바꿈 포함) → NFC. product-policy "공통 입력 기준"과 같은 순서다.
+     * 널 문자(U+0000)는 400이다. 공백 제거와 NFC를 그대로 통과하는데 PostgreSQL text 파라미터가 받지 못해 쿼리에서 500이 났다
+     * ("invalid byte sequence for encoding UTF8: 0x00", PR #59 리뷰, 2026-12-11 재현). 닉네임 정리(Profile.normalizeNickname)와 같은 기준이다.
+     */
     private static String placeNameOf(String q) {
         if (q == null) {
             return null;
         }
         String normalized = Normalizer.normalize(q.strip(), Normalizer.Form.NFC);
+        if (normalized.indexOf('\u0000') >= 0) {
+            throw invalid();
+        }
         return normalized.isEmpty() ? null : normalized;
     }
 

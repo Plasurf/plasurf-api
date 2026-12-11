@@ -67,6 +67,13 @@ class MyPlaceRecordFilterTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"\u0000", "a\u0000", "\u0000b", " \u0000 ", "카\u0000페"})
+    @DisplayName("검색어에 널 문자가 있으면 위치와 관계없이 400 VALIDATION_FAILED")
+    void rejectsNulInPlaceName(String q) {
+        assertValidationFailed(() -> MyPlaceRecordFilter.parse("all", null, null, q));
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"", "SAVED", "Saved", "mine", "saved,all"})
     @DisplayName("view가 정한 값이 아니면 400 VALIDATION_FAILED")
     void rejectsView(String view) {

@@ -597,6 +597,20 @@ class MyPlaceRecordsControllerTest {
             }
         }
 
+        /**
+         * 널 문자는 공백 제거와 NFC를 그대로 통과하지만 PostgreSQL text 값에 넣을 수 없어 쿼리 실행에서 500이 났다(PR #59 리뷰).
+         * 앞뒤 공백 사이에 있어도 지워지지 않는다.
+         */
+        @Test
+        @DisplayName("q에 널 문자가 있으면 위치와 관계없이 400 VALIDATION_FAILED")
+        void rejectsNulInQ() throws Exception {
+            row(insertPlace("성수 카페", "OPERATING")).saved(NOW, null).insert();
+
+            for (String q : List.of("%00", "a%00", "%00b", "%E1%84%8E%00%E1%85%A1", "%20%00%20")) {
+                assertError(get(bearer(me), "view=all&q=" + q), 400, "VALIDATION_FAILED");
+            }
+        }
+
         @Test
         @DisplayName("q를 여러 번 보내면 400 VALIDATION_FAILED")
         void rejectsRepeatedQ() throws Exception {
