@@ -16,3 +16,6 @@ plasurf:
   access-token-signing-key: test-only-access-token-signing-key-000000
   # 로그인 실패 집계 HMAC 키. 32바이트 이상. 테스트 전용 값이다.
   login-throttle-hmac-key: test-only-login-throttle-hmac-key-00000000
+  # 공용 장소 사진 URL의 기준 주소(BaseUrlPlacePhotoUrls). 운영 기본값은 비어 있어 photo가 null이지만, 테스트는 주소 모양을 확인하려고 둔다.
+  # 테스트 클래스별 프로퍼티로 바꾸지 않는다. 설정이 달라지면 Spring 컨텍스트가 하나 더 생긴다(support/FixedTestClock).
+  place-photo-base-url: https://photos.test.invalid/media/

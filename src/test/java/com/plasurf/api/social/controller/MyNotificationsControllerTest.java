@@ -3,16 +3,15 @@ package com.plasurf.api.social.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.plasurf.api.common.token.AccessTokenIssuer;
+import com.plasurf.api.support.FixedTestClock;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.sql.Timestamp;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -24,10 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -38,11 +34,11 @@ import tools.jackson.databind.json.JsonMapper;
  *       design/api/openapi/member/social.yaml listNotifications, NotificationPage, Notification, common.yaml InvalidPage
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@Import({PostgresTestDatabase.class, MyNotificationsControllerTest.TestBeans.class})
+@Import({PostgresTestDatabase.class, FixedTestClock.class})
 @DisplayName("알림 목록 API")
 class MyNotificationsControllerTest {
 
-    static final Instant NOW = Instant.parse("2026-12-11T03:00:00Z");
+    static final Instant NOW = FixedTestClock.NOW;
     private static final String NOTIFICATIONS = "/api/v1/me/notifications";
 
     @Value("${local.server.port}")
@@ -61,15 +57,6 @@ class MyNotificationsControllerTest {
     private UUID meAccount;
     private UUID me;
     private UUID admin;
-
-    @TestConfiguration(proxyBeanMethods = false)
-    static class TestBeans {
-        @Bean
-        @Primary
-        Clock fixedClock() {
-            return Clock.fixed(NOW, ZoneOffset.UTC);
-        }
-    }
 
     @BeforeEach
     void setUp() {

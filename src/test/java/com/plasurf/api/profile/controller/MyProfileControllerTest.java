@@ -3,16 +3,15 @@ package com.plasurf.api.profile.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.plasurf.api.common.token.AccessTokenIssuer;
+import com.plasurf.api.support.FixedTestClock;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.sql.Timestamp;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,10 +22,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -38,11 +34,11 @@ import tools.jackson.databind.json.JsonMapper;
  *       design/api/openapi/member/profiles.yaml getMyProfile, MyProfile, policies/product-policy.md "저장 수와 관계 수"
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@Import({PostgresTestDatabase.class, MyProfileControllerTest.TestBeans.class})
+@Import({PostgresTestDatabase.class, FixedTestClock.class})
 @DisplayName("내 프로필 조회 API")
 class MyProfileControllerTest {
 
-    static final Instant NOW = Instant.parse("2026-12-11T03:00:00Z");
+    static final Instant NOW = FixedTestClock.NOW;
     private static final String PROFILE = "/api/v1/me/profile";
 
     @Value("${local.server.port}")
@@ -60,15 +56,6 @@ class MyProfileControllerTest {
 
     /** 볼 수 없는 상대가 되는 이유 */
     enum Hidden { DELETED_PROFILE, WITHDRAWAL_PENDING_ACCOUNT, RESTRICTED_PROFILE, BLOCKED_BY_ME, BLOCKED_ME }
-
-    @TestConfiguration(proxyBeanMethods = false)
-    static class TestBeans {
-        @Bean
-        @Primary
-        Clock fixedClock() {
-            return Clock.fixed(NOW, ZoneOffset.UTC);
-        }
-    }
 
     @BeforeEach
     void setUp() {
