@@ -41,4 +41,10 @@ class MutualFollowCandidateTest {
         assertThatThrownBy(() -> new SortKey(0, ID)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new SortKey(-1, ID)).isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    @DisplayName("정렬 키의 프로필 ID가 null이면 거절한다")
+    void sortKeyRejectsNullId() {
+        assertThatThrownBy(() -> new SortKey(1, null)).isInstanceOf(IllegalArgumentException.class);
+    }
 }

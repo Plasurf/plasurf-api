@@ -28,7 +28,15 @@ public record MutualFollowCandidate(UUID profileId, int mutualCount) {
      */
     public record SortKey(int mutualCount, UUID id) {
 
+        /**
+         * id null 거부: 지금은 CursorCodec이 키의 null 필드를 먼저 거절한다(FAIL_ON_NULL_CREATOR_PROPERTIES). 그 설정을 빼 보니
+         * {"mutualCount":1,"id":null} 커서가 200 빈 페이지로 나갔다(SQL 행 비교가 NULL. 2026-12-11 확인, PR #57 리뷰).
+         * 코덱 설정에만 기대지 않고 키가 스스로 막는다.
+         */
         public SortKey {
+            if (id == null) {
+                throw new IllegalArgumentException("정렬 키의 프로필 ID가 없다");
+            }
             if (mutualCount < 1) {
                 throw new IllegalArgumentException("겹지인 수는 1 이상이다");
             }

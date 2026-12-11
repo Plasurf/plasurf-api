@@ -468,6 +468,17 @@ class ProfileRecommendationControllerTest {
             String after = "{\"mutualCount\":2,\"id\":\"" + id(5) + "\"}";
             JsonNode items = json.readTree(get(bearer(me), "cursor=" + envelope(ROUTE, after)).body()).get("items");
 
+        /** PR #57 리뷰: 키의 id가 null이면 SQL 행 비교가 NULL이 되어 빈 페이지가 200으로 나갈 수 있다. 누락과 명시적 null을 따로 본다. */
+        @Test
+        @DisplayName("정렬 키의 id가 null로 적혀 있거나 빠지면 400 INVALID_CURSOR")
+        void rejectsNullOrMissingId() throws Exception {
+            String nullId = envelope(ROUTE, "{\"mutualCount\":1,\"id\":null}");
+            String missingId = envelope(ROUTE, "{\"mutualCount\":1}");
+
+            assertError(get(bearer(me), "cursor=" + nullId), 400, "INVALID_CURSOR");
+            assertError(get(bearer(me), "cursor=" + missingId), 400, "INVALID_CURSOR");
+        }
+
             assertThat(ids(items)).containsExactly(smaller, fewer);
         }
     }
