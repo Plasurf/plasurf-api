@@ -20,7 +20,7 @@ import org.springframework.stereotype.Repository;
  * 판정 조각은 추천 프로필과 같은 ProfileViewSql이다. 숨김(삭제, 계정 비활성, 노출 제한)은 VisibleProfileSql.available로 거른다.
  * visibleTo가 아닌 이유: 차단 관계의 프로필은 404가 아니라 기본 정보만 준다.
  * 차단 관계면 bio와 visibility는 NULL, 두 canView는 거짓, 관계 수는 NULL이다(listsVisibleTo가 차단이면 거짓).
- * version은 신고용 콘텐츠 버전(profiles.content_version)이다. 문서가 차단 관계에서 비우라고 한 값에 version은 없어 그대로 준다.
+ * version은 신고용 콘텐츠 버전(profiles.content_version)이다. 차단 관계에서도 그대로 준다(design/api/profiles.md "다른 프로필 조회", plasurf-docs PR #23).
  */
 @Repository
 @RequiredArgsConstructor
