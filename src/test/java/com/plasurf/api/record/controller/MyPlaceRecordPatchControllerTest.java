@@ -1,0 +1,609 @@
+package com.plasurf.api.record.controller;
+
+import static com.plasurf.api.social.controller.SocialFixture.NOW;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.plasurf.api.common.token.AccessTokenIssuer;
+import com.plasurf.api.social.controller.SocialFixture;
+import com.plasurf.api.support.FixedTestClock;
+import com.plasurf.api.support.PostgresTestDatabase;
+import java.math.BigDecimal;
+import java.net.http.HttpResponse;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * 내 장소 기록 변경을 실제 DB와 HTTP로 확인한다. 실패한 요청은 응답과 함께 DB가 그대로인지 본다.
+ * 기준: plasurf-docs design/api/places-and-records.md "내 장소 기록 변경", "변경 요청 필드", "리뷰 쓰기·수정·삭제"(PR 20 = 0b6874c),
+ *       design/api/openapi/member/records.yaml patchMyPlaceRecord, RecordPatch, ReviewPatch, ExistingReviewVersion,
+ *       design/data-model.md profile_places, profile_place_photos, media, policies/product-policy.md "공통 입력 기준"
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import({PostgresTestDatabase.class, FixedTestClock.class})
+@DisplayName("내 장소 기록 변경 API")
+class MyPlaceRecordPatchControllerTest {
+
+    private static final Instant EARLIER = NOW.minus(Duration.ofDays(5));
+
+    @Value("${local.server.port}")
+    int port;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    @Autowired
+    AccessTokenIssuer issuer;
+
+    private SocialFixture f;
+    private PlaceFixture p;
+    private UUID me;
+    private UUID place;
+
+    @BeforeEach
+    void setUp() {
+        f = new SocialFixture(port, jdbc, issuer);
+        p = new PlaceFixture(jdbc);
+        p.clear(f);
+        me = f.member();
+        place = p.place("장소");
+    }
+
+    @AfterEach
+    void tearDown() {
+        p.clear(f);
+    }
+
+    private HttpResponse<String> patch(String body) throws Exception {
+        return patch(f.bearer(me), place.toString(), body);
+    }
+
+    private HttpResponse<String> patch(String authorization, String placeId, String body) throws Exception {
+        return f.send("PATCH", "/me/place-records/" + placeId, authorization, body);
+    }
+
+    private JsonNode ok(String body) throws Exception {
+        HttpResponse<String> res = patch(body);
+        assertThat(res.statusCode()).as("상태 코드").isEqualTo(200);
+        f.assertNoStore(res);
+        return f.body(res);
+    }
+
+    private Map<String, Object> row() {
+        return p.recordRow(me, place);
+    }
+
+    private static Instant at(Object timestamp) {
+        return timestamp == null ? null : ((Timestamp) timestamp).toInstant();
+    }
+
+    private static String review(String expected, String content) {
+        return "{\"expectedReview\":" + expected + ",\"representativeReview\":" + content + "}";
+    }
+
+    private static String expected(UUID id, long version) {
+        return "{\"id\":\"" + id + "\",\"version\":\"" + version + "\"}";
+    }
+
+    /** 리뷰가 있는 기록(별점 4, 본문 "원래", 사진 두 장, 버전 3)을 넣고 리뷰 ID를 돌려준다. */
+    private UUID existingReview(List<UUID> photos) {
+        UUID review = UUID.randomUUID();
+        p.record(me, place).saved(EARLIER, "heart").memo("메모").status("VISITED").visibility("CLOSE_FRIENDS")
+                .review(review, 3, new BigDecimal("4.0"), "원래", photos).insert();
+        return review;
+    }
+
+    @Nested
+    @DisplayName("저장, 아이콘, 메모, 방문 상태, 공개 범위")
+    class Fields {
+
+        @Test
+        @DisplayName("기록이 없으면 만들고, 보낸 필드만 반영한 전체 기록을 돌려준다(문서의 예시 응답 모양)")
+        void createsRecord() throws Exception {
+            JsonNode body = ok("{\"saved\":true,\"memo\":\"다음에 테라스 자리 확인\",\"visibility\":\"private\"}");
+
+            assertThat(body.propertyNames()).containsExactlyInAnyOrder("placeId", "saved", "savedPlaceIconCode", "memo", "visitStatus",
+                    "visibility", "representativeReview");
+            assertThat(body.get("placeId").asString()).isEqualTo(place.toString());
+            assertThat(body.get("saved").asBoolean()).isTrue();
+            assertThat(body.get("savedPlaceIconCode").isNull()).isTrue();
+            assertThat(body.get("memo").asString()).isEqualTo("다음에 테라스 자리 확인");
+            assertThat(body.get("visitStatus").isNull()).isTrue();
+            assertThat(body.get("visibility").asString()).isEqualTo("private");
+            assertThat(body.get("representativeReview").isNull()).isTrue();
+            Map<String, Object> row = row();
+            assertThat(at(row.get("saved_at"))).isEqualTo(NOW);
+            assertThat(row.get("status")).isEqualTo("NONE");
+            assertThat(at(row.get("created_at"))).isEqualTo(NOW);
+            assertThat(at(row.get("updated_at"))).isEqualTo(NOW);
+        }
+
+        @Test
+        @DisplayName("이미 저장했으면 true를 다시 보내도 최초 저장 시각과 아이콘을 유지하고, 바뀐 것이 없어 기록 수정 시각도 그대로다")
+        void savedAgainKeepsTime() throws Exception {
+            p.record(me, place).saved(EARLIER, "star").insert();
+
+            JsonNode body = ok("{\"saved\":true}");
+
+            assertThat(body.get("savedPlaceIconCode").asString()).isEqualTo("star");
+            assertThat(at(row().get("saved_at"))).isEqualTo(EARLIER);
+            assertThat(at(row().get("updated_at"))).isEqualTo(PlaceFixture.RECORD_CREATED);
+        }
+
+        @Test
+        @DisplayName("저장을 해제하면 저장 시각과 아이콘만 지우고 메모, 방문 상태, 공개 범위, 리뷰는 남는다. 다시 저장하면 새 시각이다")
+        void unsaveThenSave() throws Exception {
+            UUID review = existingReview(List.of());
+
+            JsonNode unsaved = ok("{\"saved\":false}");
+
+            assertThat(unsaved.get("saved").asBoolean()).isFalse();
+            assertThat(unsaved.get("savedPlaceIconCode").isNull()).isTrue();
+            assertThat(unsaved.get("memo").asString()).isEqualTo("메모");
+            assertThat(unsaved.get("visitStatus").asString()).isEqualTo("visited");
+            assertThat(unsaved.get("visibility").asString()).isEqualTo("closeFriends");
+            assertThat(unsaved.get("representativeReview").get("id").asString()).isEqualTo(review.toString());
+            assertThat(unsaved.get("representativeReview").get("version").asString()).as("저장 변경은 리뷰 버전과 무관").isEqualTo("3");
+            assertThat(row().get("saved_at")).isNull();
+            assertThat(at(row().get("updated_at"))).isEqualTo(NOW);
+
+            ok("{\"saved\":true}");
+
+            assertThat(at(row().get("saved_at"))).isEqualTo(NOW);
+            assertThat(row().get("saved_icon_code")).isNull();
+        }
+
+        @Test
+        @DisplayName("저장과 아이콘을 함께 보내면 반영하고, null을 보내면 아이콘만 지운다")
+        void icon() throws Exception {
+            assertThat(ok("{\"saved\":true,\"savedPlaceIconCode\":\"coffee\"}").get("savedPlaceIconCode").asString()).isEqualTo("coffee");
+            assertThat(ok("{\"savedPlaceIconCode\":\"flag\"}").get("savedPlaceIconCode").asString()).isEqualTo("flag");
+
+            JsonNode cleared = ok("{\"savedPlaceIconCode\":null}");
+
+            assertThat(cleared.get("savedPlaceIconCode").isNull()).isTrue();
+            assertThat(cleared.get("saved").asBoolean()).isTrue();
+        }
+
+        @Test
+        @DisplayName("변경 후 저장하지 않은 기록에 아이콘을 지정하면 400이고 아무것도 반영하지 않는다. 제공하지 않은 코드도 400이다")
+        void iconRequiresSaved() throws Exception {
+            f.assertError(patch("{\"savedPlaceIconCode\":\"coffee\",\"memo\":\"남기면 안 됨\"}"), 400, "VALIDATION_FAILED");
+            assertThat(row()).as("처음 만든 행도 되돌린다").isNull();
+
+            p.record(me, place).saved(EARLIER, "star").memo("원래").insert();
+            f.assertError(patch("{\"saved\":false,\"savedPlaceIconCode\":\"coffee\"}"), 400, "VALIDATION_FAILED");
+            f.assertError(patch("{\"savedPlaceIconCode\":\"Coffee\"}"), 400, "VALIDATION_FAILED");
+            f.assertError(patch("{\"savedPlaceIconCode\":\"\"}"), 400, "VALIDATION_FAILED");
+            assertThat(at(row().get("saved_at"))).isEqualTo(EARLIER);
+            assertThat(row().get("saved_icon_code")).isEqualTo("star");
+            assertThat(row().get("memo")).isEqualTo("원래");
+        }
+
+        @Test
+        @DisplayName("메모는 앞뒤 공백(탭, 줄바꿈 포함) 제거 → NFC → 코드 포인트 500자 검사이고, 비면 null이다")
+        void memo() throws Exception {
+            assertThat(ok("{\"memo\":\" \\te\\u0301 메모\\n안 줄\\n \"}").get("memo").asString()).isEqualTo("\u00e9 메모\n안 줄");
+            assertThat(row().get("memo")).isEqualTo("\u00e9 메모\n안 줄");
+            assertThat(ok("{\"memo\":\"   \\n\"}").get("memo").isNull()).isTrue();
+            assertThat(ok("{\"memo\":\"" + "😀".repeat(500) + "\"}").get("memo").asString()).hasSize(1000);
+
+            f.assertError(patch("{\"memo\":\"" + "😀".repeat(501) + "\"}"), 400, "VALIDATION_FAILED");
+            f.assertError(patch("{\"memo\":\"a\\u0000b\"}"), 400, "VALIDATION_FAILED");
+            assertThat(row().get("memo")).isEqualTo("😀".repeat(500));
+            assertThat(ok("{\"memo\":null}").get("memo").isNull()).isTrue();
+        }
+
+        @Test
+        @DisplayName("방문 상태는 wantToGo, visited, null이고 공개 범위는 public, closeFriends, private다")
+        void statusAndVisibility() throws Exception {
+            assertThat(ok("{\"visitStatus\":\"wantToGo\"}").get("visitStatus").asString()).isEqualTo("wantToGo");
+            assertThat(row().get("status")).isEqualTo("WANT_TO_VISIT");
+            assertThat(ok("{\"visitStatus\":\"visited\",\"visibility\":\"closeFriends\"}").get("visibility").asString()).isEqualTo("closeFriends");
+            assertThat(row().get("visibility")).isEqualTo("CLOSE_FRIENDS");
+            assertThat(ok("{\"visitStatus\":null}").get("visitStatus").isNull()).isTrue();
+            assertThat(row().get("status")).isEqualTo("NONE");
+        }
+
+        @Test
+        @DisplayName("폐업 장소도 바꿀 수 있다")
+        void closedPlace() throws Exception {
+            place = p.place("폐업", "CLOSED");
+
+            assertThat(ok("{\"saved\":true}").get("saved").asBoolean()).isTrue();
+        }
+    }
+
+    @Nested
+    @DisplayName("본문 형식과 값 범위(400 VALIDATION_FAILED)")
+    class Body {
+
+        @Test
+        @DisplayName("빈 본문, 객체가 아닌 본문, 정하지 않은 필드, 타입이 틀리거나 null을 받지 않는 필드는 400이고 기록을 만들지 않는다")
+        void rejectsShape() throws Exception {
+            for (String body : List.of("{}", "[]", "null", "\"x\"", "not json", "{\"note\":\"x\"}", "{\"saved\":true,\"extra\":1}",
+                    "{\"saved\":\"true\"}", "{\"saved\":null}", "{\"visibility\":null}", "{\"visibility\":\"PUBLIC\"}",
+                    "{\"visibility\":\"\"}", "{\"visitStatus\":\"unset\"}", "{\"visitStatus\":\"\"}", "{\"memo\":3}",
+                    "{\"savedPlaceIconCode\":1}")) {
+                f.assertError(patch(body), 400, "VALIDATION_FAILED");
+            }
+            f.assertError(patch(f.bearer(me), place.toString(), null), 400, "VALIDATION_FAILED");
+            assertThat(row()).isNull();
+        }
+
+        @Test
+        @DisplayName("리뷰 두 필드는 함께 보내야 하고, 삭제(null)에는 기존 리뷰의 expectedReview가 필요하다")
+        void rejectsReviewPairing() throws Exception {
+            UUID review = UUID.randomUUID();
+            for (String body : List.of("{\"representativeReview\":{\"rating\":4}}", "{\"expectedReview\":null}",
+                    "{\"expectedReview\":" + expected(review, 1) + "}", review("null", "null"),
+                    review("{\"id\":\"" + review + "\"}", "null"), review("{\"version\":\"1\"}", "null"),
+                    review("{\"id\":\"" + review + "\",\"version\":\"1\",\"x\":1}", "null"), review("[]", "null"),
+                    review("null", "[]"), review("null", "{\"rating\":4,\"note\":\"x\"}"))) {
+                f.assertError(patch(body), 400, "VALIDATION_FAILED");
+            }
+            assertThat(row()).isNull();
+        }
+
+        @Test
+        @DisplayName("버전은 1 이상의 정수 문자열, ID는 표준 UUID 문자열만 받는다")
+        void rejectsExpectedFormat() throws Exception {
+            UUID review = UUID.randomUUID();
+            for (String expected : List.of("{\"id\":\"" + review + "\",\"version\":\"0\"}", "{\"id\":\"" + review + "\",\"version\":\"01\"}",
+                    "{\"id\":\"" + review + "\",\"version\":3}", "{\"id\":\"" + review + "\",\"version\":\"3a\"}",
+                    "{\"id\":\"1-1-1-1-1\",\"version\":\"3\"}", "{\"id\":\"xyz\",\"version\":\"3\"}")) {
+                f.assertError(patch(review(expected, "null")), 400, "VALIDATION_FAILED");
+            }
+        }
+
+        @Test
+        @DisplayName("별점은 1~5의 0.5 단위 숫자나 null, 본문은 2,000자, 사진은 서로 다른 UUID 10개까지다")
+        void rejectsReviewValues() throws Exception {
+            List<String> photos = new ArrayList<>();
+            for (int i = 0; i < 11; i++) {
+                photos.add("\"" + UUID.randomUUID() + "\"");
+            }
+            String dup = "\"" + UUID.randomUUID() + "\"";
+            for (String content : List.of("{\"rating\":0.5}", "{\"rating\":5.5}", "{\"rating\":4.25}", "{\"rating\":1.1}", "{\"rating\":\"4\"}",
+                    "{\"rating\":true}", "{\"text\":\"" + "가".repeat(2001) + "\"}", "{\"text\":\"a\\u0000\"}", "{\"text\":1}",
+                    "{\"photoIds\":null}", "{\"photoIds\":\"x\"}", "{\"photoIds\":[\"xyz\"]}", "{\"photoIds\":[" + dup + "," + dup + "]}",
+                    "{\"photoIds\":[" + String.join(",", photos) + "]}")) {
+                f.assertError(patch(review("null", content)), 400, "VALIDATION_FAILED");
+            }
+            assertThat(row()).isNull();
+        }
+
+        @Test
+        @DisplayName("본문 2,000자(공백 정리 뒤)와 별점 1, 5, 정수 표기는 받는다")
+        void acceptsBoundaries() throws Exception {
+            JsonNode body = ok(review("null", "{\"rating\":5,\"text\":\"  " + "가".repeat(2000) + "  \"}"));
+
+            assertThat(body.get("representativeReview").get("rating").decimalValue()).isEqualByComparingTo("5");
+            assertThat(body.get("representativeReview").get("text").asString()).hasSize(2000);
+        }
+    }
+
+    @Nested
+    @DisplayName("검사 순서: 401 → 본문 400 → 장소 404 → 리뷰 버전 409 → 변경 후 상태 400 → 이미지")
+    class Order {
+
+        @Test
+        @DisplayName("토큰이 없으면 본문과 경로가 잘못돼도 401, 본문 오류는 없는 장소보다 먼저 400이다")
+        void authAndBodyFirst() throws Exception {
+            f.assertError(patch(null, "xyz", "{}"), 401, "AUTHENTICATION_REQUIRED");
+            f.assertError(patch(f.bearer(me), UUID.randomUUID().toString(), "{}"), 400, "VALIDATION_FAILED");
+            f.assertError(patch(f.bearer(me), "xyz", "{\"saved\":true}"), 400, "VALIDATION_FAILED");
+        }
+
+        @Test
+        @DisplayName("없는 장소는 리뷰 버전보다 먼저 404이고, 삭제된 프로필의 토큰은 409 PROFILE_UNAVAILABLE이다")
+        void placeBeforeVersion() throws Exception {
+            f.assertError(patch(f.bearer(me), UUID.randomUUID().toString(), review(expected(UUID.randomUUID(), 1), "null")), 404, "NOT_FOUND");
+            String token = f.bearer(me);
+            f.deleteProfile(me);
+            f.assertError(patch(token, place.toString(), "{\"saved\":true}"), 409, "PROFILE_UNAVAILABLE");
+        }
+
+        @Test
+        @DisplayName("리뷰 버전 409는 변경 후 상태(아이콘 조건, REVIEW_EMPTY)보다 먼저다")
+        void versionBeforeState() throws Exception {
+            UUID review = existingReview(List.of());
+            jdbc.update("UPDATE profile_places SET saved_at = NULL, saved_icon_code = NULL WHERE profile_id = ?", me);
+
+            f.assertError(patch("{\"savedPlaceIconCode\":\"coffee\"," + review(expected(review, 2), "{}").substring(1)), 409, "REVIEW_CHANGED");
+            f.assertError(patch(review("null", "{\"text\":\" \"}")), 409, "REVIEW_CHANGED");
+        }
+
+        @Test
+        @DisplayName("변경 후 상태 400은 이미지 409보다 먼저이고, 이미지 단계에서는 400 사유가 409 사유보다 먼저다")
+        void stateBeforeImages() throws Exception {
+            UUID pending = p.media(me, "PENDING", NOW.plus(Duration.ofDays(1)));
+            UUID others = p.media(f.member());
+
+            f.assertError(patch("{\"savedPlaceIconCode\":\"coffee\"," + review("null", "{\"photoIds\":[\"" + pending + "\"]}").substring(1)),
+                    400, "VALIDATION_FAILED");
+            f.assertError(patch(review("null", "{\"photoIds\":[\"" + pending + "\",\"" + others + "\"]}")), 400, "VALIDATION_FAILED");
+            f.assertError(patch(review("null", "{\"photoIds\":[\"" + pending + "\"]}")), 409, "MEDIA_NOT_READY");
+            assertThat(row()).isNull();
+        }
+    }
+
+    @Nested
+    @DisplayName("리뷰 쓰기, 수정, 삭제")
+    class Reviews {
+
+        @Test
+        @DisplayName("새 리뷰는 새 ID, 버전 1, 작성과 수정 시각 지금이고 사진 순서를 지키며 첫 연결한 이미지의 미첨부 표시를 지운다")
+        void creates() throws Exception {
+            UUID first = p.media(me);
+            UUID second = p.media(me, "READY", null);
+
+            JsonNode body = ok(review("null", "{\"rating\":4.5,\"text\":\"창가 자리가 조용했다.\",\"photoIds\":[\"" + second + "\",\"" + first + "\"]}"));
+
+            JsonNode rev = body.get("representativeReview");
+            UUID id = UUID.fromString(rev.get("id").asString());
+            assertThat(rev.get("version").asString()).isEqualTo("1");
+            assertThat(rev.get("rating").decimalValue()).isEqualByComparingTo("4.5");
+            assertThat(rev.get("text").asString()).isEqualTo("창가 자리가 조용했다.");
+            assertThat(rev.get("createdAt").asString()).isEqualTo(NOW.toString());
+            assertThat(rev.get("updatedAt").asString()).isEqualTo(NOW.toString());
+            assertThat(rev.get("restricted").asBoolean()).isFalse();
+            assertThat(rev.get("photos").get(0).get("id").asString()).isEqualTo(second.toString());
+            assertThat(rev.get("photos").get(1).get("accessPath").asString()).isEqualTo("/representative-reviews/" + id + "/photos/" + first);
+            assertThat(body.get("visibility").asString()).isEqualTo("public");
+            assertThat(body.get("saved").asBoolean()).as("리뷰만 써도 저장하지 않는다").isFalse();
+            assertThat(p.reviewPhotos(me, place)).containsExactly(second, first);
+            assertThat(p.mediaRow(first).get("unattached_expires_at")).isNull();
+            assertThat(row().get("review_id")).isEqualTo(id);
+        }
+
+        @Test
+        @DisplayName("새 리뷰의 별점, 본문(공백 정리 뒤), 사진이 모두 비면 400 REVIEW_EMPTY이고 함께 보낸 저장도 반영하지 않는다")
+        void emptyNewReview() throws Exception {
+            for (String content : List.of("{}", "{\"rating\":null,\"text\":\"  \\n\",\"photoIds\":[]}")) {
+                f.assertError(patch("{\"saved\":true," + review("null", content).substring(1)), 400, "REVIEW_EMPTY");
+            }
+            assertThat(row()).isNull();
+        }
+
+        @Test
+        @DisplayName("보낸 구성 요소만 바꾸고 같은 ID, 최초 작성 시각을 유지하며 버전과 수정 시각을 올린다. 기록 수정 시각도 지금이다")
+        void updatesPartially() throws Exception {
+            UUID a = p.media(me, "READY", null);
+            UUID b = p.media(me, "READY", null);
+            UUID review = existingReview(List.of(a, b));
+
+            JsonNode rev = ok(review(expected(review, 3), "{\"text\":\"바뀐 본문\"}")).get("representativeReview");
+
+            assertThat(rev.get("id").asString()).isEqualTo(review.toString());
+            assertThat(rev.get("version").asString()).isEqualTo("4");
+            assertThat(rev.get("rating").decimalValue()).isEqualByComparingTo("4");
+            assertThat(rev.get("text").asString()).isEqualTo("바뀐 본문");
+            assertThat(rev.get("createdAt").asString()).isEqualTo(PlaceFixture.REVIEW_CREATED.toString());
+            assertThat(rev.get("updatedAt").asString()).isEqualTo(NOW.toString());
+            assertThat(p.reviewPhotos(me, place)).containsExactly(a, b);
+            assertThat(at(row().get("updated_at"))).isEqualTo(NOW);
+        }
+
+        @Test
+        @DisplayName("사진 순서만 바꿔도 버전을 올리고, 같은 내용을 다시 보내면 버전과 두 수정 시각을 그대로 둔다")
+        void photoOrderAndNoop() throws Exception {
+            UUID a = p.media(me, "READY", null);
+            UUID b = p.media(me, "READY", null);
+            UUID review = existingReview(List.of(a, b));
+
+            JsonNode same = ok(review(expected(review, 3), "{\"rating\":4,\"text\":\"  원래 \",\"photoIds\":[\"" + a + "\",\"" + b + "\"]}"));
+
+            assertThat(same.get("representativeReview").get("version").asString()).isEqualTo("3");
+            assertThat(same.get("representativeReview").get("updatedAt").asString()).isEqualTo(PlaceFixture.REVIEW_UPDATED.toString());
+            assertThat(at(row().get("updated_at"))).isEqualTo(PlaceFixture.RECORD_CREATED);
+
+            JsonNode reordered = ok(review(expected(review, 3), "{\"photoIds\":[\"" + b + "\",\"" + a + "\"]}"));
+
+            assertThat(reordered.get("representativeReview").get("version").asString()).isEqualTo("4");
+            assertThat(p.reviewPhotos(me, place)).containsExactly(b, a);
+        }
+
+        @Test
+        @DisplayName("적용한 결과가 모두 비거나 null을 보내면 리뷰를 지우고 사진 연결도 지운다. 저장, 메모, 방문 상태, 공개 범위는 남는다")
+        void deletes() throws Exception {
+            UUID a = p.media(me, "READY", null);
+            UUID review = existingReview(List.of(a));
+
+            JsonNode body = ok(review(expected(review, 3), "{\"rating\":null,\"text\":\"\",\"photoIds\":[]}"));
+
+            assertThat(body.get("representativeReview").isNull()).isTrue();
+            assertThat(body.get("saved").asBoolean()).isTrue();
+            assertThat(body.get("memo").asString()).isEqualTo("메모");
+            assertThat(body.get("visitStatus").asString()).isEqualTo("visited");
+            assertThat(body.get("visibility").asString()).isEqualTo("closeFriends");
+            Map<String, Object> row = row();
+            for (String column : List.of("review_id", "review_version", "rating", "review", "review_created_at", "review_updated_at")) {
+                assertThat(row.get(column)).as(column).isNull();
+            }
+            assertThat(p.reviewPhotos(me, place)).isEmpty();
+        }
+
+        @Test
+        @DisplayName("representativeReview: null로 지운 뒤 다시 쓰면 새 ID와 버전 1이다")
+        void deleteThenRewrite() throws Exception {
+            UUID review = existingReview(List.of());
+
+            assertThat(ok(review(expected(review, 3), "null")).get("representativeReview").isNull()).isTrue();
+            JsonNode rewritten = ok(review("null", "{\"rating\":3}")).get("representativeReview");
+
+            assertThat(rewritten.get("id").asString()).isNotEqualTo(review.toString());
+            assertThat(rewritten.get("version").asString()).isEqualTo("1");
+            assertThat(rewritten.get("createdAt").asString()).isEqualTo(NOW.toString());
+        }
+
+        @Test
+        @DisplayName("ID나 버전이 다르거나, 새 리뷰인데 이미 리뷰가 있거나, 리뷰가 없는데 기존 리뷰로 보내면 409이고 함께 보낸 필드도 반영하지 않는다")
+        void staleReview() throws Exception {
+            UUID review = existingReview(List.of());
+            for (String expected : List.of(expected(review, 2), expected(review, 4), expected(UUID.randomUUID(), 3), "null")) {
+                f.assertError(patch("{\"memo\":\"바꾸면 안 됨\",\"saved\":false," + review(expected, "{\"text\":\"덮어쓰기\"}").substring(1)),
+                        409, "REVIEW_CHANGED");
+            }
+            Map<String, Object> row = row();
+            assertThat(row.get("memo")).isEqualTo("메모");
+            assertThat(at(row.get("saved_at"))).isEqualTo(EARLIER);
+            assertThat(row.get("review")).isEqualTo("원래");
+            assertThat(row.get("review_version")).isEqualTo(3L);
+
+            place = p.place("리뷰 없는 곳");
+            f.assertError(patch(review(expected(review, 3), "null")), 409, "REVIEW_CHANGED");
+            assertThat(row()).isNull();
+        }
+
+        @Test
+        @DisplayName("노출 제한된 리뷰를 고쳐도 제한은 그대로다(같은 리뷰 ID)")
+        void keepsRestriction() throws Exception {
+            UUID review = existingReview(List.of());
+            p.restrictReview(review, me);
+
+            JsonNode rev = ok(review(expected(review, 3), "{\"text\":\"고친 본문\"}")).get("representativeReview");
+
+            assertThat(rev.get("id").asString()).isEqualTo(review.toString());
+            assertThat(rev.get("restricted").asBoolean()).isTrue();
+        }
+    }
+
+    @Nested
+    @DisplayName("이미지")
+    class Images {
+
+        @Test
+        @DisplayName("없는 이미지, 다른 프로필의 이미지, 처리에 실패한 이미지는 400이고 아무것도 반영하지 않는다")
+        void rejectsInvalid() throws Exception {
+            p.record(me, place).memo("원래").insert();
+            for (UUID media : List.of(UUID.randomUUID(), p.media(f.member()), p.media(me, "FAILED", null))) {
+                f.assertError(patch("{\"memo\":\"바꾸면 안 됨\"," + review("null", "{\"photoIds\":[\"" + media + "\"]}").substring(1)),
+                        400, "VALIDATION_FAILED");
+            }
+            assertThat(row().get("memo")).isEqualTo("원래");
+            assertThat(at(row().get("updated_at"))).isEqualTo(PlaceFixture.RECORD_CREATED);
+            assertThat(row().get("review_id")).isNull();
+            assertThat(p.reviewPhotos(me, place)).isEmpty();
+        }
+
+        @Test
+        @DisplayName("준비 중, 삭제 중, 미첨부 기한이 지난 이미지는 409 MEDIA_NOT_READY이고 아무것도 반영하지 않는다")
+        void rejectsNotReady() throws Exception {
+            for (UUID media : List.of(p.media(me, "PENDING", NOW.plus(Duration.ofDays(1))), p.media(me, "DELETING", null),
+                    p.media(me, "READY", NOW), p.media(me, "READY", NOW.minusSeconds(1)))) {
+                Object before = p.mediaRow(media).get("unattached_expires_at");
+                f.assertError(patch("{\"saved\":true," + review("null", "{\"photoIds\":[\"" + media + "\"]}").substring(1)), 409, "MEDIA_NOT_READY");
+                assertThat(p.mediaRow(media).get("unattached_expires_at")).as("미첨부 표시도 되돌린다").isEqualTo(before);
+            }
+            assertThat(row()).isNull();
+        }
+
+        @Test
+        @DisplayName("쓸 수 있는 이미지와 삭제 중인 이미지를 함께 보내면 409이고, 쓸 수 있는 이미지의 미첨부 표시도 그대로다")
+        void mixedKeepsUnattached() throws Exception {
+            UUID usable = p.media(me);
+            Object before = p.mediaRow(usable).get("unattached_expires_at");
+
+            f.assertError(patch(review("null", "{\"photoIds\":[\"" + usable + "\",\"" + p.media(me, "DELETING", null) + "\"]}")),
+                    409, "MEDIA_NOT_READY");
+
+            assertThat(before).isNotNull();
+            assertThat(p.mediaRow(usable).get("unattached_expires_at")).isEqualTo(before);
+            assertThat(row()).isNull();
+        }
+
+        @Test
+        @DisplayName("이미 다른 곳에 연결된 내 이미지(미첨부 기한 없음)는 다시 쓸 수 있다")
+        void reusesAttached() throws Exception {
+            UUID media = p.media(me, "READY", null);
+            p.record(me, p.place("다른 곳")).review(UUID.randomUUID(), 1, null, "다른 리뷰", List.of(media)).insert();
+
+            JsonNode body = ok(review("null", "{\"photoIds\":[\"" + media + "\"]}"));
+
+            assertThat(body.get("representativeReview").get("photos").get(0).get("id").asString()).isEqualTo(media.toString());
+        }
+    }
+
+    @Nested
+    @DisplayName("동시 처리")
+    class Concurrency {
+
+        /**
+         * 가설: 기록을 잠그지 않고 버전을 확인하면 같은 버전을 본 수정이 여럿 성공해 버전이 한 번만 오르거나 서로 덮어쓴다.
+         * 잠그면 먼저 커밋한 하나만 200이고 나머지는 바뀐 버전을 보고 409다.
+         */
+        @Test
+        @DisplayName("같은 버전을 본 리뷰 수정 8건이 동시에 오면 하나만 200이고 나머지는 409 REVIEW_CHANGED다. 버전은 한 번만 오른다")
+        void oneEditWins() throws Exception {
+            UUID review = existingReview(List.of());
+            String token = f.bearer(me);
+            List<Callable<HttpResponse<String>>> calls = new ArrayList<>();
+            for (int i = 0; i < 8; i++) {
+                String body = review(expected(review, 3), "{\"text\":\"동시 수정 " + i + "\"}");
+                calls.add(() -> patch(token, place.toString(), body));
+            }
+
+            List<Integer> statuses = concurrently(calls).stream().map(HttpResponse::statusCode).toList();
+
+            assertThat(statuses).filteredOn(s -> s == 200).hasSize(1);
+            assertThat(statuses).filteredOn(s -> s == 409).hasSize(7);
+            assertThat(row().get("review_version")).isEqualTo(4L);
+        }
+
+        @Test
+        @DisplayName("기록이 없는 장소에 첫 변경 8건이 동시에 와도 모두 200이고 기록은 하나다")
+        void concurrentFirstWrites() throws Exception {
+            String token = f.bearer(me);
+            List<Callable<HttpResponse<String>>> calls = new ArrayList<>();
+            for (int i = 0; i < 8; i++) {
+                String body = "{\"memo\":\"메모 " + i + "\",\"saved\":true}";
+                calls.add(() -> patch(token, place.toString(), body));
+            }
+
+            assertThat(concurrently(calls)).allSatisfy(res -> assertThat(res.statusCode()).isEqualTo(200));
+            assertThat(p.recordCount()).isEqualTo(1);
+            assertThat(at(row().get("saved_at"))).isEqualTo(NOW);
+        }
+
+        private List<HttpResponse<String>> concurrently(List<Callable<HttpResponse<String>>> calls) throws Exception {
+            ExecutorService pool = Executors.newFixedThreadPool(calls.size());
+            CountDownLatch start = new CountDownLatch(1);
+            List<Future<HttpResponse<String>>> futures = new ArrayList<>();
+            for (Callable<HttpResponse<String>> call : calls) {
+                futures.add(pool.submit(() -> {
+                    start.await(5, TimeUnit.SECONDS);
+                    return call.call();
+                }));
+            }
+            start.countDown();
+            List<HttpResponse<String>> responses = new ArrayList<>();
+            for (Future<HttpResponse<String>> future : futures) {
+                responses.add(future.get(60, TimeUnit.SECONDS));
+            }
+            pool.shutdown();
+            return responses;
+        }
+    }
+}

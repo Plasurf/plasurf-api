@@ -1,0 +1,67 @@
+package com.plasurf.api.record.service;
+
+import com.plasurf.api.media.service.MediaAttachmentService;
+import com.plasurf.api.place.service.PlaceDetailPartsService;
+import com.plasurf.api.record.dto.PlaceRecordView;
+import com.plasurf.api.record.entity.PlaceRecordState;
+import com.plasurf.api.record.entity.RecordPatch;
+import com.plasurf.api.record.repository.PlaceRecordRepository;
+import com.plasurf.api.record.repository.PlaceRecordRepository.LockedPlaceRecord;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 내 장소 기록 변경. 근거: plasurf-docs design/api/places-and-records.md "내 장소 기록 변경", "변경 요청 필드", "리뷰 쓰기·수정·삭제",
+ *       design/data-model.md profile_places, profile_place_photos, media
+ */
+@Service
+@RequiredArgsConstructor
+public class PlaceRecordWriteService {
+
+    private final PlaceDetailPartsService placeDetailPartsService;
+    private final PlaceRecordRepository placeRecordRepository;
+    private final MediaAttachmentService mediaAttachmentService;
+    private final MyPlaceRecordService myPlaceRecordService;
+    private final Clock clock;
+
+    /**
+     * 검사 순서(본문 400은 컨트롤러가 마쳤다): 장소(404) → 기록을 잠그고 리뷰 버전(409 REVIEW_CHANGED) → 변경 후 상태(400 REVIEW_EMPTY,
+     * 아이콘 조건) → 이미지(400, 409 MEDIA_NOT_READY). 처음 어긋난 것을 반환한다.
+     * 한 트랜잭션이라 어느 단계에서 실패해도 함께 보낸 저장, 메모, 방문 상태, 공개 범위와 처음 만든 기록 행까지 반영하지 않는다.
+     *
+     * 같은 장소 기록을 잠근 뒤 버전을 확인하므로, 같은 버전을 본 두 수정 중 먼저 커밋한 것만 성공하고 나중 것은 바뀐 버전을 보고 409다.
+     * 실제로 바뀐 값이 없으면 기록 수정 시각(목록 정렬 기준)을 올리지 않는다.
+     *
+     * @return 반영 뒤 현재 프로필의 전체 기록
+     * @throws com.plasurf.api.common.error.ApiException 404 NOT_FOUND, 409 REVIEW_CHANGED, 400 REVIEW_EMPTY, 400 VALIDATION_FAILED,
+     *         409 MEDIA_NOT_READY
+     */
+    @Transactional
+    public PlaceRecordView patch(UUID profileId, UUID placeId, RecordPatch patch) {
+        placeDetailPartsService.requireExists(placeId);
+        Instant now = clock.instant();
+        LockedPlaceRecord locked = placeRecordRepository.lock(profileId, placeId, now);
+        PlaceRecordState current = locked.state();
+        if (patch.review() != null) {
+            current.requireReview(patch.review().expected());
+        }
+        PlaceRecordState next = current.apply(patch, now, placeRecordRepository::newReviewId);
+        boolean photosChanged = current.photosChangedBy(next);
+        if (photosChanged && next.review() != null) {
+            mediaAttachmentService.attach(profileId, next.review().photoIds(), now);
+        }
+        if (!next.equals(current)) {
+            placeRecordRepository.save(locked.rowId(), next, now);
+        }
+        if (photosChanged) {
+            placeRecordRepository.replacePhotos(locked.rowId(), next.review() == null ? List.of() : next.review().photoIds());
+        }
+        return myPlaceRecordService.findView(profileId, placeId)
+                .orElseThrow(() -> new IllegalStateException("같은 트랜잭션에서 잠근 기록을 찾지 못했다"));
+    }
+}
