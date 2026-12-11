@@ -22,7 +22,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 /**
- * SMTP로 인증 코드 메일을 보낸다. 로컬은 Mailpit이고, 운영 발송 서비스는 배포 때 설정한다(2026-12-12 결정).
+ * SMTP로 인증 코드 메일을 보낸다. 로컬은 Mailpit이고, 운영 발송 서비스는 배포 때 설정한다(2026-12-11 결정).
  *
  * 접속 설정과 시간 제한은 application-api.yml의 spring.mail이다.
  * {@link JavaMailSenderImpl#send}를 쓰지 않는다. 연결 실패와 전송 중 응답 유실을 같은 예외로 알려 접수 미확인을 가려낼 수 없다.
@@ -32,7 +32,7 @@ import org.springframework.util.StringUtils;
 @ConditionalOnProperty(name = "plasurf.mail.sender", havingValue = "smtp")
 public class SmtpEmailCodeSender implements EmailCodeSender {
 
-    /** 메일 문구는 문서에 값이 없어 정했다(2026-12-12, 이슈 #46). 인터페이스가 용도를 몰라 문구는 하나다. */
+    /** 메일 문구는 문서에 값이 없어 정했다(2026-12-11, 이슈 #46). 인터페이스가 용도를 몰라 문구는 하나다. */
     private static final String SUBJECT = "[Plasurf] 이메일 인증 코드";
     /** "10분"의 근거: plasurf-docs design/authentication.md "이메일 확인과 발송" 5 */
     private static final String BODY = "Plasurf 인증 코드는 %s 입니다. 10분 동안 사용할 수 있어요. 요청하지 않았다면 이 메일을 무시해 주세요.";
