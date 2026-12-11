@@ -46,13 +46,32 @@ class CursorCodecTest {
         assertThat(codec.decode(null, SCOPE, Key.class)).isEmpty();
     }
 
+    /** PR #51 3차 리뷰: Map.of로는 순서가 다른 입력을 보장하지 못해, 커서 JSON에서 c의 필드 순서만 바꾼다. */
     @Test
-    @DisplayName("조회 조건은 넣은 순서와 관계없이 같은 조건으로 본다")
+    @DisplayName("커서 안 조회 조건 c의 필드 순서가 달라도 같은 조건으로 보고 같은 키를 돌려준다")
     void conditionsIgnoreOrder() {
-        String cursor = codec.encode(SCOPE, KEY);
-        CursorScope reordered = new CursorScope("GET /things", new java.util.LinkedHashMap<>(Map.of("sort", "recent", "q", "카페")), VIEWER);
+        String key = ",\"p\":\"" + VIEWER + "\",\"k\":{\"createdAt\":\"2026-12-11T03:00:00.123456Z\",\"id\":\"" + KEY.id() + "\"}}";
+        String qFirst = wrap("{\"v\":1,\"r\":\"GET /things\",\"c\":{\"q\":\"카페\",\"sort\":\"recent\"}" + key);
+        String sortFirst = wrap("{\"v\":1,\"r\":\"GET /things\",\"c\":{\"sort\":\"recent\",\"q\":\"카페\"}" + key);
 
-        assertThat(codec.decode(cursor, reordered, Key.class)).contains(KEY);
+        assertThat(codec.decode(qFirst, SCOPE, Key.class)).contains(KEY);
+        assertThat(codec.decode(sortFirst, SCOPE, Key.class)).contains(KEY);
+    }
+
+    /** PR #51 3차 리뷰: 같은 필드가 두 번 나오면 뒤의 값이 앞을 덮어 통과했다. */
+    @Test
+    @DisplayName("봉투, 조회 조건, 정렬 키에 같은 필드가 두 번 나오면 뒤의 값이 맞아도 400 INVALID_CURSOR")
+    void rejectsDuplicateFields() {
+        String c = "\"c\":{\"q\":\"카페\",\"sort\":\"recent\"}";
+        String p = "\"p\":\"" + VIEWER + "\"";
+        String k = "\"k\":{\"createdAt\":\"2026-12-11T03:00:00Z\",\"id\":\"" + KEY.id() + "\"}";
+
+        assertThat(codec.decode(wrap("{\"v\":1,\"r\":\"GET /things\"," + c + "," + p + "," + k + "}"), SCOPE, Key.class)).isPresent();
+        assertInvalid(() -> codec.decode(wrap("{\"v\":2,\"v\":1,\"r\":\"GET /things\"," + c + "," + p + "," + k + "}"), SCOPE, Key.class));
+        assertInvalid(() -> codec.decode(wrap("{\"v\":1,\"r\":\"GET /things\",\"c\":{\"q\":\"식당\",\"q\":\"카페\",\"sort\":\"recent\"},"
+                + p + "," + k + "}"), SCOPE, Key.class));
+        assertInvalid(() -> codec.decode(wrap("{\"v\":1,\"r\":\"GET /things\"," + c + "," + p + ",\"k\":{\"createdAt\":\"2026-12-11T03:00:00Z\","
+                + "\"id\":\"" + UUID.randomUUID() + "\",\"id\":\"" + KEY.id() + "\"}}"), SCOPE, Key.class));
     }
 
     @Test
