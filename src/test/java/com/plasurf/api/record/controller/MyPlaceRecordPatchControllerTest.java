@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.plasurf.api.common.token.AccessTokenIssuer;
+import com.plasurf.api.media.service.MediaAttachmentService;
 import com.plasurf.api.social.controller.SocialFixture;
 import com.plasurf.api.support.FixedTestClock;
 import com.plasurf.api.support.PostgresTestDatabase;
@@ -41,6 +42,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.IllegalTransactionStateException;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -67,6 +69,9 @@ class MyPlaceRecordPatchControllerTest {
 
     @Autowired
     FixedTestClock.Adjustable clock;
+
+    @Autowired
+    MediaAttachmentService mediaAttachmentService;
 
     private SocialFixture f;
     private PlaceFixture p;
@@ -663,6 +668,20 @@ class MyPlaceRecordPatchControllerTest {
             assertThat(p.mediaRow(a).get("status")).isEqualTo("DELETING");
             assertThat(p.mediaRow(b).get("status")).isEqualTo("DELETING");
             assertThat(p.deletionJobs()).extracting(job -> job.get("object_key")).containsExactlyInAnyOrder("media/" + a, "media/" + b);
+        }
+
+        /** 트랜잭션 밖에서 부르면 잠금이 문장마다 풀려 확인과 연결이 갈라진다. 부르는 쪽 트랜잭션이 없으면 예외여야 한다(PR #66 3차 리뷰). */
+        @Test
+        @DisplayName("이미지 연결 처리를 트랜잭션 밖에서 부르면 IllegalTransactionStateException이다")
+        void mediaRelinkRequiresTransaction() {
+            UUID media = p.media(me, "READY", null);
+
+            assertThatThrownBy(() -> mediaAttachmentService.lockForRelink(me, List.of(media), List.of()))
+                    .isInstanceOf(IllegalTransactionStateException.class);
+            assertThatThrownBy(() -> mediaAttachmentService.releaseUnreferenced(List.of(media), NOW))
+                    .isInstanceOf(IllegalTransactionStateException.class);
+            assertThat(p.mediaRow(media).get("status")).isEqualTo("READY");
+            assertThat(p.deletionJobs()).isEmpty();
         }
 
         @Test
