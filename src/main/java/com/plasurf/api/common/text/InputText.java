@@ -28,7 +28,7 @@ public final class InputText {
             return null;
         }
         String normalized = Normalizer.normalize(raw.strip(), Normalizer.Form.NFC);
-        if (normalized.codePointCount(0, normalized.length()) > maxCodePoints || normalized.indexOf('\u0000') >= 0) {
+        if (normalized.codePointCount(0, normalized.length()) > maxCodePoints || normalized.indexOf(0) >= 0) {
             throw new ApiException(ErrorCode.VALIDATION_FAILED);
         }
         return normalized.isEmpty() ? null : normalized;
