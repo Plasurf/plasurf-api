@@ -9,6 +9,9 @@ import com.plasurf.api.social.controller.SocialFixture;
 import com.plasurf.api.support.FixedTestClock;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.math.BigDecimal;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -16,6 +19,7 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -301,6 +305,45 @@ class MyPlaceRecordPatchControllerTest {
                 f.assertError(patch(review("null", content)), 400, "VALIDATION_FAILED");
             }
             assertThat(row()).isNull();
+        }
+
+        /** 본문을 바이트로 받게 바꾼 뒤에도 JSON이 아닌 형식은 전처럼 415다(PR #66 2차 리뷰의 별점 수정). */
+        @Test
+        @DisplayName("JSON이 아닌 Content-Type의 본문은 415 UNSUPPORTED_MEDIA_TYPE이고, application/*+json은 받는다")
+        void mediaType() throws Exception {
+            Map<String, Integer> statuses = new LinkedHashMap<>();
+            for (String type : List.of("text/plain", "application/x-www-form-urlencoded", "not a type")) {
+                HttpResponse<String> res = HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create("http://localhost:" + port
+                                + "/api/v1/me/place-records/" + place))
+                        .header("Authorization", f.bearer(me)).header("Content-Type", type)
+                        .method("PATCH", HttpRequest.BodyPublishers.ofString("{\"saved\":true}")).build(), HttpResponse.BodyHandlers.ofString());
+                statuses.put(type, res.statusCode());
+            }
+            assertThat(statuses).containsExactly(Map.entry("text/plain", 415), Map.entry("application/x-www-form-urlencoded", 415),
+                    Map.entry("not a type", 415));
+            HttpResponse<String> emptyText = HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create("http://localhost:" + port
+                            + "/api/v1/me/place-records/" + place))
+                    .header("Authorization", f.bearer(me)).header("Content-Type", "text/plain")
+                    .method("PATCH", HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
+            f.assertError(emptyText, 415, "UNSUPPORTED_MEDIA_TYPE");
+            assertThat(row()).isNull();
+            HttpResponse<String> json = HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create("http://localhost:" + port
+                            + "/api/v1/me/place-records/" + place))
+                    .header("Authorization", f.bearer(me)).header("Content-Type", "application/merge-patch+json; charset=utf-8")
+                    .method("PATCH", HttpRequest.BodyPublishers.ofString("{\"memo\":\"한글 메모\"}")).build(), HttpResponse.BodyHandlers.ofString());
+            assertThat(json.statusCode()).isEqualTo(200);
+            assertThat(row().get("memo")).isEqualTo("한글 메모");
+        }
+
+        /** 가설: 숫자를 double로 읽으면 4.5000000000000001이 4.5로 바뀌어 0.5 단위 검사를 통과한다(PR #66 2차 리뷰). */
+        @Test
+        @DisplayName("0.5 단위에 아주 작은 값이 붙은 별점(4.5000000000000001)도 400이고, 4.50처럼 0만 붙은 값은 받는다")
+        void ratingPrecision() throws Exception {
+            f.assertError(patch(review("null", "{\"rating\":4.5000000000000001}")), 400, "VALIDATION_FAILED");
+            f.assertError(patch(review("null", "{\"rating\":0.9999999999999999999}")), 400, "VALIDATION_FAILED");
+            assertThat(row()).isNull();
+
+            assertThat(ok(review("null", "{\"rating\":4.50}")).get("representativeReview").get("rating").decimalValue()).isEqualByComparingTo("4.5");
         }
 
         @Test
