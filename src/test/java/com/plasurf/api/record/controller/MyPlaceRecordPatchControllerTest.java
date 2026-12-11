@@ -233,6 +233,29 @@ class MyPlaceRecordPatchControllerTest {
             assertThat(ok("{\"memo\":null}").get("memo").isNull()).isTrue();
         }
 
+        /**
+         * 가설: 정규화 전에 짝 없는 서로게이트를 거절하지 않으면 UTF-8로 저장할 수 없는 값이 DB까지 가서 바뀌어 저장되거나 500이 된다.
+         * 근거: plasurf-docs policies/product-policy.md "공통 입력 기준"(docs PR 27): 바꾸거나 지우지 않고 입력 오류, 보충 평면 문자는 허용.
+         */
+        @Test
+        @DisplayName("메모와 리뷰 본문의 짝 없는 서로게이트는 400이고 DB가 그대로다. 이모지(서로게이트 쌍)는 그대로 저장한다")
+        void rejectsLoneSurrogates() throws Exception {
+            p.record(me, place).memo("원래").insert();
+            Map<String, Integer> statuses = new LinkedHashMap<>();
+            for (String memo : List.of("\\ud800", "\\udc00", "a\\ud800b", "\\udc00\\ud800", "😀\\ud83d")) {
+                statuses.put(memo, patch("{\"memo\":\"" + memo + "\"}").statusCode());
+            }
+            statuses.put("리뷰 본문", patch(review("null", "{\"text\":\"a\\udfffb\"}")).statusCode());
+
+            assertThat(statuses).allSatisfy((input, status) -> assertThat(status).as(input).isEqualTo(400));
+            assertThat(row().get("memo")).isEqualTo("원래");
+            assertThat(row().get("review_id")).isNull();
+            assertThat(at(row().get("updated_at"))).isEqualTo(PlaceFixture.RECORD_CREATED);
+
+            assertThat(ok("{\"memo\":\"\\ud83d\\ude00 커피 😀\"}").get("memo").asString()).isEqualTo("😀 커피 😀");
+            assertThat(row().get("memo")).isEqualTo("😀 커피 😀");
+        }
+
         @Test
         @DisplayName("방문 상태는 wantToGo, visited, null이고 공개 범위는 public, closeFriends, private다")
         void statusAndVisibility() throws Exception {
