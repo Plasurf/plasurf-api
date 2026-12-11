@@ -4,7 +4,7 @@ import java.util.UUID;
 
 /**
  * 다른 프로필을 가리키는 ProfileRef. 근거: plasurf-docs design/api/openapi/member/components.yaml ProfileRef
- * 주의: 같은 모양이 social.dto.NotificationPageResponse.ProfileRef, auth.dto.MyProfilesResponse에도 있다. 합치기는 별도 후속이다(G2 노트).
+ * auth.dto.MyProfilesResponse.Item은 isDefault가 더 있어 따로 둔다.
  *
  * @param nickname 없으면 null
  * @param photo 프로필 사진이 없으면 null

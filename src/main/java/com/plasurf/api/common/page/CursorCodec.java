@@ -24,7 +24,8 @@ import tools.jackson.databind.json.JsonMapper;
  * 목록 API의 불투명 커서를 만들고 읽는다.
  * 근거: plasurf-docs design/api/README.md "페이지 조회", design/api/openapi/common.yaml Cursor, InvalidPage
  *
- * 커서 = base64url(패딩 없음)로 감싼 JSON { v: 형식 버전, r: 경로 구분값, c: 조회 조건, p: 접근 주체, k: 마지막 항목의 정렬 키 }.
+ * 커서 = base64url로 감싼 JSON { v: 형식 버전, r: 경로 구분값, c: 조회 조건, p: 접근 주체, k: 마지막 항목의 정렬 키 }.
+ * 발급은 패딩 없는 base64url, 입력은 패딩 있는 형식도 받는다(디코딩 결과가 같아 범위 대조에 영향 없음).
  * 다섯 필드는 모두 있어야 한다. p는 비로그인 목록이면 null이지만 필드 자체가 없으면 잘못된 커서다(PR #51 리뷰).
  * 정렬 키는 목록마다 다른 record로 둔다(예: 생성 시각과 id). 키의 필드가 빠졌거나 null이면 잘못된 커서다.
  * 키 값의 범위(예: DB에 넘길 수 있는 시각)는 키 record의 생성자가 검사하고(CursorKeys), 생성자가 던지면 잘못된 커서다.

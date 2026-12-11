@@ -13,7 +13,7 @@ import org.springframework.web.util.UriUtils;
  * 설정한 기준 주소 뒤에 객체 키를 붙여 공용 장소 사진 URL을 만든다. 로컬과 테스트용이다.
  *
  * 기준 주소가 비어 있으면 주소를 만들지 않는다(응답의 photo가 null). 운영에는 운영 서명 구현이 들어올 때까지 값을 두지 않는다
- * (PR #53 리뷰, 2026-12-12 사용자 결정). 서명 유효시간은 미결정이다(plasurf-docs design/decisions.md "미디어와 장소 운영").
+ * (PR #53 리뷰, 2026-12-11 사용자 결정). 서명 유효시간은 미결정이다(plasurf-docs design/decisions.md "미디어와 장소 운영").
  * 주의: null은 엄밀히 "사진 없음"과 뜻이 다르다. 그래도 비공개 버킷이라(plasurf-docs infrastructure/deployment.md "객체 저장소")
  *       서명 없는 주소는 운영에서 열리지 않으므로, 깨진 주소를 주는 것보다 낫다고 판단했다.
  * 키의 '/'는 경로 구분으로 두고 나머지 경로에 쓸 수 없는 문자는 퍼센트 인코딩한다. 응답 스키마가 format: uri라 그대로 붙이지 않는다.

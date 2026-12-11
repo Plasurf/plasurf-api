@@ -12,7 +12,7 @@ import org.springframework.context.annotation.Primary;
  *
  * 이유: 테스트 클래스마다 중첩 @TestConfiguration으로 Clock을 두면 설정 내용이 같아도 클래스가 달라 Spring 테스트 컨텍스트가
  *       하나씩 더 생긴다. 컨텍스트마다 연결 풀(최대 5개)이 남아 있어, 피드 테스트를 더하자 뒤에 도는 MyNotificationsControllerTest가
- *       "Failed to obtain JDBC Connection"으로 실패했다(2026-12-12 ./gradlew build, 17건, 이슈 #52).
+ *       "Failed to obtain JDBC Connection"으로 실패했다(2026-12-11 ./gradlew build, 17건, 이슈 #52).
  *       같은 import 목록과 같은 @SpringBootTest 설정을 쓰는 테스트는 컨텍스트 하나를 같이 쓴다.
  * 주의: 이 시각을 바꾸면 이 설정을 쓰는 테스트가 모두 바뀐다. 다른 시각이 필요한 테스트는 따로 두되 컨텍스트가 하나 는다는 것을 감안한다.
  */

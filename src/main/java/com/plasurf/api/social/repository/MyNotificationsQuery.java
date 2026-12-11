@@ -1,5 +1,6 @@
 package com.plasurf.api.social.repository;
 
+import com.plasurf.api.profile.repository.VisibleProfileSql;
 import com.plasurf.api.social.entity.NotificationKind;
 import com.plasurf.api.social.entity.ReceivedNotification;
 import com.plasurf.api.social.entity.ReceivedNotification.Actor;
@@ -21,11 +22,8 @@ import org.springframework.stereotype.Repository;
  * 근거: plasurf-docs design/api/social.md "알림 목록 조회" 처리 조건(plasurf-docs PR #12), design/data-model.md "notifications"
  * SQL로 읽는 이유: 행위자의 열람 조건(프로필, 계정, 노출 제한, 차단)과 요청 상태를 한 번에 붙여 읽는다(MyProfilesQuery와 같은 방식).
  *
- * 행위자를 "지금 볼 수 있는" 조건(ACTOR_VISIBLE): 행위자 프로필과 그 계정이 모두 ACTIVE이고, 행위자 프로필에 종료되지 않은
- * 노출 제한이 없고, 수신 프로필과 어느 방향으로도 차단하지 않았다. 하나라도 어기면 actor는 null이고 알림은 목록에 남는다.
- * 노출 제한 판정: design/data-model.md "moderation_actions"(대상 종류와 ID가 같고 ended_at이 빈 RESTRICT_VISIBILITY).
- * 주의: 내 프로필(GET /me/profile)의 관계 수도 같은 조건으로 센다(design/api/profiles.md MyProfile, PR #12). 지금은 같은 파일을 동시에
- *       만들지 않으려고 여기에 따로 두었다. 두 곳이 생기면 공통 조건 하나로 합친다.
+ * 행위자를 "지금 볼 수 있는" 조건은 관계 수, 피드와 같은 VisibleProfileSql.visibleTo다(viewer는 수신 프로필).
+ * 어긋나면 actor는 null이고 알림은 목록에 남는다. 그래서 WHERE가 아니라 LEFT JOIN 조건에 붙인다.
  *
  * 읽음 시각은 바꾸지 않는다(문서). 이 클래스에는 SELECT만 있다.
  */
@@ -33,19 +31,11 @@ import org.springframework.stereotype.Repository;
 @RequiredArgsConstructor
 public class MyNotificationsQuery {
 
-    private static final String ACTOR_VISIBLE = "a.status = 'ACTIVE' "
-            + "AND EXISTS (SELECT 1 FROM accounts acc WHERE acc.id = a.account_id AND acc.status = 'ACTIVE') "
-            + "AND NOT EXISTS (SELECT 1 FROM moderation_actions m WHERE m.target_type = 'PROFILE' AND m.target_id = a.id "
-            + "AND m.action_type = 'RESTRICT_VISIBILITY' AND m.ended_at IS NULL) "
-            + "AND NOT EXISTS (SELECT 1 FROM profile_blocks b "
-            + "WHERE (b.blocker_profile_id = n.recipient_profile_id AND b.blocked_profile_id = a.id) "
-            + "OR (b.blocker_profile_id = a.id AND b.blocked_profile_id = n.recipient_profile_id))";
-
     private static final String SELECT = "SELECT n.id, n.kind, n.created_at, n.read_at, "
             + "a.id AS actor_id, a.username AS actor_username, a.nickname AS actor_nickname, a.photo_media_id AS actor_photo_media_id, "
             + "fr.id AS pending_request_id "
             + "FROM notifications n "
-            + "LEFT JOIN profiles a ON a.id = n.actor_profile_id AND " + ACTOR_VISIBLE + " "
+            + "LEFT JOIN profiles a ON a.id = n.actor_profile_id AND " + VisibleProfileSql.visibleTo("n.recipient_profile_id", "a.id") + " "
             + "LEFT JOIN follow_requests fr ON fr.id = n.follow_request_id "
             + "AND fr.status = 'PENDING' AND fr.target_profile_id = n.recipient_profile_id "
             + "WHERE n.recipient_profile_id = ? ";

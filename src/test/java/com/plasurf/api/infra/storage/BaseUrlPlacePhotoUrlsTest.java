@@ -12,7 +12,7 @@ import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.io.ClassPathResource;
 
 /**
- * 기준: plasurf-docs design/api/openapi/common.yaml PublicPhoto(url은 format: uri), 2026-12-12 총괄 결정(이슈 #52),
+ * 기준: plasurf-docs design/api/openapi/common.yaml PublicPhoto(url은 format: uri), 2026-12-11 총괄 결정(이슈 #52),
  *       PR #53 리뷰 사용자 결정(기준 주소가 비어 있으면 photo: null)
  */
 @DisplayName("기준 주소로 만드는 공용 장소 사진 URL")
@@ -39,7 +39,7 @@ class BaseUrlPlacePhotoUrlsTest {
 
     /**
      * 고치기 전에는 환경 변수가 없으면 application-api.yml의 기본값 https://place-photos.invalid/로 주소를 만들었다
-     * (2026-12-12 확인: https://place-photos.invalid/places/p1.webp). 운영에 값을 두지 않으면 주소가 나오지 않아야 한다.
+     * (2026-12-11 확인: https://place-photos.invalid/places/p1.webp). 운영에 값을 두지 않으면 주소가 나오지 않아야 한다.
      */
     @Test
     @DisplayName("application-api.yml은 환경 변수가 없으면 기준 주소가 비어 있어 주소를 만들지 않는다")
