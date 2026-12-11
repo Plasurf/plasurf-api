@@ -49,6 +49,9 @@ public enum ErrorCode {
     // LOGIN_RATE_LIMITED는 이메일 차단인지 출처 차단인지 말하지 않는다.
     INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다."),
     LOGIN_RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "로그인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요."),
+    // 근거: design/api/social.md "팔로우 요청 승인·거절·취소", "관계 상태와 요청 처리"(먼저 끝난 결정을 기록하고 다른 결정이 도착하면 409).
+    // 메시지는 문서에 없어 정했다. 다른 메시지처럼 "~습니다"로 쓴다.
+    FOLLOW_REQUEST_RESOLVED(HttpStatus.CONFLICT, "이미 처리된 팔로우 요청입니다."),
     NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 대상을 찾을 수 없습니다."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식입니다."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 요청 형식입니다."),
