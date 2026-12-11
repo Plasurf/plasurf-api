@@ -46,7 +46,7 @@ public class MyPlaceRecordController {
      * 본문을 바이트로 받아 RecordPatchRequest가 직접 읽는다. 이유: 소수를 BigDecimal로 읽어야 하고, "보내지 않음"과 null을 나눠야 한다
      * (RecordPatchRequest.parse). 오류는 JsonNode로 받던 때(Spring의 본문 읽기 규칙)와 같게 둔다.
      * - Content-Type 없는 빈 본문, JSON 형식의 빈 본문: 400 VALIDATION_FAILED
-     * - 그 밖에 JSON 형식(application/json, application/*+json)이 아니면: 415 UNSUPPORTED_MEDIA_TYPE. 폼 형식은 서블릿이 본문을 먼저 읽어
+     * - 그 밖에 JSON 형식(application/json, application/이름+json)이 아니면: 415 UNSUPPORTED_MEDIA_TYPE. 폼 형식은 서블릿이 본문을 먼저 읽어
      *   비어 보여도 415다.
      * - JSON 문법이 아니면: RecordPatchRequest가 400
      * consumes와 필수 @RequestBody를 쓰지 않는 이유: consumes는 Content-Type 없는 빈 본문을 415로, 필수 본문은 폼 형식을 400으로 바꾼다.
@@ -67,6 +67,19 @@ public class MyPlaceRecordController {
                 .body(placeRecordWriteService.patch(member, placeId, RecordPatchRequest.parse(jsonMapper, body)));
     }
 
+    /**
+     * 최상위 타입이 정확히 application이고, 서브타입이 json이거나 와일드카드가 아닌 "이름+json"일 때만 JSON 본문으로 본다.
+     * isCompatibleWith를 쓰지 않는 이유: 와일드카드(*\/*, application/*)도 맞다고 보고, 접미사만 보면 text/example+json도 통과했다
+     * (PR #66 3차 리뷰). MediaType은 타입과 서브타입을 소문자로 바꿔 두어 대소문자는 따로 보지 않는다.
+     */
+    private static boolean isJson(MediaType type) {
+        if (!"application".equals(type.getType()) || type.isWildcardSubtype()) {
+            return false;
+        }
+        String subtype = type.getSubtype();
+        return subtype.equals("json") || (subtype.endsWith("+json") && subtype.length() > "+json".length());
+    }
+
     private static void requireJson(String contentType) throws HttpMediaTypeNotSupportedException {
         MediaType type;
         try {
@@ -74,7 +87,7 @@ public class MyPlaceRecordController {
         } catch (InvalidMediaTypeException e) {
             type = null;
         }
-        if (type == null || !(type.isCompatibleWith(MediaType.APPLICATION_JSON) || "json".equals(type.getSubtypeSuffix()))) {
+        if (type == null || !isJson(type)) {
             throw new HttpMediaTypeNotSupportedException("JSON 본문만 받는다");
         }
     }

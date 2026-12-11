@@ -335,6 +335,33 @@ class MyPlaceRecordPatchControllerTest {
             assertThat(row().get("memo")).isEqualTo("한글 메모");
         }
 
+        /**
+         * 가설: isCompatibleWith(application/json)은 와일드카드(*\/*, application/*)도 맞다고 보고, 접미사만 보면 text/example+json도 통과한다.
+         * 최상위 타입이 정확히 application이고 서브타입이 json이거나 와일드카드가 아닌 +json일 때만 받아야 한다(PR #66 3차 리뷰).
+         */
+        @Test
+        @DisplayName("와일드카드 형식(*/*, application/*, application/*+json)과 application이 아닌 +json 형식은 415이고 기록을 바꾸지 않는다")
+        void rejectsLooseJsonTypes() throws Exception {
+            p.record(me, place).memo("원래").insert();
+            Map<String, Integer> statuses = new LinkedHashMap<>();
+            for (String type : List.of("*/*", "application/*", "application/*+json", "text/example+json", "text/json")) {
+                statuses.put(type, sendWithType(type, "{\"memo\":\"바꾸면 안 됨\"}").statusCode());
+            }
+
+            assertThat(statuses).containsExactly(Map.entry("*/*", 415), Map.entry("application/*", 415), Map.entry("application/*+json", 415),
+                    Map.entry("text/example+json", 415), Map.entry("text/json", 415));
+            assertThat(row().get("memo")).isEqualTo("원래");
+            assertThat(at(row().get("updated_at"))).isEqualTo(PlaceFixture.RECORD_CREATED);
+            assertThat(sendWithType("Application/JSON; charset=UTF-8", "{\"memo\":\"대소문자\"}").statusCode()).isEqualTo(200);
+            assertThat(sendWithType("application/vnd.plasurf+json", "{\"memo\":\"접미사\"}").statusCode()).isEqualTo(200);
+        }
+
+        private HttpResponse<String> sendWithType(String type, String body) throws Exception {
+            return HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/me/place-records/" + place))
+                    .header("Authorization", f.bearer(me)).header("Content-Type", type)
+                    .method("PATCH", HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
+        }
+
         /** 가설: 숫자를 double로 읽으면 4.5000000000000001이 4.5로 바뀌어 0.5 단위 검사를 통과한다(PR #66 2차 리뷰). */
         @Test
         @DisplayName("0.5 단위에 아주 작은 값이 붙은 별점(4.5000000000000001)도 400이고, 4.50처럼 0만 붙은 값은 받는다")
