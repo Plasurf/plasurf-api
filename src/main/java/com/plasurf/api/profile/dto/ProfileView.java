@@ -17,4 +17,10 @@ import java.util.UUID;
  */
 public record ProfileView(UUID id, String username, String nickname, ProfilePhoto photo, String bio, String visibility,
         boolean canViewSavedPlaces, boolean canViewConnections, Long followerCount, Long followingCount, String version) {
+
+    /** 자기 자신을 다른 프로필 조회로 열었을 때: 내 프로필과 같은 값에서 isDefault, restricted만 뺀다(profiles.md "다른 프로필 조회"). */
+    public static ProfileView of(MyProfileResponse mine) {
+        return new ProfileView(mine.id(), mine.username(), mine.nickname(), mine.photo(), mine.bio(), mine.visibility(),
+                mine.canViewSavedPlaces(), mine.canViewConnections(), mine.followerCount(), mine.followingCount(), mine.version());
+    }
 }
