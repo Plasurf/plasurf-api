@@ -28,8 +28,9 @@ import org.springframework.web.servlet.handler.AbstractHandlerMapping;
  * 회원 웹(다른 출처)이 쿠키를 실어 회원 API를 부를 수 있게 CORS를 연다.
  *
  * 근거: plasurf-docs infrastructure/deployment.md "회원 API의 CORS와 쿠키"
- * 허용 헤더는 Spring 기본값(요청한 헤더)이다. 허용 메서드는 Spring 기본값(GET, HEAD, POST)에 만든 API의 메서드를 더한다.
- * 문서에 메서드 목록이 없어, 새 메서드를 쓰는 API를 만들 때 여기에 더한다. 빠뜨리면 서버 테스트는 통과해도 브라우저가 preflight에서 막힌다.
+ * 허용 헤더는 Spring 기본값(요청한 헤더)이다.
+ * 허용 메서드는 같은 절의 기준대로 회원 API 계약(design/api/openapi/member.yaml)의 경로가 쓰는 메서드와 HEAD다. 계약에 새 메서드가 생기면
+ * 여기에 더한다. 빠뜨리면 서버 테스트는 통과해도 브라우저가 preflight에서 막힌다.
  * - DELETE: 로그아웃, 팔로우와 차단 해제 등
  * - PUT: 팔로우, 친한 친구, 차단, 알림 읽음
  * - PATCH: 내 장소 기록 변경 등

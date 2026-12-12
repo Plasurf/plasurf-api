@@ -230,6 +230,8 @@ class SignupSessionControllerTest {
     /**
      * 가설: 메서드를 열지 않으면 브라우저가 preflight에서 막혀 요청 자체를 보내지 못한다. PUT을 열기 전 이 테스트의 PUT 네 경로가 모두 403이었다
      * (2026-12-12). 게시글 작성 키 헤더도 같은 이유로 함께 본다.
+     * 기준: plasurf-docs infrastructure/deployment.md "회원 API의 CORS와 쿠키"(허용 메서드는 회원 API 계약의 경로가 쓰는 메서드),
+     *       Idempotency-Key는 design/api/feed-and-posts.md "장소 게시글 작성", openapi member/posts-and-feeds.yaml createPlacePost
      */
     @ParameterizedTest
     @CsvSource({
