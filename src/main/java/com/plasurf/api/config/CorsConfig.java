@@ -29,7 +29,10 @@ import org.springframework.web.servlet.handler.AbstractHandlerMapping;
  *
  * 근거: plasurf-docs infrastructure/deployment.md "회원 API의 CORS와 쿠키"
  * 허용 헤더는 Spring 기본값(요청한 헤더)이다. 허용 메서드는 Spring 기본값(GET, HEAD, POST)에 만든 API의 메서드를 더한다.
- * 문서에 값이 없어 PATCH, PUT은 그 API를 만들 때 연다. DELETE: 로그아웃(DELETE /auth/session).
+ * 문서에 메서드 목록이 없어, 새 메서드를 쓰는 API를 만들 때 여기에 더한다. 빠뜨리면 서버 테스트는 통과해도 브라우저가 preflight에서 막힌다.
+ * - DELETE: 로그아웃, 팔로우와 차단 해제 등
+ * - PUT: 팔로우, 친한 친구, 차단, 알림 읽음
+ * - PATCH: 내 장소 기록 변경 등
  */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(AllowedOrigins.class)
@@ -51,7 +54,7 @@ class CorsConfig implements WebMvcConfigurer {
     public void addCorsMappings(CorsRegistry registry) {
         registry.addMapping(ApiPaths.V1 + "/**")
                 .allowedOrigins(allowedOrigins.values().toArray(String[]::new))
-                .allowedMethods("GET", "HEAD", "POST", "DELETE")
+                .allowedMethods("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE")
                 .allowCredentials(true)
                 .exposedHeaders(RequestIdFilter.HEADER, HttpHeaders.RETRY_AFTER)
                 .maxAge(PREFLIGHT_MAX_AGE_SECONDS);
