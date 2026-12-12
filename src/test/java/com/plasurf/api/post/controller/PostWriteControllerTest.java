@@ -712,6 +712,28 @@ class PostWriteControllerTest {
             assertThat(expect(res, 200).get("updatedAt").asString()).isEqualTo(NOW.plusSeconds(10).toString());
         }
 
+        /**
+         * 가설: 만료 시각을 이미지 잠금을 기다리기 전에 정하면 기다린 만큼 보관이 짧아져, 작성 완료 후 24시간 안의 재시도가 새 글을 만든다
+         * (PR #72 리뷰). 만료된 키를 다시 쓰는 경우도 같은 길을 지나는지 함께 본다.
+         */
+        @Test
+        @DisplayName("이미지 잠금을 기다린 작성의 키는 기다리기 전이 아니라 작성을 마친 시각부터 24시간 보관한다")
+        void keyExpiryCountsFromCompletion() throws Exception {
+            UUID photo = p.media(me);
+            jdbc.update("INSERT INTO post_creation_keys (profile_id, key, request_digest, post_id, expires_at) VALUES (?, 'expired', ?, uuidv7(), ?)",
+                    me, new byte[] {1}, NOW.atOffset(ZoneOffset.UTC));
+
+            for (String key : List.of("new", "expired")) {
+                clock.reset();
+                HttpResponse<String> res = whileHolding("SELECT id FROM media WHERE id = ? FOR UPDATE", List.of(photo),
+                        () -> create(key, json("글", photo)), null, () -> clock.set(NOW.plusSeconds(10)));
+
+                expect(res, 201);
+                assertThat(at(jdbc.queryForMap("SELECT expires_at FROM post_creation_keys WHERE profile_id = ? AND key = ?", me, key).get("expires_at")))
+                        .as(key).isEqualTo(NOW.plusSeconds(10).plus(Duration.ofHours(24)));
+            }
+        }
+
         private HttpResponse<String> whileHolding(String sql, List<Object> args, Callable<HttpResponse<String>> call, String change) throws Exception {
             return whileHolding(sql, args, call, change, () -> { });
         }

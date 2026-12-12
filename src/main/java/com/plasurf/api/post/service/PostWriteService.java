@@ -75,6 +75,8 @@ public class PostWriteService {
         draft.requireContent();
         mediaAttachmentService.lockForRelink(authorId, draft.photoIds(), List.of());
         postWriteRepository.insert(postId, authorId, placeId, draft, now);
+        // 보관은 작성을 마친 때부터 센다. 위의 now로 정하면 이미지 잠금을 기다린 만큼 짧아진다(PR #72 리뷰).
+        postWriteRepository.keepKeyUntil(authorId, key, clock.instant().plus(KEY_RETENTION));
         return new PostCreation(postReadService.find(authorId, postId), true);
     }
 

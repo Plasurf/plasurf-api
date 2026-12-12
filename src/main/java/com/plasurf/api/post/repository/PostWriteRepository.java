@@ -26,6 +26,7 @@ public class PostWriteRepository {
             + "VALUES (?, ?, ?, ?, ?) ON CONFLICT (profile_id, key) DO UPDATE SET request_digest = EXCLUDED.request_digest, "
             + "post_id = EXCLUDED.post_id, expires_at = EXCLUDED.expires_at WHERE k.expires_at <= ?";
     private static final String FIND_KEY = "SELECT request_digest, post_id FROM post_creation_keys WHERE profile_id = ? AND key = ?";
+    private static final String KEEP_KEY = "UPDATE post_creation_keys SET expires_at = ? WHERE profile_id = ? AND key = ?";
     private static final String INSERT = "INSERT INTO posts (id, author_profile_id, place_id, body, content_version, created_at, updated_at) "
             + "VALUES (?, ?, ?, ?, 1, ?, ?)";
     private static final String LOCK_OWN = "SELECT body FROM posts WHERE id = ? AND author_profile_id = ? FOR UPDATE";
@@ -46,10 +47,16 @@ public class PostWriteRepository {
      * 차지했는지 돌려준다(상태를 바꾸면서 값을 돌려주는 이유: 확인과 쓰기가 한 문장이어야 같은 키의 두 요청이 모두 차지하지 못한다).
      *
      * @param postId 차지하면 만들 게시글
-     * @param now 만료 판정 시각. expiresAt과 같으면 만료다
+     * @param expiresAt 임시 만료 시각(NOT NULL). 작성을 마치면 keepKeyUntil로 다시 정한다
+     * @param now 남아 있던 키의 만료 판정 시각. 그 키의 만료 시각과 같으면 만료다
      */
     public boolean claimKey(UUID profileId, String key, byte[] digest, UUID postId, Instant expiresAt, Instant now) {
         return jdbc.update(CLAIM_KEY, profileId, key, digest, postId, utc(expiresAt), utc(now)) == 1;
+    }
+
+    /** 전제조건: 같은 트랜잭션에서 claimKey가 true였다. */
+    public void keepKeyUntil(UUID profileId, String key, Instant expiresAt) {
+        jdbc.update(KEEP_KEY, utc(expiresAt), profileId, key);
     }
 
     /** 전제조건: 같은 트랜잭션에서 claimKey가 false였다(그 행을 잠그고 있다). */
