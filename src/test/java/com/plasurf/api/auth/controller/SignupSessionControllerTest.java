@@ -214,14 +214,17 @@ class SignupSessionControllerTest {
                 .contains("형식이 아닌 Origin");
     }
 
+    /** 기준: plasurf-docs infrastructure/deployment.md "회원 API의 CORS와 쿠키". 허용 메서드는 더 열려도 실패하도록 전체를 비교한다. */
     @Test
-    @DisplayName("허용 출처의 preflight에는 정확한 출처, 자격 증명, 노출 헤더, 캐시 시간을 응답한다")
+    @DisplayName("허용 출처의 preflight에는 정확한 출처, 허용 메서드, 자격 증명, 노출 헤더, 캐시 시간을 응답한다")
     void preflightFromAllowedOrigin() throws Exception {
         HttpResponse<String> res = send(preflight(ALLOWED_ORIGIN));
 
         assertThat(res.statusCode()).isEqualTo(200);
         assertThat(res.headers().firstValue("Access-Control-Allow-Origin")).hasValue(ALLOWED_ORIGIN);
         assertThat(res.headers().firstValue("Access-Control-Allow-Credentials")).hasValue("true");
+        assertThat(res.headers().firstValue("Access-Control-Allow-Methods")).hasValueSatisfying(v ->
+                assertThat(v.split(",\\s*")).containsExactlyInAnyOrder("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"));
         assertThat(res.headers().firstValue("Access-Control-Expose-Headers")).hasValueSatisfying(v ->
                 assertThat(v.split(",\\s*")).contains("X-Request-Id", "Retry-After"));
         assertThat(res.headers().firstValue("Access-Control-Max-Age")).hasValue("600");
