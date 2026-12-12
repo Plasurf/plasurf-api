@@ -238,9 +238,10 @@ class SignupSessionControllerTest {
      */
     @ParameterizedTest
     @CsvSource({
-        "PATCH, /me/place-records/", "PUT, /me/follows/", "PUT, /me/close-friends/", "PUT, /me/blocks/", "PUT, /me/notifications/{id}/read"
+        "POST, /places/{id}/posts", "PATCH, /posts/", "PATCH, /me/place-records/", "PUT, /me/follows/", "PUT, /me/close-friends/",
+        "PUT, /me/blocks/", "PUT, /me/notifications/{id}/read"
     })
-    @DisplayName("PATCH, PUT을 쓰는 API와 Idempotency-Key 헤더의 preflight를 허용한다")
+    @DisplayName("게시글 작성과 PATCH, PUT을 쓰는 API의 preflight를 Content-Type, Idempotency-Key 헤더와 함께 허용한다")
     void preflightForWrites(String method, String path) throws Exception {
         String id = "0190d4a2-0000-7000-8000-000000000001";
         HttpResponse<String> res = send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1"
@@ -254,7 +255,7 @@ class SignupSessionControllerTest {
         assertThat(res.headers().firstValue("Access-Control-Allow-Methods")).hasValueSatisfying(v ->
                 assertThat(v.split(",\\s*")).contains(method));
         assertThat(res.headers().firstValue("Access-Control-Allow-Headers")).hasValueSatisfying(v ->
-                assertThat(v.toLowerCase().split(",\\s*")).contains("idempotency-key"));
+                assertThat(v.toLowerCase().split(",\\s*")).contains("content-type", "idempotency-key"));
     }
 
     @Test
