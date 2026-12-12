@@ -14,17 +14,17 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * 장소 상세와 내 장소 기록 테스트의 데이터 준비. 회원, 관계, HTTP 호출은 SocialFixture를 쓴다.
+ * 장소 상세와 내 장소 기록 테스트, 게시글과 피드 테스트(post, feed)가 같이 쓰는 데이터 준비. 회원, 관계, HTTP 호출은 SocialFixture를 쓴다.
  * 장소, 분류, 레이블, 사진, 노출 제한은 관리자 백엔드가 쓰는 테이블이라 스키마 소유 계정(owner)으로 넣는다.
  */
-final class PlaceFixture {
+public final class PlaceFixture {
 
     private final JdbcTemplate jdbc;
     private final JdbcTemplate owner = PostgresTestDatabase.migrateJdbc();
     private UUID admin;
     private int categorySeq;
 
-    PlaceFixture(JdbcTemplate jdbc) {
+    public PlaceFixture(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
     }
 
@@ -45,11 +45,11 @@ final class PlaceFixture {
     }
 
     /** 영업 중이고 주소, 소개, 상세 위치가 없는 장소. 대표 카테고리를 하나 새로 만들어 붙인다. */
-    UUID place(String name) {
+    public UUID place(String name) {
         return place(name, "OPERATING");
     }
 
-    UUID place(String name, String businessStatus) {
+    public UUID place(String name, String businessStatus) {
         UUID id = UUID.randomUUID();
         boolean verified = !businessStatus.equals("OPERATING");
         owner.update("INSERT INTO places (id, name, business_status, business_status_source, business_status_verified_at, latitude, longitude, "
@@ -82,12 +82,12 @@ final class PlaceFixture {
 
     // ---- 내 장소 기록
 
-    Record record(UUID profile, UUID place) {
+    public Record record(UUID profile, UUID place) {
         return new Record(profile, place);
     }
 
     /** profile_places 한 행. 기본값: 미저장, 메모 없음, 방문 상태 NONE, 전체 공개, 리뷰 없음, 생성과 수정 사흘 전 */
-    final class Record {
+    public final class Record {
 
         private final UUID profile;
         private final UUID place;
@@ -107,13 +107,13 @@ final class PlaceFixture {
             this.place = place;
         }
 
-        Record saved(Instant at, String iconCode) {
+        public Record saved(Instant at, String iconCode) {
             savedAt = at;
             icon = iconCode;
             return this;
         }
 
-        Record memo(String value) {
+        public Record memo(String value) {
             memo = value;
             return this;
         }
@@ -123,13 +123,13 @@ final class PlaceFixture {
             return this;
         }
 
-        Record visibility(String value) {
+        public Record visibility(String value) {
             visibility = value;
             return this;
         }
 
         /** 최초 작성 이틀 전, 마지막 변경 하루 전 */
-        Record review(UUID id, long version, BigDecimal ratingValue, String body, List<UUID> photoIds) {
+        public Record review(UUID id, long version, BigDecimal ratingValue, String body, List<UUID> photoIds) {
             reviewId = id;
             reviewVersion = version;
             rating = ratingValue;
@@ -139,7 +139,7 @@ final class PlaceFixture {
         }
 
         /** @return profile_places.id */
-        UUID insert() {
+        public UUID insert() {
             UUID id = UUID.randomUUID();
             boolean reviewed = reviewId != null;
             jdbc.update("INSERT INTO profile_places (id, profile_id, place_id, saved_at, saved_icon_code, memo, status, visibility, review_id, "
@@ -178,7 +178,7 @@ final class PlaceFixture {
     // ---- 이미지와 노출 제한
 
     /** READY이고 아직 연결하지 않은(미첨부 기한이 내일인) 이미지 */
-    UUID media(UUID ownerProfile) {
+    public UUID media(UUID ownerProfile) {
         return media(ownerProfile, "READY", NOW.plus(Duration.ofDays(1)));
     }
 
@@ -214,20 +214,37 @@ final class PlaceFixture {
         owner.update("INSERT INTO post_photos (post_id, media_id, position) VALUES (?, ?, 1)", post, media);
     }
 
+    /** 게시글 하나. 수정 시각은 작성 시각과 같고 버전은 1이다. */
+    public UUID post(UUID id, UUID author, UUID place, Instant createdAt) {
+        jdbc.update("INSERT INTO posts (id, author_profile_id, place_id, body, created_at, updated_at) VALUES (?, ?, ?, '게시글', ?, ?)",
+                id, author, place, ts(createdAt), ts(createdAt));
+        return id;
+    }
+
     /** 대표 리뷰에 진행 중인 노출 제한을 건다. */
-    void restrictReview(UUID reviewId, UUID author) {
+    public void restrictReview(UUID reviewId, UUID author) {
+        restrict("REPRESENTATIVE_REVIEW", reviewId, author, null);
+    }
+
+    /** @param endedAt 끝난 제한이면 종료 시각, 진행 중이면 null */
+    public void restrictPost(UUID postId, UUID author, Instant endedAt) {
+        restrict("POST", postId, author, endedAt);
+    }
+
+    private void restrict(String targetType, UUID targetId, UUID author, Instant endedAt) {
         if (admin == null) {
             admin = UUID.randomUUID();
             owner.update("INSERT INTO admin_accounts (id, email, password_hash, status, created_at, updated_at, activated_at) "
                     + "VALUES (?, ?, 'x', 'ACTIVE', ?, ?, ?)", admin, admin + "@admin.example.com", ts(NOW), ts(NOW), ts(NOW));
         }
         owner.update("INSERT INTO moderation_actions (id, target_type, target_id, subject_profile_id, action_type, reason_text, actor_admin_id, "
-                        + "created_at, ended_at, retain_until) VALUES (?, 'REPRESENTATIVE_REVIEW', ?, ?, 'RESTRICT_VISIBILITY', '테스트', ?, ?, NULL, NULL)",
-                UUID.randomUUID(), reviewId, author, admin, ts(NOW.minus(Duration.ofDays(2))));
+                        + "created_at, ended_at, retain_until) VALUES (?, ?, ?, ?, 'RESTRICT_VISIBILITY', '테스트', ?, ?, ?, ?)",
+                UUID.randomUUID(), targetType, targetId, author, admin, ts(NOW.minus(Duration.ofDays(2))),
+                endedAt == null ? null : ts(endedAt), endedAt == null ? null : ts(endedAt.plus(Duration.ofDays(90))));
     }
 
     /** 기록과 장소를 지운 뒤 SocialFixture.clear(관계, 제한, 이미지, 프로필, 계정)를 부른다. */
-    void clear(SocialFixture social) {
+    public void clear(SocialFixture social) {
         jdbc.update("DELETE FROM profile_place_photos");
         jdbc.update("DELETE FROM profile_places");
         owner.update("DELETE FROM post_photos");

@@ -15,7 +15,8 @@ import org.springframework.stereotype.Repository;
 
 /**
  * 현재 프로필이 읽을 수 있는 대표 리뷰를 고른다. 내용은 ReviewContentQuery가 읽는다.
- * 근거: plasurf-docs design/api/places-and-records.md "장소의 대표 리뷰 목록 조회", "리뷰 ID로 대표 리뷰 조회"
+ * 근거: plasurf-docs design/api/places-and-records.md "장소의 대표 리뷰 목록 조회", "리뷰 ID로 대표 리뷰 조회",
+ *       design/api/feed-and-posts.md "지인 리뷰 피드 조회"
  */
 @Repository
 @RequiredArgsConstructor
@@ -27,10 +28,13 @@ public class PlaceReviewQuery {
      */
     private static final String READABLE = "(r.profile_id = :viewer OR "
             + VisibleProfileSql.reviewVisibleTo(":viewer", "r.profile_id", "r.visibility", "r.review_id") + ")";
-    /** 지인 리뷰는 장소 상세의 followingReviewCount와 같은 조건이다(PlaceDetailQuery). */
+    /**
+     * 지인 리뷰는 장소 상세의 followingReviewCount와 같은 조건이다(PlaceDetailQuery). 지인 리뷰 피드는 장소만 가리지 않고 조건이 같아
+     * (feed-and-posts.md "지인 리뷰 피드 조회") 장소 조건을 뺀 이 조각을 두 목록이 같이 쓴다.
+     */
     private static final String FOLLOWING = "SELECT r.review_id, r.review_updated_at FROM profile_places r "
             + "JOIN follows f ON f.followed_profile_id = r.profile_id AND f.follower_profile_id = :viewer "
-            + "WHERE r.place_id = :place AND r.review_id IS NOT NULL AND "
+            + "WHERE r.review_id IS NOT NULL AND "
             + VisibleProfileSql.reviewVisibleTo(":viewer", "r.profile_id", "r.visibility", "r.review_id");
     private static final String BY_AUTHOR = "SELECT r.review_id FROM profile_places r "
             + "WHERE r.place_id = :place AND r.profile_id = :author AND r.review_id IS NOT NULL AND " + READABLE;
@@ -38,13 +42,20 @@ public class PlaceReviewQuery {
 
     private final NamedParameterJdbcTemplate jdbc;
 
-    /** 마지막 내용 변경 시각 내림차순, 같으면 리뷰 ID 내림차순(문서). */
+    /** 장소 하나의 지인 리뷰 */
     public List<ReviewSortKey> findFollowing(UUID viewer, UUID place, ReviewSortKey after, int fetchSize) {
-        Map<String, Object> params = new HashMap<>();
-        params.put("viewer", viewer);
-        params.put("place", place);
+        return followingPage(FOLLOWING + " AND r.place_id = :place", new HashMap<>(Map.of("viewer", viewer, "place", place)), after, fetchSize);
+    }
+
+    /** 장소를 가리지 않은 지인 리뷰(지인 리뷰 피드) */
+    public List<ReviewSortKey> findFollowingInAllPlaces(UUID viewer, ReviewSortKey after, int fetchSize) {
+        return followingPage(FOLLOWING, new HashMap<>(Map.of("viewer", viewer)), after, fetchSize);
+    }
+
+    /** 마지막 내용 변경 시각 내림차순, 같으면 리뷰 ID 내림차순(두 문서가 같다). */
+    private List<ReviewSortKey> followingPage(String select, Map<String, Object> params, ReviewSortKey after, int fetchSize) {
         params.put("limit", fetchSize);
-        StringBuilder sql = new StringBuilder(FOLLOWING);
+        StringBuilder sql = new StringBuilder(select);
         if (after != null) {
             sql.append(" AND (r.review_updated_at, r.review_id) < (:afterAt, :afterId)");
             params.put("afterAt", after.updatedAt().atOffset(ZoneOffset.UTC));

@@ -32,10 +32,10 @@ public class PostContentQuery {
     private final NamedParameterJdbcTemplate jdbc;
 
     /**
-     * 전제조건: 현재 열람자 기준의 열람 판정(VisibleProfileSql.postVisibleTo)을 이미 통과한 게시글 ID만 넘긴다. 이 메서드는
+     * 전제조건: 현재 열람자 기준의 열람 판정(VisibleProfileSql.postVisibleTo, 또는 작성자 자신)을 이미 통과한 게시글 ID만 넘긴다. 이 메서드는
      * 작성자 상태, 차단, 노출 제한, 공개 설정을 보지 않으므로, 판정하지 않은 ID를 넘기면 볼 수 없는 글이 응답에 들어간다.
      *
-     * @param visibilityCheckedPostIds 같은 트랜잭션에서 열람 판정을 통과한 게시글 ID(예: HomeFeedQuery 결과)
+     * @param visibilityCheckedPostIds 같은 트랜잭션에서 열람 판정을 통과한 게시글 ID(예: HomeFeedQuery, PostReadQuery 결과)
      * @return 게시글 ID별 내용. 없는 ID는 빠진다
      */
     public Map<UUID, PostContent> findVisibilityChecked(Collection<UUID> visibilityCheckedPostIds) {

@@ -12,8 +12,11 @@ import java.net.http.HttpResponse;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
@@ -216,6 +219,34 @@ public final class SocialFixture {
 
     public JsonNode body(HttpResponse<String> res) {
         return json.readTree(res.body());
+    }
+
+    /**
+     * 커서를 따라 끝까지 읽은 항목 전체. 같은 커서나 이미 받은 항목이 다시 나오거나, 다음 커서가 있는데 항목이 없으면 바로 실패한다.
+     * 이유: 커서 조건이 깨져 같은 페이지가 반복되면 끝나지 않는 반복이 되고, 테스트가 실패하지 않고 멈춘다. 커서 문자열만 보면
+     *       매번 다른 커서로 같은 항목을 주는 회귀에서 멈춘다(PR #70 리뷰, 2026-12-12 재현). 페이지마다 새 항목이 하나는 있어야 하므로
+     *       데이터 수만큼만 돌고 반드시 끝난다.
+     *
+     * @param path 조회 조건이 있으면 쿼리까지 넣은 경로
+     */
+    public List<JsonNode> allItems(UUID viewer, String path, int limit) throws Exception {
+        Set<JsonNode> items = new LinkedHashSet<>();
+        Set<String> cursors = new HashSet<>();
+        String authorization = bearer(viewer);
+        String next = path + (path.contains("?") ? "&" : "?") + "limit=" + limit;
+        String cursor = null;
+        do {
+            HttpResponse<String> res = send("GET", cursor == null ? next : next + "&cursor=" + cursor, authorization, null);
+            assertThat(res.statusCode()).as(path).isEqualTo(200);
+            JsonNode page = body(res);
+            for (JsonNode item : page.get("items")) {
+                assertThat(items.add(item)).as("이미 받은 항목이 다시 나왔다: " + path).isTrue();
+            }
+            cursor = page.get("nextCursor").isNull() ? null : page.get("nextCursor").asString();
+            assertThat(cursor == null || cursors.add(cursor)).as("같은 커서가 다시 나왔다: " + path).isTrue();
+            assertThat(cursor == null || !page.get("items").isEmpty()).as("항목이 없는데 다음 커서가 있다: " + path).isTrue();
+        } while (cursor != null);
+        return List.copyOf(items);
     }
 
     /** 실패해도 응답 본문이 찍히지 않게 고정 설명을 쓴다(PR #30 리뷰). */
