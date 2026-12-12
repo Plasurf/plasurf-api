@@ -1,5 +1,6 @@
 package com.plasurf.api.record.service;
 
+import com.plasurf.api.common.web.MemberLocks;
 import com.plasurf.api.common.web.MemberPrincipal;
 import com.plasurf.api.common.web.MemberPrincipalResolver;
 import com.plasurf.api.media.service.MediaAttachmentService;
@@ -29,6 +30,7 @@ public class PlaceRecordWriteService {
     private final PlaceRecordRepository placeRecordRepository;
     private final MediaAttachmentService mediaAttachmentService;
     private final MyPlaceRecordService myPlaceRecordService;
+    private final MemberLocks memberLocks;
     private final MemberPrincipalResolver memberPrincipalResolver;
     private final Clock clock;
 
@@ -39,7 +41,7 @@ public class PlaceRecordWriteService {
      *
      * 잠금 순서: 리뷰를 바꾸는 요청은 계정 행 → 이 장소 기록 행 → 관련 이미지 행(ID 오름차순)이다. 계정 행을 먼저 잠그는 이유는 계정 파기의
      * 잠금 순서와 맞추기 위해서다(data-model media, docs PR 25). 리뷰를 건드리지 않는 요청은 이미지를 바꾸지 않아 계정 행을 잠그지 않는다.
-     * 기록 행을 만들기 전에 프로필 행을 FOR KEY SHARE로 잡는다(아래 placeRecordRepository.holdProfile).
+     * 기록 행을 만들기 전에 프로필 행을 FOR KEY SHARE로 잡는다(MemberLocks.holdProfile).
      *
      * 계정과 프로필은 인증 계층과 같은 규칙으로 두 번 다시 확인한다(PR #66 1차, 2차 리뷰).
      * - 기록 행 INSERT 전: 프로필 행이 사라졌거나 쓸 수 없으면 FK 오류(500) 대신 인증 계층과 같은 오류로 끝난다.
@@ -67,9 +69,9 @@ public class PlaceRecordWriteService {
         // 주의: 장소 삭제나 병합이 생기면 여기서 장소 행을 잠가야 한다(FOR KEY SHARE). 그러지 않으면 INSERT가 FK 오류(500)로 끝난다.
         placeDetailPartsService.requireExists(placeId);
         if (patch.review() != null) {
-            placeRecordRepository.lockAccount(member.accountId());
+            memberLocks.lockAccount(member.accountId());
         }
-        placeRecordRepository.holdProfile(profileId);
+        memberLocks.holdProfile(profileId);
         memberPrincipalResolver.recheck(member);
         LockedPlaceRecord locked = placeRecordRepository.lock(profileId, placeId, clock.instant());
         memberPrincipalResolver.recheck(member);

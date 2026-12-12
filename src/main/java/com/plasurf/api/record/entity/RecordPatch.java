@@ -1,5 +1,6 @@
 package com.plasurf.api.record.entity;
 
+import com.plasurf.api.common.json.FieldChange;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;

@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -224,6 +225,33 @@ class SignupSessionControllerTest {
         assertThat(res.headers().firstValue("Access-Control-Expose-Headers")).hasValueSatisfying(v ->
                 assertThat(v.split(",\\s*")).contains("X-Request-Id", "Retry-After"));
         assertThat(res.headers().firstValue("Access-Control-Max-Age")).hasValue("600");
+    }
+
+    /**
+     * 가설: 메서드를 열지 않으면 브라우저가 preflight에서 막혀 요청 자체를 보내지 못한다. PUT을 열기 전 이 테스트의 PUT 네 경로가 모두 403이었다
+     * (2026-12-12). 게시글 작성 키 헤더도 같은 이유로 함께 본다.
+     * 기준: plasurf-docs infrastructure/deployment.md "회원 API의 CORS와 쿠키"(허용 메서드는 회원 API 계약의 경로가 쓰는 메서드),
+     *       Idempotency-Key는 design/api/feed-and-posts.md "장소 게시글 작성", openapi member/posts-and-feeds.yaml createPlacePost
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "PATCH, /me/place-records/", "PUT, /me/follows/", "PUT, /me/close-friends/", "PUT, /me/blocks/", "PUT, /me/notifications/{id}/read"
+    })
+    @DisplayName("PATCH, PUT을 쓰는 API와 Idempotency-Key 헤더의 preflight를 허용한다")
+    void preflightForWrites(String method, String path) throws Exception {
+        String id = "0190d4a2-0000-7000-8000-000000000001";
+        HttpResponse<String> res = send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1"
+                        + (path.contains("{id}") ? path.replace("{id}", id) : path + id)))
+                .header("Origin", ALLOWED_ORIGIN)
+                .header("Access-Control-Request-Method", method)
+                .header("Access-Control-Request-Headers", "authorization, content-type, idempotency-key")
+                .method("OPTIONS", HttpRequest.BodyPublishers.noBody()));
+
+        assertThat(res.statusCode()).isEqualTo(200);
+        assertThat(res.headers().firstValue("Access-Control-Allow-Methods")).hasValueSatisfying(v ->
+                assertThat(v.split(",\\s*")).contains(method));
+        assertThat(res.headers().firstValue("Access-Control-Allow-Headers")).hasValueSatisfying(v ->
+                assertThat(v.toLowerCase().split(",\\s*")).contains("idempotency-key"));
     }
 
     @Test
