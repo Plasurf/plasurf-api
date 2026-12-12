@@ -2,9 +2,10 @@ package com.plasurf.api.record.dto;
 
 import com.plasurf.api.common.error.ApiException;
 import com.plasurf.api.common.error.ErrorCode;
+import com.plasurf.api.common.json.FieldChange;
+import com.plasurf.api.common.json.JsonBody;
 import com.plasurf.api.common.text.InputText;
 import com.plasurf.api.place.entity.SavedPlaceIcon;
-import com.plasurf.api.record.entity.FieldChange;
 import com.plasurf.api.record.entity.RecordPatch;
 import com.plasurf.api.record.entity.RecordPatch.ExpectedReview;
 import com.plasurf.api.record.entity.RecordPatch.ReviewEdit;
@@ -13,14 +14,10 @@ import com.plasurf.api.record.entity.RecordVisibility;
 import com.plasurf.api.record.entity.VisitStatus;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -29,8 +26,7 @@ import tools.jackson.databind.json.JsonMapper;
  * 근거: plasurf-docs design/api/places-and-records.md "내 장소 기록 변경", "변경 요청 필드", "리뷰 쓰기·수정·삭제",
  *       openapi member/records.yaml RecordPatch, ReviewPatch, ExistingReviewVersion, common.yaml ContentVersion
  *
- * 레코드 바인딩 대신 JSON 트리로 읽는 이유: "보내지 않음"과 "null"을 나눠야 하고, 정하지 않은 필드와 null을 받지 않는 필드(saved,
- * visibility, photoIds)를 400으로 거절해야 한다. Jackson 바인딩은 둘 다 null로 만들어 구분할 수 없다.
+ * JSON 트리로 읽는 이유는 JsonBody에 있다. null을 받지 않는 필드는 saved, visibility, photoIds다.
  * 이 단계의 오류는 모두 400 VALIDATION_FAILED다. 아이콘 코드가 제공된 코드가 아닌 것도 값 범위로 여기서 거절한다. 저장 상태와 아이콘의
  * 조합은 최종 상태를 알아야 해서 PlaceRecordState.apply가 본다.
  */
@@ -56,38 +52,24 @@ public final class RecordPatchRequest {
     private RecordPatchRequest() {
     }
 
-    /**
-     * 본문 바이트를 앱의 JSON 설정 그대로 읽되, 소수는 BigDecimal로 읽는다.
-     * 이유: double로 읽으면 4.5000000000000001이 4.5로 바뀌어 0.5 단위 검사를 통과했다(PR #66 2차 리뷰). 앱 전체 설정을 바꾸지 않으려고
-     * 이 요청을 읽을 때만 켠다.
-     *
-     * @throws ApiException 400 VALIDATION_FAILED(JSON이 아님 포함)
-     */
+    /** @throws ApiException 400 VALIDATION_FAILED(JSON이 아님 포함) */
     public static RecordPatch parse(JsonMapper mapper, byte[] body) {
-        JsonNode tree;
-        try {
-            tree = mapper.readerFor(JsonNode.class).with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readValue(body);
-        } catch (JacksonException | NumberFormatException e) {
-            // NumberFormatException: BigDecimal로 읽을 수 없는 지수(1e-2147483648 등)는 Jackson이 JacksonException으로 감싸지 않고
-            // 그대로 던졌다(2026-12-12 확인, PR #66 4차 리뷰). 숫자 형식 오류라 같은 400이다.
-            throw invalid();
-        }
-        return parse(tree);
+        return parse(JsonBody.read(mapper, body));
     }
 
     /** @throws ApiException 400 VALIDATION_FAILED */
     static RecordPatch parse(JsonNode body) {
-        JsonNode root = object(body, FIELDS);
+        JsonNode root = JsonBody.object(body, FIELDS);
         if (root.isEmpty()) {
             throw invalid();
         }
         Boolean saved = root.has("saved") ? bool(root.get("saved")) : null;
         FieldChange<String> icon = root.has("savedPlaceIconCode") ? new FieldChange<>(icon(root.get("savedPlaceIconCode"))) : null;
-        FieldChange<String> memo = root.has("memo") ? new FieldChange<>(InputText.optional(nullableString(root.get("memo")), MEMO_MAX_LENGTH))
+        FieldChange<String> memo = root.has("memo") ? new FieldChange<>(InputText.optional(JsonBody.nullableString(root.get("memo")), MEMO_MAX_LENGTH))
                 : null;
         VisitStatus visitStatus = root.has("visitStatus") ? visitStatus(root.get("visitStatus")) : null;
         RecordVisibility visibility = root.has("visibility")
-                ? RecordVisibility.ofCode(string(root.get("visibility"))).orElseThrow(RecordPatchRequest::invalid) : null;
+                ? RecordVisibility.ofCode(JsonBody.string(root.get("visibility"))).orElseThrow(RecordPatchRequest::invalid) : null;
         return new RecordPatch(saved, icon, memo, visitStatus, visibility, reviewEdit(root));
     }
 
@@ -112,24 +94,24 @@ public final class RecordPatchRequest {
             }
             return new ReviewEdit(expected, null);
         }
-        JsonNode content = object(contentNode, REVIEW_FIELDS);
+        JsonNode content = JsonBody.object(contentNode, REVIEW_FIELDS);
         FieldChange<BigDecimal> rating = content.has("rating") ? new FieldChange<>(rating(content.get("rating"))) : null;
         FieldChange<String> text = content.has("text")
-                ? new FieldChange<>(InputText.optional(nullableString(content.get("text")), REVIEW_TEXT_MAX_LENGTH)) : null;
-        FieldChange<List<UUID>> photoIds = content.has("photoIds") ? new FieldChange<>(photoIds(content.get("photoIds"))) : null;
+                ? new FieldChange<>(InputText.optional(JsonBody.nullableString(content.get("text")), REVIEW_TEXT_MAX_LENGTH)) : null;
+        FieldChange<List<UUID>> photoIds = content.has("photoIds") ? new FieldChange<>(JsonBody.uuids(content.get("photoIds"), REVIEW_PHOTOS_MAX)) : null;
         return new ReviewEdit(expected, new ReviewPatch(rating, text, photoIds));
     }
 
     private static ExpectedReview expected(JsonNode node) {
-        JsonNode expected = object(node, EXPECTED_FIELDS);
+        JsonNode expected = JsonBody.object(node, EXPECTED_FIELDS);
         if (!expected.has("id") || !expected.has("version")) {
             throw invalid();
         }
-        String version = string(expected.get("version"));
+        String version = JsonBody.string(expected.get("version"));
         if (!VERSION.matcher(version).matches()) {
             throw invalid();
         }
-        return new ExpectedReview(uuid(expected.get("id")), version);
+        return new ExpectedReview(JsonBody.uuid(expected.get("id")), version);
     }
 
     /** null이거나 1~5의 0.5 단위 숫자. 소수 한 자리로 맞춰 돌려준다(DB numeric(2,1)과 같은 표현). */
@@ -152,35 +134,18 @@ public final class RecordPatchRequest {
         return value.setScale(1, RoundingMode.UNNECESSARY);
     }
 
-    /** 순서 그대로, 서로 다른 UUID, 최대 10개. null은 받지 않는다(records.yaml ReviewPatch photoIds type: array). */
-    private static List<UUID> photoIds(JsonNode node) {
-        if (!node.isArray() || node.size() > REVIEW_PHOTOS_MAX) {
-            throw invalid();
-        }
-        List<UUID> ids = new ArrayList<>();
-        Set<UUID> seen = new HashSet<>();
-        for (JsonNode item : node) {
-            UUID id = uuid(item);
-            if (!seen.add(id)) {
-                throw invalid();
-            }
-            ids.add(id);
-        }
-        return List.copyOf(ids);
-    }
-
     private static String icon(JsonNode node) {
         if (node.isNull()) {
             return null;
         }
-        return SavedPlaceIcon.ofCode(string(node)).orElseThrow(RecordPatchRequest::invalid).code();
+        return SavedPlaceIcon.ofCode(JsonBody.string(node)).orElseThrow(RecordPatchRequest::invalid).code();
     }
 
     private static VisitStatus visitStatus(JsonNode node) {
         if (node.isNull()) {
             return VisitStatus.NONE;
         }
-        String code = string(node);
+        String code = JsonBody.string(node);
         return switch (code) {
             case "wantToGo" -> VisitStatus.WANT_TO_GO;
             case "visited" -> VisitStatus.VISITED;
@@ -188,49 +153,11 @@ public final class RecordPatchRequest {
         };
     }
 
-    /** 객체이고 정한 필드만 있어야 한다. */
-    private static JsonNode object(JsonNode node, Set<String> allowed) {
-        if (node == null || !node.isObject()) {
-            throw invalid();
-        }
-        for (String name : node.propertyNames()) {
-            if (!allowed.contains(name)) {
-                throw invalid();
-            }
-        }
-        return node;
-    }
-
     private static boolean bool(JsonNode node) {
         if (!node.isBoolean()) {
             throw invalid();
         }
         return node.booleanValue();
-    }
-
-    private static String string(JsonNode node) {
-        if (!node.isString()) {
-            throw invalid();
-        }
-        return node.stringValue();
-    }
-
-    private static String nullableString(JsonNode node) {
-        return node.isNull() ? null : string(node);
-    }
-
-    /** 표준 표기(8-4-4-4-12, 36자)만 받는다. UUID.fromString은 "1-1-1-1-1"처럼 짧은 표기도 받아서 길이와 왕복 결과를 함께 본다. */
-    private static UUID uuid(JsonNode node) {
-        String value = string(node);
-        try {
-            UUID id = UUID.fromString(value);
-            if (value.length() != 36 || !id.toString().equalsIgnoreCase(value)) {
-                throw invalid();
-            }
-            return id;
-        } catch (IllegalArgumentException e) {
-            throw invalid();
-        }
     }
 
     private static ApiException invalid() {
