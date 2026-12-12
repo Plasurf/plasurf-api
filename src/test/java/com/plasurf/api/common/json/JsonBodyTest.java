@@ -7,9 +7,15 @@ import com.plasurf.api.common.error.ApiException;
 import com.plasurf.api.common.error.ErrorCode;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -44,5 +50,35 @@ class JsonBodyTest {
             assertThatThrownBy(() -> JsonBody.uuids(read(json), max)).as(json).isInstanceOfSatisfying(ApiException.class,
                     e -> assertThat(e.code()).isEqualTo(ErrorCode.VALIDATION_FAILED.name()));
         }
+    }
+
+    /** 가설: 없는 필드를 JsonNode.get()으로 꺼내면 Java null이라, 막지 않으면 400이 아니라 NullPointerException(500)이 난다(PR #71 리뷰). */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("readers")
+    @DisplayName("없는 필드를 꺼내 넘기면 NullPointerException이 아니라 400 VALIDATION_FAILED다")
+    void rejectsMissingField(String name, Consumer<JsonNode> reader) {
+        JsonNode missing = read("{}").get("field");
+
+        assertThatThrownBy(() -> reader.accept(missing)).isInstanceOfSatisfying(ApiException.class,
+                e -> assertThat(e.code()).isEqualTo(ErrorCode.VALIDATION_FAILED.name()));
+    }
+
+    static Stream<Arguments> readers() {
+        return Stream.of(reader("object", JsonBody::object), reader("object(정한 필드만)", node -> JsonBody.object(node, Set.of("field"))),
+                reader("string", JsonBody::string), reader("nullableString", JsonBody::nullableString), reader("uuid", JsonBody::uuid),
+                reader("uuids", node -> JsonBody.uuids(node, 1)));
+    }
+
+    private static Arguments reader(String name, Consumer<JsonNode> reader) {
+        return Arguments.of(name, reader);
+    }
+
+    @Test
+    @DisplayName("보낸 null은 없는 필드와 다르다. nullableString은 null로 읽고 string은 400이다")
+    void readsExplicitNull() {
+        JsonNode sent = read("{\"field\":null}").get("field");
+
+        assertThat(JsonBody.nullableString(sent)).isNull();
+        assertThatThrownBy(() -> JsonBody.string(sent)).isInstanceOf(ApiException.class);
     }
 }

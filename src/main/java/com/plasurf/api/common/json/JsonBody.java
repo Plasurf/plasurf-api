@@ -20,7 +20,8 @@ import tools.jackson.databind.json.JsonMapper;
  * 근거: plasurf-docs design/api/README.md "오류와 재시도"(필수 값이 빠졌거나 값의 타입이 틀리면 400 VALIDATION_FAILED)
  *
  * 레코드 바인딩 대신 쓰는 이유: "보내지 않음"과 null을 나눠야 하고, null을 받지 않는 필드와 정하지 않은 필드를 400으로 거절해야 한다.
- * Jackson 바인딩은 둘 다 null로 만들어 구분할 수 없다. 내 장소 기록 변경에서 쓰던 규칙을 게시글 작성과 수정이 같이 쓰려고 옮겼다.
+ * Jackson 바인딩은 둘 다 null로 만들어 구분할 수 없다. 꺼내는 메서드는 없는 필드(JsonNode.get()이 주는 Java null)도 400으로
+ * 거절한다. 내 장소 기록 변경에서 쓰던 규칙을 게시글 작성과 수정이 같이 쓰려고 옮겼다.
  */
 public final class JsonBody {
 
@@ -82,14 +83,15 @@ public final class JsonBody {
     }
 
     public static String string(JsonNode node) {
-        if (!node.isString()) {
+        if (node == null || !node.isString()) {
             throw invalid();
         }
         return node.stringValue();
     }
 
+    /** 보낸 null만 null로 읽는다. 없는 필드(Java null)는 400이다. */
     public static String nullableString(JsonNode node) {
-        return node.isNull() ? null : string(node);
+        return node != null && node.isNull() ? null : string(node);
     }
 
     /** 표준 표기(8-4-4-4-12, 36자)만 받는다. UUID.fromString은 "1-1-1-1-1"처럼 짧은 표기도 받아서 길이와 왕복 결과를 함께 본다. */
@@ -108,7 +110,7 @@ public final class JsonBody {
 
     /** 순서 그대로, 서로 다른 UUID, 최대 max개. null은 받지 않는다(OpenAPI의 photoIds는 type: array). */
     public static List<UUID> uuids(JsonNode node, int max) {
-        if (!node.isArray() || node.size() > max) {
+        if (node == null || !node.isArray() || node.size() > max) {
             throw invalid();
         }
         List<UUID> ids = new ArrayList<>();
