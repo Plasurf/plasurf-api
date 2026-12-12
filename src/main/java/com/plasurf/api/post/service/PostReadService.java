@@ -19,6 +19,7 @@ import com.plasurf.api.post.repository.PostReadQuery;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -48,8 +49,13 @@ public class PostReadService {
     /** @throws ApiException 404 NOT_FOUND(없음, 삭제, 현재 프로필이 읽을 수 없음) */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PostView find(UUID viewerId, UUID postId) {
-        ReadablePost post = postReadQuery.findById(viewerId, postId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
-        return views(viewerId, List.of(post)).getFirst();
+        return findIfReadable(viewerId, postId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+    }
+
+    /** @return 없거나 현재 프로필이 읽을 수 없으면 빈 값. 글이 없는 것이 404가 아닌 다른 오류인 쓰기(PostWriteService)가 쓴다 */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Optional<PostView> findIfReadable(UUID viewerId, UUID postId) {
+        return postReadQuery.findById(viewerId, postId).map(post -> views(viewerId, List.of(post)).getFirst());
     }
 
     /**

@@ -57,6 +57,12 @@ public enum ErrorCode {
     REVIEW_EMPTY(HttpStatus.BAD_REQUEST, "별점, 본문, 사진 중 하나 이상을 입력해 주세요."),
     REVIEW_CHANGED(HttpStatus.CONFLICT, "리뷰가 변경되었습니다. 최신 내용을 확인해 주세요."),
     MEDIA_NOT_READY(HttpStatus.CONFLICT, "아직 사용할 수 없는 이미지가 있습니다. 잠시 후 다시 시도해 주세요."),
+    // 게시글 쓰기. 근거: design/api/feed-and-posts.md "장소 게시글 작성", "게시글 수정", design/api/README.md "오류와 재시도",
+    // openapi member/posts-and-feeds.yaml createPlacePost, updatePost. 메시지는 문서에 없어 정했다.
+    // IDEMPOTENCY_IN_PROGRESS는 두지 않는다: 같은 키의 동시 요청은 먼저 온 요청의 커밋을 기다렸다가 그 결과로 응답한다(같은 절).
+    POST_EMPTY(HttpStatus.BAD_REQUEST, "본문이나 사진 중 하나 이상을 입력해 주세요."),
+    IDEMPOTENCY_KEY_CONFLICT(HttpStatus.CONFLICT, "이미 다른 내용으로 처리된 작성 요청입니다. 새로 작성해 주세요."),
+    IDEMPOTENCY_RESULT_GONE(HttpStatus.CONFLICT, "이 요청으로 작성한 게시글이 삭제되었습니다."),
     NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 대상을 찾을 수 없습니다."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식입니다."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 요청 형식입니다."),

@@ -4,11 +4,14 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 회원 기록 쓰기가 기록 행보다 먼저 거는 계정과 프로필 행 잠금. 부르는 쪽 트랜잭션 안에서 lockAccount → holdProfile →
  * MemberPrincipalResolver.recheck 순서로 부른다. 근거: plasurf-docs design/data-model.md media(계정 행을 먼저 잠그는 것은 계정 파기의
  * 잠금 순서와 맞추기 위해서다). 내 장소 기록 변경에서 쓰던 것을 게시글 쓰기가 같이 쓰려고 옮겼다.
+ * 부르는 쪽 트랜잭션이 없으면 예외를 낸다(MANDATORY). 트랜잭션 밖에서 부르면 문장이 끝나자마자 잠금이 풀려, 잠근 줄 알고 이어서 쓰게 된다.
  * 두 메서드 모두 행이 없어도 예외를 내지 않는다. 없거나 쓸 수 없는지는 이어지는 다시 확인이 인증 계층과 같은 오류로 판정한다.
  */
 @Component
@@ -31,11 +34,13 @@ public class MemberLocks {
     private final JdbcTemplate jdbc;
 
     /** 이미지 연결을 바꿀 수 있는 쓰기에서 기록 행보다 먼저 부른다. 이미지 행은 이 뒤에 잠근다. */
+    @Transactional(propagation = Propagation.MANDATORY)
     public void lockAccount(UUID accountId) {
         jdbc.queryForList(LOCK_ACCOUNT, UUID.class, accountId);
     }
 
     /** 기록 행을 만들기 전에 프로필 행이 커밋까지 남아 있게 한다. 다시 확인과 INSERT 사이에 행이 사라져 FK 오류가 나지 않게 한다. */
+    @Transactional(propagation = Propagation.MANDATORY)
     public void holdProfile(UUID profileId) {
         jdbc.queryForList(HOLD_PROFILE, UUID.class, profileId);
     }

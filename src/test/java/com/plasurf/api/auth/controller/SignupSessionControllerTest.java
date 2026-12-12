@@ -214,14 +214,17 @@ class SignupSessionControllerTest {
                 .contains("형식이 아닌 Origin");
     }
 
+    /** 기준: plasurf-docs infrastructure/deployment.md "회원 API의 CORS와 쿠키". 허용 메서드는 더 열려도 실패하도록 전체를 비교한다. */
     @Test
-    @DisplayName("허용 출처의 preflight에는 정확한 출처, 자격 증명, 노출 헤더, 캐시 시간을 응답한다")
+    @DisplayName("허용 출처의 preflight에는 정확한 출처, 허용 메서드, 자격 증명, 노출 헤더, 캐시 시간을 응답한다")
     void preflightFromAllowedOrigin() throws Exception {
         HttpResponse<String> res = send(preflight(ALLOWED_ORIGIN));
 
         assertThat(res.statusCode()).isEqualTo(200);
         assertThat(res.headers().firstValue("Access-Control-Allow-Origin")).hasValue(ALLOWED_ORIGIN);
         assertThat(res.headers().firstValue("Access-Control-Allow-Credentials")).hasValue("true");
+        assertThat(res.headers().firstValue("Access-Control-Allow-Methods")).hasValueSatisfying(v ->
+                assertThat(v.split(",\\s*")).containsExactlyInAnyOrder("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"));
         assertThat(res.headers().firstValue("Access-Control-Expose-Headers")).hasValueSatisfying(v ->
                 assertThat(v.split(",\\s*")).contains("X-Request-Id", "Retry-After"));
         assertThat(res.headers().firstValue("Access-Control-Max-Age")).hasValue("600");
@@ -235,9 +238,10 @@ class SignupSessionControllerTest {
      */
     @ParameterizedTest
     @CsvSource({
-        "PATCH, /me/place-records/", "PUT, /me/follows/", "PUT, /me/close-friends/", "PUT, /me/blocks/", "PUT, /me/notifications/{id}/read"
+        "POST, /places/{id}/posts", "PATCH, /posts/", "PATCH, /me/place-records/", "PUT, /me/follows/", "PUT, /me/close-friends/",
+        "PUT, /me/blocks/", "PUT, /me/notifications/{id}/read"
     })
-    @DisplayName("PATCH, PUT을 쓰는 API와 Idempotency-Key 헤더의 preflight를 허용한다")
+    @DisplayName("게시글 작성과 PATCH, PUT을 쓰는 API의 preflight를 Content-Type, Idempotency-Key 헤더와 함께 허용한다")
     void preflightForWrites(String method, String path) throws Exception {
         String id = "0190d4a2-0000-7000-8000-000000000001";
         HttpResponse<String> res = send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1"
@@ -251,7 +255,7 @@ class SignupSessionControllerTest {
         assertThat(res.headers().firstValue("Access-Control-Allow-Methods")).hasValueSatisfying(v ->
                 assertThat(v.split(",\\s*")).contains(method));
         assertThat(res.headers().firstValue("Access-Control-Allow-Headers")).hasValueSatisfying(v ->
-                assertThat(v.toLowerCase().split(",\\s*")).contains("idempotency-key"));
+                assertThat(v.toLowerCase().split(",\\s*")).contains("content-type", "idempotency-key"));
     }
 
     @Test

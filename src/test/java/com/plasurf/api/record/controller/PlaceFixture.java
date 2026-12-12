@@ -183,7 +183,7 @@ public final class PlaceFixture {
     }
 
     /** @param unattachedExpiresAt 미첨부 정리 기준 시각. 이미 연결된 적이 있으면 null */
-    UUID media(UUID ownerProfile, String status, Instant unattachedExpiresAt) {
+    public UUID media(UUID ownerProfile, String status, Instant unattachedExpiresAt) {
         UUID id = UUID.randomUUID();
         owner.update("INSERT INTO media (id, owner_profile_id, storage_key, content_type, size_bytes, status, upload_expires_at, "
                         + "unattached_expires_at, created_at, updated_at) VALUES (?, ?, ?, 'image/webp', 1024, ?, ?, ?, ?, ?)",
@@ -191,23 +191,23 @@ public final class PlaceFixture {
         return id;
     }
 
-    Map<String, Object> mediaRow(UUID id) {
+    public Map<String, Object> mediaRow(UUID id) {
         return jdbc.queryForMap("SELECT * FROM media WHERE id = ?", id);
     }
 
     /** 파일 삭제 작업(owner_profile_id, object_key, status)을 객체 키 순서로 */
-    List<Map<String, Object>> deletionJobs() {
+    public List<Map<String, Object>> deletionJobs() {
         return jdbc.queryForList("SELECT owner_profile_id, object_key, status, attempt_count, account_purge_job_id, created_at "
                 + "FROM media_deletion_jobs ORDER BY object_key");
     }
 
     /** 이미지를 프로필 사진으로 건다. */
-    void profilePhoto(UUID profile, UUID media) {
+    public void profilePhoto(UUID profile, UUID media) {
         owner.update("UPDATE profiles SET photo_media_id = ? WHERE id = ?", media, profile);
     }
 
     /** 이미지를 게시글 사진으로 건다(게시글을 하나 만든다). */
-    void postPhoto(UUID author, UUID place, UUID media) {
+    public void postPhoto(UUID author, UUID place, UUID media) {
         UUID post = UUID.randomUUID();
         owner.update("INSERT INTO posts (id, author_profile_id, place_id, body, created_at, updated_at) VALUES (?, ?, ?, '게시글', ?, ?)",
                 post, author, place, ts(NOW), ts(NOW));
@@ -249,6 +249,7 @@ public final class PlaceFixture {
         jdbc.update("DELETE FROM profile_places");
         owner.update("DELETE FROM post_photos");
         owner.update("DELETE FROM posts");
+        owner.update("DELETE FROM post_creation_keys");
         owner.update("UPDATE profiles SET photo_media_id = NULL WHERE photo_media_id IS NOT NULL");
         owner.update("DELETE FROM media_deletion_jobs");
         owner.update("DELETE FROM place_photos");
