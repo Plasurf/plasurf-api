@@ -105,14 +105,7 @@ class PlaceAudienceControllerTest {
 
     /** 커서를 따라 끝까지 읽은 항목 ID */
     private List<String> all(String path, int limit) throws Exception {
-        List<String> seen = new ArrayList<>();
-        String cursor = null;
-        do {
-            JsonNode page = ok(path + (path.contains("?") ? "&" : "?") + "limit=" + limit + (cursor == null ? "" : "&cursor=" + cursor));
-            seen.addAll(ids(page));
-            cursor = page.get("nextCursor").isNull() ? null : page.get("nextCursor").asString();
-        } while (cursor != null);
-        return seen;
+        return f.allItems(me, path, limit).stream().map(item -> item.get("id").asString()).toList();
     }
 
     /** 같은 시각의 항목이 ID 내림차순으로 놓이도록 정렬한 ID 목록 */
