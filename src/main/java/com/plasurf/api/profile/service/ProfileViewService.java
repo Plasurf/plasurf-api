@@ -32,4 +32,17 @@ public class ProfileViewService {
         }
         return profileViewQuery.findVisible(viewerId, targetId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
     }
+
+    /**
+     * 관계 목록과 저장 장소 목록을 열기 전의 확인. 부르는 쪽의 트랜잭션 안에서 읽는다.
+     * 근거: plasurf-docs design/api/profiles.md "팔로워와 팔로잉 목록 조회", "프로필이 저장한 장소 조회"
+     *
+     * @throws ApiException 404 NOT_FOUND(없거나 숨김), 403 FORBIDDEN(목록을 볼 수 없음)
+     */
+    public void requireListAccess(UUID viewerId, UUID targetId) {
+        boolean visible = profileViewQuery.findListAccess(viewerId, targetId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        if (!visible) {
+            throw new ApiException(ErrorCode.FORBIDDEN);
+        }
+    }
 }
