@@ -505,6 +505,31 @@ class ProfileDeletionChallengeTest {
             f.assertError(send(session, target), 429, "EMAIL_CHALLENGE_RATE_LIMITED");
         }
 
+        /**
+         * 세 요청을 계정 행 앞에 모두 세웠다가 한꺼번에 푼다. 아래의 8개 동시 요청만으로는 계정 잠금이 없어도 겹치지 않아 통과할 수 있다
+         * (잠금을 지우고 확인, 2026-12-13).
+         */
+        @Test
+        @DisplayName("한 번 남았을 때 서로 다른 세션의 세 요청이 계정 잠금에서 함께 기다렸다가 하나만 보낸다")
+        void lastSlot() throws Exception {
+            for (int i = 1; i <= 4; i++) {
+                insertAccepted("PROFILE_DELETE", "PROFILE", target, NOW.minusSeconds(i));
+            }
+            CompletableFuture<Void> holder = new CompletableFuture<>();
+            holdUntilWaited("SELECT id FROM accounts WHERE id = '" + account + "' FOR NO KEY UPDATE", () -> awaitWaiting(3), holder);
+            List<Future<Integer>> results = new ArrayList<>();
+            try (ExecutorService pool = Executors.newFixedThreadPool(3)) {
+                for (UUID to : List.of(target, me, target)) {
+                    UUID from = session(account);
+                    results.add(pool.submit(() -> send(from, to).statusCode()));
+                }
+            }
+
+            holder.get(10, TimeUnit.SECONDS);
+            assertThat(results).extracting(Future::get).containsExactlyInAnyOrder(201, 429, 429);
+            assertThat(sender.sent).hasSize(1);
+        }
+
         @Test
         @DisplayName("여러 세션과 프로필로 8개를 동시에 보내도 접수는 5건이다")
         void concurrent() throws Exception {
@@ -620,6 +645,20 @@ class ProfileDeletionChallengeTest {
             }
         });
         call(() -> held.await(5, TimeUnit.SECONDS));
+    }
+
+    /** 한 행을 여러 요청이 기다리면 둘째부터는 잠금을 쥔 연결이 아니라 앞선 대기자에 막힌 것으로 나온다. 그래서 막힌 연결을 모두 센다. */
+    private void awaitWaiting(int count) {
+        for (int i = 0; i < 100; i++) {
+            if (jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0", Integer.class) >= count) {
+                return;
+            }
+            call(() -> {
+                Thread.sleep(50);
+                return null;
+            });
+        }
+        throw new AssertionError("요청 " + count + "개가 잠금을 기다리지 않았다");
     }
 
     private void awaitBlockedBy(int pid) throws InterruptedException {
