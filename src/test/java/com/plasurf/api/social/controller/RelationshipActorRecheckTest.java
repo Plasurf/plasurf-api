@@ -15,7 +15,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -57,20 +57,24 @@ class RelationshipActorRecheckTest {
         f.clear();
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"/me/follows/", "/me/blocks/"})
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"공개 프로필 팔로우, /me/follows/, PUBLIC", "비공개 프로필 팔로우 요청, /me/follows/, PRIVATE", "차단, /me/blocks/, PUBLIC"})
     @DisplayName("기다리는 사이 내 프로필이 지워지면 409 PROFILE_UNAVAILABLE이고 관계와 알림을 만들지 않는다")
-    void deletedWhileWaiting(String path) throws Exception {
+    void deletedWhileWaiting(String name, String path, String visibility) throws Exception {
+        f.setVisibility(target, visibility);
+
         f.assertError(sendWhile("UPDATE profiles SET status = 'DELETED', is_default = false, username = NULL, nickname = NULL, visibility = NULL, "
                 + "deleted_at = now() WHERE id = '" + me + "'", path), 409, "PROFILE_UNAVAILABLE");
 
         assertNothingCreated();
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"/me/follows/", "/me/blocks/"})
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"공개 프로필 팔로우, /me/follows/, PUBLIC", "비공개 프로필 팔로우 요청, /me/follows/, PRIVATE", "차단, /me/blocks/, PUBLIC"})
     @DisplayName("기다리는 사이 계정이 탈퇴 예약되면 401 SESSION_UNAVAILABLE이고 관계와 알림을 만들지 않는다")
-    void withdrawnWhileWaiting(String path) throws Exception {
+    void withdrawnWhileWaiting(String name, String path, String visibility) throws Exception {
+        f.setVisibility(target, visibility);
+
         f.assertError(sendWhile("UPDATE profiles SET updated_at = now() WHERE id = '" + me + "'; UPDATE accounts SET status = 'WITHDRAWAL_PENDING', "
                 + "withdrawal_requested_at = now(), purge_after = now() + interval '30 days' WHERE id = (SELECT account_id FROM profiles WHERE id = '"
                 + me + "')", path), 401, "SESSION_UNAVAILABLE");
@@ -91,6 +95,7 @@ class RelationshipActorRecheckTest {
 
     private void assertNothingCreated() {
         assertThat(f.following(me, target)).isFalse();
+        assertThat(f.requests(me, target, "PENDING")).isZero();
         assertThat(f.blocking(me, target)).isFalse();
         assertThat(f.allNotifications()).isZero();
     }
