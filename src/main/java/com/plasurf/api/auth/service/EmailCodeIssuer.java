@@ -6,6 +6,7 @@ import com.plasurf.api.auth.repository.EmailVerificationRepository;
 import com.plasurf.api.common.error.ApiException;
 import com.plasurf.api.common.error.ErrorCode;
 import com.plasurf.api.infra.mail.EmailCodeDelivery;
+import com.plasurf.api.infra.mail.EmailCodePurpose;
 import com.plasurf.api.infra.mail.EmailSendResult;
 import java.time.Clock;
 import java.util.UUID;
@@ -40,16 +41,18 @@ class EmailCodeIssuer {
      * 부르는 쪽 트랜잭션 밖에서 부른다. 안에서 부르면 세 단계가 한 트랜잭션이 되어 발송을 기다리는 동안 잠금을 쥐고 있게 된다.
      * 값을 돌려주는 이유: 응답의 challengeId와 만료 시각은 활성화한 행에만 있다.
      *
+     * @param purpose 메일 문구를 정한다
      * @param register 첫 트랜잭션에서 부른다. 대상과 한도를 확인하고 PENDING 행을 저장해 돌려준다
      * @param activate 마지막 트랜잭션에서 부른다. 활성화하지 않았으면 false
      * @throws ApiException 503 EMAIL_CHALLENGE_DELIVERY_UNAVAILABLE(발송 실패, 접수 미확인, 활성화 실패). 두 함수가 던진 ApiException은 그대로 나간다
      */
-    EmailVerification issue(Function<VerificationCode, EmailVerification> register, Predicate<EmailVerification> activate) {
+    EmailVerification issue(EmailCodePurpose purpose, Function<VerificationCode, EmailVerification> register,
+            Predicate<EmailVerification> activate) {
         VerificationCode code = VerificationCode.generate();
         EmailVerification pending = transaction.execute(status -> register.apply(code));
         UUID id = pending.getId();
 
-        EmailSendResult result = delivery.deliver(pending.getEmail(), code.value());
+        EmailSendResult result = delivery.deliver(purpose, pending.getEmail(), code.value());
         try {
             transaction.executeWithoutResult(status -> emailVerificationRepository.findById(id).orElseThrow()
                     .recordSendResult(result, clock.instant()));

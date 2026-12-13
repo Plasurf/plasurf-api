@@ -9,6 +9,7 @@ import com.plasurf.api.auth.repository.SignupSessionRepository;
 import com.plasurf.api.common.error.ApiException;
 import com.plasurf.api.common.error.ErrorCode;
 import com.plasurf.api.infra.mail.EmailCodeDelivery;
+import com.plasurf.api.infra.mail.EmailCodePurpose;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -42,7 +43,8 @@ public class SignupEmailChallengeService {
     /** 값을 돌려주는 이유: 응답의 challengeId와 만료 시각은 활성화한 행에만 있다. */
     public EmailChallengeResponse send(String token, String rawEmail) {
         String email = EmailVerification.normalizeEmail(rawEmail);
-        return EmailChallengeResponse.from(emailCodeIssuer.issue(code -> register(token, email, code), this::activate));
+        return EmailChallengeResponse.from(emailCodeIssuer.issue(
+                EmailCodePurpose.SIGNUP, code -> register(token, email, code), this::activate));
     }
 
     private EmailVerification register(String token, String email, VerificationCode code) {
