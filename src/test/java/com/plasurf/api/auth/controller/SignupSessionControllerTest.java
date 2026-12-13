@@ -239,7 +239,7 @@ class SignupSessionControllerTest {
     @ParameterizedTest
     @CsvSource({
         "POST, /places/{id}/posts", "PATCH, /posts/", "PATCH, /me/place-records/", "PUT, /me/follows/", "PUT, /me/close-friends/",
-        "PUT, /me/blocks/", "PUT, /me/notifications/{id}/read"
+        "PUT, /me/blocks/", "PUT, /me/notifications/{id}/read", "PATCH, /me/profile?", "PUT, /me/default-profile?"
     })
     @DisplayName("게시글 작성과 PATCH, PUT을 쓰는 API의 preflight를 Content-Type, Idempotency-Key 헤더와 함께 허용한다")
     void preflightForWrites(String method, String path) throws Exception {
