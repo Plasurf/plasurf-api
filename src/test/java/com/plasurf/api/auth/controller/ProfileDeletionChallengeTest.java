@@ -496,7 +496,7 @@ class ProfileDeletionChallengeTest {
         }
 
         @Test
-        @DisplayName("정확히 10분 전 접수, 다른 계정, 가입과 탈퇴의 발송, 실패한 발송은 세지 않는다")
+        @DisplayName("정확히 10분 전 접수, 다른 계정, 가입과 탈퇴의 발송, 실패했거나 접수를 확인하지 못한 발송은 세지 않는다")
         void excluded() throws Exception {
             insertAccepted("PROFILE_DELETE", "PROFILE", target, NOW.minus(Duration.ofMinutes(10)));
             UUID others = f.member();
@@ -505,6 +505,8 @@ class ProfileDeletionChallengeTest {
                 insertAccepted("SIGNUP", "SIGNUP_SESSION", UUID.randomUUID(), NOW.minusSeconds(i));
                 insertAccepted("WITHDRAWAL_REQUEST", "ACCOUNT", account, NOW.minusSeconds(i));
                 insert("PROFILE_DELETE", "PROFILE", target, "FAILED", NOW.minusSeconds(i), null);
+                // 집계 대상은 접수가 확인된 건이다(policies/product-policy.md "이메일 본인 확인").
+                insert("PROFILE_DELETE", "PROFILE", target, "UNKNOWN", NOW.minusSeconds(i), null);
             }
             for (int i = 1; i <= 4; i++) {
                 insertAccepted("PROFILE_DELETE", "PROFILE", target, NOW.minusSeconds(i));
@@ -687,7 +689,8 @@ class ProfileDeletionChallengeTest {
                 done.completeExceptionally(e);
             }
         });
-        call(() -> held.await(5, TimeUnit.SECONDS));
+        // 잠그지 못했으면 바로 실패한다. 그냥 넘어가면 잠금 없이 이어진 요청이 우연히 통과할 수 있다.
+        assertThat(call(() -> held.await(5, TimeUnit.SECONDS))).as("5초 안에 잠금을 얻지 못했다").isTrue();
     }
 
     /**
