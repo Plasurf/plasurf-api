@@ -107,6 +107,19 @@ class SmtpEmailCodeSenderTest {
     }
 
     @Test
+    @DisplayName("프로필 삭제 코드는 제목과 본문에 어떤 동작의 코드인지 적고, 제목에는 코드가 없다")
+    void sendsProfileDeletionMail() throws IOException, InterruptedException {
+        EmailSendResult result = sender.send(EmailCodePurpose.PROFILE_DELETE, "user@example.com", "123456");
+
+        assertThat(result).isEqualTo(EmailSendResult.ACCEPTED);
+        JsonNode summary = get("/api/v1/messages").get("messages").get(0);
+        assertThat(summary.get("Subject").asString()).isEqualTo("[Plasurf] 프로필 삭제 인증 코드");
+        JsonNode message = get("/api/v1/message/" + summary.get("ID").asString());
+        assertThat(message.get("Text").asString().strip()).isEqualTo("Plasurf 프로필 삭제 인증 코드는 123456 입니다. 10분 동안 사용할 수 있어요. "
+                + "요청하지 않았다면 이 메일을 무시하고, 코드를 다른 사람에게 알려 주지 마세요.");
+    }
+
+    @Test
     @DisplayName("서버가 없으면 발송 결과가 실패다")
     void failsWithoutServer() throws IOException {
         EmailCodeDelivery delivery = delivery(smtpTo(closedPort()));

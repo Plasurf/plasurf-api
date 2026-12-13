@@ -31,6 +31,22 @@ public interface EmailVerificationRepository extends JpaRepository<EmailVerifica
     List<Instant> findSignupSendTimes(String email, Instant windowStart);
 
     /**
+     * 프로필 삭제 발송 한도에 드는 발송 시각(오름차순). 세는 기준은 findSignupSendTimes와 같고 범위만 다르다.
+     * 이 계정의 모든 프로필을 합산한다. 삭제된 프로필을 빼면 삭제한 만큼 한도가 다시 열린다.
+     * 전제조건: 계정 행을 잠갔다. 잠그지 않으면 동시에 들어온 요청이 같은 수를 본다.
+     * 근거: design/data-model.md email_verifications(같은 계정이 소유한 모든 프로필 ID, 삭제된 프로필 포함),
+     *       policies/product-policy.md "이메일 본인 확인". 인덱스 idx_email_verifications_target (purpose, target_id, accepted_at)
+     */
+    @Query("""
+            select coalesce(v.acceptedAt, v.sendDeadlineAt) from EmailVerification v
+            where v.purpose = 'PROFILE_DELETE' and v.targetId in (select p.id from Profile p where p.accountId = :accountId)
+              and (v.acceptedAt > :windowStart
+                   or (v.sendStatus = com.plasurf.api.auth.entity.SendStatus.PENDING and v.sendDeadlineAt > :windowStart))
+            order by coalesce(v.acceptedAt, v.sendDeadlineAt)
+            """)
+    List<Instant> findProfileDeletionSendTimes(UUID accountId, Instant windowStart);
+
+    /**
      * 정규화 이메일 단위의 트랜잭션 advisory lock. 트랜잭션이 끝나면 풀린다.
      * 근거: design/authentication.md "이메일 확인과 발송" 2 (잠글 계정 행이 없는 가입에서는 advisory lock)
      * 값을 돌려주는 이유: pg_advisory_xact_lock은 void라 JPA 네이티브 쿼리가 받을 결과 행을 만들어야 한다.
@@ -49,6 +65,19 @@ public interface EmailVerificationRepository extends JpaRepository<EmailVerifica
               and v.issuedAt is not null and v.invalidatedAt is null
             """)
     List<EmailVerification> findIssuedForSignup(UUID signupSessionId);
+
+    /**
+     * 이 프로필과 시작 세션에서 활성화된 뒤 무효화되지 않은 코드. 활성화를 계정 행 잠금 안에서만 하므로 많아야 하나다.
+     * 다른 세션의 코드는 넣지 않는다. 그래서 다른 기기에서 새 코드를 받아도 입력 중인 코드는 원래 만료 시각까지 쓸 수 있다.
+     * 근거: policies/product-policy.md "이메일 본인 확인" (프로필 삭제 인증을 묶는 범위는 대상 프로필과 요청을 시작한 로그인 세션,
+     *       재발급은 같은 용도와 인증 범위의 이전 코드를 폐기)
+     */
+    @Query("""
+            select v from EmailVerification v
+            where v.purpose = 'PROFILE_DELETE' and v.targetId = :profileId and v.sessionId = :sessionId
+              and v.issuedAt is not null and v.invalidatedAt is null
+            """)
+    List<EmailVerification> findIssuedForProfileDeletion(UUID profileId, UUID sessionId);
 
     /**
      * 이 가입 세션의 코드 행만 FOR UPDATE로 잠근다.

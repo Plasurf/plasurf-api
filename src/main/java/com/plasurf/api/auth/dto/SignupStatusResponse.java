@@ -15,7 +15,7 @@ public record SignupStatusResponse(
         String signupMethod,
         String email,
         boolean emailVerified,
-        SignupChallengeResponse challenge,
+        EmailChallengeResponse challenge,
         List<ConsentDocumentResponse> requiredConsents) {
 
     /**
@@ -35,7 +35,7 @@ public record SignupStatusResponse(
                 session.method().value(),
                 awaiting.or(() -> verified).map(EmailVerification::getEmail).orElse(null),
                 verified.isPresent(),
-                awaiting.map(SignupChallengeResponse::from).orElse(null),
+                awaiting.map(EmailChallengeResponse::from).orElse(null),
                 requiredConsents);
     }
 }

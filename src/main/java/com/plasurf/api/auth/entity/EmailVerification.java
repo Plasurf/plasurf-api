@@ -21,10 +21,10 @@ import lombok.NoArgsConstructor;
 import org.hibernate.annotations.UuidGenerator;
 
 /**
- * 이메일 인증 코드 하나의 발송과 활성 상태. 지금은 가입(SIGNUP) 용도만 만든다.
+ * 이메일 인증 코드 하나의 발송과 활성 상태. 지금은 가입(SIGNUP)과 프로필 삭제(PROFILE_DELETE) 용도를 만든다.
  *
  * 근거: plasurf-docs design/data-model.md email_verifications, design/authentication.md "이메일 확인과 발송"
- * session_id(로그인 세션)는 가입에서 쓰지 않아 매핑하지 않는다. consumed_at은 가입 완료 작업이 쓴다.
+ * consumed_at은 최종 동작(가입 완료)이 쓴다.
  * 시각은 PostgreSQL timestamptz가 저장하는 마이크로초까지만 쓴다(SignupSession과 같은 이유).
  */
 @Entity
@@ -42,6 +42,7 @@ public class EmailVerification {
     public static final int MAX_ATTEMPTS = 10;
 
     private static final String SIGNUP = "SIGNUP";
+    private static final String PROFILE_DELETE = "PROFILE_DELETE";
 
     @Id
     @UuidGenerator(style = UuidGenerator.Style.VERSION_7)
@@ -58,6 +59,10 @@ public class EmailVerification {
 
     @Column(nullable = false, updatable = false)
     private String email;
+
+    /** 인증을 시작한 로그인 세션. 로그인 전인 가입에서는 비운다. */
+    @Column(updatable = false)
+    private UUID sessionId;
 
     @Column(nullable = false, updatable = false)
     private byte[] secretDigest;
@@ -86,10 +91,12 @@ public class EmailVerification {
 
     private Instant invalidatedAt;
 
-    private EmailVerification(UUID signupSessionId, String email, byte[] secretDigest, Instant sendDeadlineAt) {
-        this.purpose = SIGNUP;
-        this.targetType = "SIGNUP_SESSION";
-        this.targetId = signupSessionId;
+    private EmailVerification(String purpose, String targetType, UUID targetId, UUID sessionId, String email, byte[] secretDigest,
+            Instant sendDeadlineAt) {
+        this.purpose = purpose;
+        this.targetType = targetType;
+        this.targetId = targetId;
+        this.sessionId = sessionId;
         this.email = email;
         this.secretDigest = secretDigest;
         this.sendStatus = SendStatus.PENDING;
@@ -98,7 +105,18 @@ public class EmailVerification {
 
     /** 발송 전 기록. email은 normalizeEmail을 거친 값이다. */
     public static EmailVerification pendingForSignup(UUID signupSessionId, String email, byte[] secretDigest, Instant sendDeadlineAt) {
-        return new EmailVerification(signupSessionId, email, secretDigest, sendDeadlineAt);
+        return new EmailVerification(SIGNUP, "SIGNUP_SESSION", signupSessionId, null, email, secretDigest, sendDeadlineAt);
+    }
+
+    /**
+     * 발송 전 기록. 삭제할 프로필과 인증을 시작한 로그인 세션에 묶는다.
+     * 근거: policies/product-policy.md "이메일 본인 확인" (인증을 묶는 범위), design/data-model.md email_verifications
+     *
+     * @param email 계정의 등록 이메일
+     */
+    public static EmailVerification pendingForProfileDeletion(UUID profileId, UUID sessionId, String email, byte[] secretDigest,
+            Instant sendDeadlineAt) {
+        return new EmailVerification(PROFILE_DELETE, "PROFILE", profileId, sessionId, email, secretDigest, sendDeadlineAt);
     }
 
     /**
@@ -142,6 +160,23 @@ public class EmailVerification {
         }
         issuedAt = now.truncatedTo(ChronoUnit.MICROS);
         expiresAt = issuedAt.plus(CODE_LIFETIME);
+    }
+
+    /**
+     * 같은 인증 범위의 이전 코드를 무효화하고 이 코드를 활성화한다. 더 나중에 요청된 코드가 이미 활성이면 아무것도 바꾸지 않는다.
+     * 값을 돌려주는 이유: 활성화하지 않았으면 부르는 쪽이 발송을 확인하지 못한 것과 같은 503으로 답한다.
+     * 근거: design/authentication.md "이메일 확인과 발송" 4
+     *
+     * @param issued 같은 인증 범위에서 활성화된 뒤 무효화되지 않은 코드. 범위를 잠근 뒤에 읽은 것이어야 한다
+     * @return 활성화했으면 true
+     */
+    public boolean activateReplacing(List<EmailVerification> issued, Instant now) {
+        if (issued.stream().anyMatch(other -> other.isRequestedAfter(this))) {
+            return false;
+        }
+        issued.forEach(other -> other.invalidate(now));
+        activate(now);
+        return true;
     }
 
     public void invalidate(Instant now) {

@@ -39,6 +39,12 @@ public class InMemoryEmailCodeSender implements EmailCodeSender {
         return EmailSendResult.ACCEPTED;
     }
 
+    /** 실제로 보내지 않아 용도마다 다른 문구가 없다. */
+    @Override
+    public EmailSendResult send(EmailCodePurpose purpose, String email, String code) {
+        return send(email, code);
+    }
+
     public synchronized List<SentCode> sent() {
         return List.copyOf(sent);
     }
