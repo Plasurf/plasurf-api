@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.time.Clock;
 import java.util.Date;
+import java.util.Map;
 import org.eclipse.angus.mail.smtp.SMTPAddressFailedException;
 import org.eclipse.angus.mail.smtp.SMTPSendFailedException;
 import org.eclipse.angus.mail.smtp.SMTPSenderFailedException;
@@ -32,10 +33,17 @@ import org.springframework.util.StringUtils;
 @ConditionalOnProperty(name = "plasurf.mail.sender", havingValue = "smtp")
 public class SmtpEmailCodeSender implements EmailCodeSender {
 
-    /** 메일 문구는 문서에 값이 없어 정했다(2026-12-11, 이슈 #46). 인터페이스가 용도를 몰라 문구는 하나다. */
-    private static final String SUBJECT = "[Plasurf] 이메일 인증 코드";
-    /** "10분"의 근거: plasurf-docs design/authentication.md "이메일 확인과 발송" 5 */
-    private static final String BODY = "Plasurf 인증 코드는 %s 입니다. 10분 동안 사용할 수 있어요. 요청하지 않았다면 이 메일을 무시해 주세요.";
+    /**
+     * 메일 문구는 문서에 값이 없어 정했다(가입 2026-12-11, 이슈 #46, 프로필 삭제 2026-12-13, 이슈 #80).
+     * 프로필 삭제는 되돌릴 수 없어 제목과 본문에 동작을 적고, 요청하지 않은 사람이 코드를 알려 주지 않게 안내한다.
+     * "10분"의 근거: plasurf-docs design/authentication.md "이메일 확인과 발송" 5
+     */
+    private static final Map<EmailCodePurpose, Wording> WORDINGS = Map.of(
+            EmailCodePurpose.SIGNUP, new Wording("[Plasurf] 이메일 인증 코드",
+                    "Plasurf 인증 코드는 %s 입니다. 10분 동안 사용할 수 있어요. 요청하지 않았다면 이 메일을 무시해 주세요."),
+            EmailCodePurpose.PROFILE_DELETE, new Wording("[Plasurf] 프로필 삭제 인증 코드",
+                    "Plasurf 프로필 삭제 인증 코드는 %s 입니다. 10분 동안 사용할 수 있어요. "
+                            + "요청하지 않았다면 이 메일을 무시하고, 코드를 다른 사람에게 알려 주지 마세요."));
 
     private final JavaMailSenderImpl smtp;
     private final String from;
@@ -49,6 +57,11 @@ public class SmtpEmailCodeSender implements EmailCodeSender {
         this.clock = clock;
     }
 
+    @Override
+    public EmailSendResult send(String email, String code) {
+        return send(EmailCodePurpose.SIGNUP, email, code);
+    }
+
     /**
      * 서버가 받았다고 답하면 접수, 오류 코드로 거절하거나 본문을 넘기기 전에 끊기면 실패, 본문을 넘기기 시작한 뒤 답을 받지 못하면
      * 접수 미확인이다.
@@ -57,8 +70,8 @@ public class SmtpEmailCodeSender implements EmailCodeSender {
      * 근거: plasurf-docs design/authentication.md "이메일 확인과 발송" 3
      */
     @Override
-    public EmailSendResult send(String email, String code) {
-        TrackedMessage message = compose(email, code);
+    public EmailSendResult send(EmailCodePurpose purpose, String email, String code) {
+        TrackedMessage message = compose(WORDINGS.get(purpose), email, code);
         Transport transport = connect();
         try {
             transport.sendMessage(message, message.getRecipients(Message.RecipientType.TO));
@@ -74,14 +87,14 @@ public class SmtpEmailCodeSender implements EmailCodeSender {
         }
     }
 
-    private TrackedMessage compose(String email, String code) {
+    private TrackedMessage compose(Wording wording, String email, String code) {
         try {
             TrackedMessage message = new TrackedMessage(smtp.getSession());
             MimeMessageHelper helper = new MimeMessageHelper(message, "UTF-8");
             helper.setFrom(from);
             helper.setTo(email);
-            helper.setSubject(SUBJECT);
-            helper.setText(BODY.formatted(code));
+            helper.setSubject(wording.subject());
+            helper.setText(wording.body().formatted(code));
             helper.setSentDate(Date.from(clock.instant()));
             message.saveChanges();
             return message;
@@ -144,6 +157,10 @@ public class SmtpEmailCodeSender implements EmailCodeSender {
             bodyStarted = true;
             super.writeTo(out, ignoreList);
         }
+    }
+
+    /** @param body 코드가 들어갈 자리 %s 하나를 가진다 */
+    private record Wording(String subject, String body) {
     }
 
     private static void close(Transport transport) {

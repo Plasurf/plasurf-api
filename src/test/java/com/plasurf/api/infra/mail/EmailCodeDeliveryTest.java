@@ -3,6 +3,8 @@ package com.plasurf.api.infra.mail;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -62,6 +64,22 @@ class EmailCodeDeliveryTest {
         };
 
         assertThat(new EmailCodeDelivery(Optional.of(broken), TIMEOUT).deliver("a@example.com", "000123")).isEqualTo(EmailSendResult.FAILED);
+    }
+
+    @Test
+    @DisplayName("용도를 나누지 않는 발송기는 프로필 삭제 코드를 가입 코드로 보내지 않고 실패한다")
+    void refusesUnknownPurpose() {
+        List<String> sent = new ArrayList<>();
+        EmailCodeSender signupOnly = (email, code) -> {
+            sent.add(code);
+            return EmailSendResult.ACCEPTED;
+        };
+
+        EmailSendResult result = new EmailCodeDelivery(Optional.of(signupOnly), TIMEOUT)
+                .deliver(EmailCodePurpose.PROFILE_DELETE, "a@example.com", "000123");
+
+        assertThat(result).isEqualTo(EmailSendResult.FAILED);
+        assertThat(sent).isEmpty();
     }
 
     @Test

@@ -9,6 +9,17 @@ package com.plasurf.api.infra.mail;
  */
 public interface EmailCodeSender {
 
-    /** 접수를 확인하지 못했으면 예외를 던진다. 예외는 {@link EmailSendResult#FAILED}로 기록된다. */
+    /** 가입 코드를 보낸다. 접수를 확인하지 못했으면 예외를 던진다. 예외는 {@link EmailSendResult#FAILED}로 기록된다. */
     EmailSendResult send(String email, String code);
+
+    /**
+     * 용도에 맞는 문구로 보낸다. 용도를 나누지 않는 구현은 가입 코드만 보낼 수 있다.
+     * 거절을 기본으로 둔 이유: 가입 문구로 대신 보내면 받는 사람이 삭제를 확인하는 코드인지 모른다.
+     */
+    default EmailSendResult send(EmailCodePurpose purpose, String email, String code) {
+        if (purpose != EmailCodePurpose.SIGNUP) {
+            throw new UnsupportedOperationException("이 발송기는 가입 코드만 보낼 수 있다: purpose=" + purpose);
+        }
+        return send(email, code);
+    }
 }

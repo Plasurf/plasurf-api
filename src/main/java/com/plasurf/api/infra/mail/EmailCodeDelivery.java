@@ -36,12 +36,17 @@ public class EmailCodeDelivery {
         return timeout;
     }
 
+    /** 가입 코드를 보낸다. */
     public EmailSendResult deliver(String email, String code) {
+        return deliver(EmailCodePurpose.SIGNUP, email, code);
+    }
+
+    public EmailSendResult deliver(EmailCodePurpose purpose, String email, String code) {
         if (sender.isEmpty()) {
             log.error("메일 발송기가 없어 보내지 못했다. plasurf.mail.sender를 확인한다.");
             return EmailSendResult.FAILED;
         }
-        FutureTask<EmailSendResult> task = new FutureTask<>(() -> sender.get().send(email, code));
+        FutureTask<EmailSendResult> task = new FutureTask<>(() -> sender.get().send(purpose, email, code));
         Thread.ofVirtual().name("email-code-send").start(task);
         try {
             return task.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
