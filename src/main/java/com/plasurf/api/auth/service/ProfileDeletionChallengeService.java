@@ -14,7 +14,6 @@ import com.plasurf.api.infra.mail.EmailCodePurpose;
 import com.plasurf.api.profile.entity.Profile;
 import com.plasurf.api.profile.entity.ProfileStatus;
 import com.plasurf.api.profile.repository.ProfileRepository;
-import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -39,7 +38,6 @@ public class ProfileDeletionChallengeService {
     private final EmailCodeDigester digester;
     private final EmailCodeDelivery delivery;
     private final EmailCodeIssuer emailCodeIssuer;
-    private final Clock clock;
 
     /**
      * 마지막 활성 프로필이어도 보낸다. 마지막인지는 삭제를 확정할 때 확인한다(문서).
@@ -78,16 +76,16 @@ public class ProfileDeletionChallengeService {
     /**
      * 프로필 삭제와 계정 파기도 계정 행을 먼저 잠그므로(design/data-model.md media) 대상 프로필은 따로 잠그지 않아도 커밋까지 상태가 바뀌지 않는다.
      *
-     * @return 잠금을 모두 얻은 뒤의 시각
+     * @return 잠금을 모두 얻은 뒤 세션 만료를 확인한 시각. 발송 한도와 코드 교체도 이 시각으로 판정한다
      */
     private Instant lockUsable(MemberPrincipal member, UUID profileId) {
-        memberSessionGuard.lock(member);
+        Instant now = memberSessionGuard.lock(member).checkedAt();
         Profile target = profileRepository.findById(profileId)
                 .filter(found -> found.getAccountId().equals(member.accountId()))
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
         if (target.getStatus() != ProfileStatus.ACTIVE) {
             throw new ApiException(ErrorCode.PROFILE_UNAVAILABLE);
         }
-        return clock.instant();
+        return now;
     }
 }

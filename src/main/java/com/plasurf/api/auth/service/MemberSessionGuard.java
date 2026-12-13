@@ -29,23 +29,28 @@ class MemberSessionGuard {
     /**
      * 계정 행과 세션 행을 차례로 잠그고 세션, 계정, 토큰 프로필을 다시 확인한다.
      *
-     * @return 잠근 세션. 뒤에 다른 잠금을 더 기다리면 requireUsable로 만료를 다시 본다
+     * @return 잠근 세션과 만료를 확인한 시각. 뒤에 다른 잠금을 더 기다리면 requireUsable로 만료를 다시 본다
      * @throws ApiException 401 SESSION_UNAVAILABLE, 409 PROFILE_UNAVAILABLE(토큰 프로필이 삭제됨)
      */
-    MemberSession lock(MemberPrincipal member) {
+    LockedSession lock(MemberPrincipal member) {
         memberLocks.lockAccount(member.accountId());
         MemberSession session = memberSessionRepository.findByIdForUpdate(member.sessionId())
                 .filter(found -> found.getAccountId().equals(member.accountId()))
                 .orElseThrow(() -> new ApiException(ErrorCode.SESSION_UNAVAILABLE));
         // 시각은 잠금을 얻은 뒤에 읽는다. 먼저 읽으면 기다리는 동안 만료된 세션이 옛 시각으로 통과한다.
-        requireUsable(session, clock.instant());
+        Instant checkedAt = clock.instant();
+        requireUsable(session, checkedAt);
         memberPrincipalResolver.recheck(member);
-        return session;
+        return new LockedSession(session, checkedAt);
     }
 
     void requireUsable(MemberSession session, Instant now) {
         if (!session.isUsableAt(now)) {
             throw new ApiException(ErrorCode.SESSION_UNAVAILABLE);
         }
+    }
+
+    /** checkedAt: 이 시각에 세션이 유효했다. 같은 요청의 다른 판정도 이 시각을 쓰면 만료 경계에서 서로 어긋나지 않는다. */
+    record LockedSession(MemberSession session, Instant checkedAt) {
     }
 }
