@@ -6,7 +6,7 @@ import com.plasurf.api.common.page.CursorCodec;
 import com.plasurf.api.common.page.CursorPage;
 import com.plasurf.api.common.page.CursorScope;
 import com.plasurf.api.common.page.PageLimit;
-import com.plasurf.api.social.dto.ProfilePageResponse;
+import com.plasurf.api.profile.dto.ProfilePageResponse;
 import com.plasurf.api.social.entity.ListedProfile;
 import com.plasurf.api.social.entity.ListedProfile.SortKey;
 import com.plasurf.api.social.entity.Relationship;
@@ -46,7 +46,7 @@ public class BlockService {
         SortKey after = cursorCodec.decode(cursor, scope, SortKey.class).orElse(null);
         CursorPage<ListedProfile> page = CursorPage.of(blockRepository.findBlocked(viewerId, after, limit.fetchSize()), limit,
                 last -> cursorCodec.encode(scope, last.sortKey()));
-        return ProfilePageResponse.of(page);
+        return ProfilePageResponse.of(page.map(ListedProfile::toRef));
     }
 
     /**

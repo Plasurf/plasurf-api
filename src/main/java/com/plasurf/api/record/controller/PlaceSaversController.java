@@ -7,7 +7,7 @@ import com.plasurf.api.common.web.MemberPrincipal;
 import com.plasurf.api.common.web.QueryParams;
 import com.plasurf.api.record.entity.SaverScope;
 import com.plasurf.api.record.service.PlaceSaverService;
-import com.plasurf.api.social.dto.ProfilePageResponse;
+import com.plasurf.api.profile.dto.ProfilePageResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;

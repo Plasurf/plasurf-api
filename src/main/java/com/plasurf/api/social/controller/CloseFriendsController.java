@@ -5,7 +5,7 @@ import com.plasurf.api.common.web.ApiPaths;
 import com.plasurf.api.common.web.CacheHeaders;
 import com.plasurf.api.common.web.MemberPrincipal;
 import com.plasurf.api.common.web.QueryParams;
-import com.plasurf.api.social.dto.ProfilePageResponse;
+import com.plasurf.api.profile.dto.ProfilePageResponse;
 import com.plasurf.api.social.service.CloseFriendService;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.UUID;
