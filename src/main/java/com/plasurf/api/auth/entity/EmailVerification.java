@@ -144,6 +144,23 @@ public class EmailVerification {
         expiresAt = issuedAt.plus(CODE_LIFETIME);
     }
 
+    /**
+     * 같은 인증 범위의 이전 코드를 무효화하고 이 코드를 활성화한다. 더 나중에 요청된 코드가 이미 활성이면 아무것도 바꾸지 않는다.
+     * 값을 돌려주는 이유: 활성화하지 않았으면 부르는 쪽이 발송을 확인하지 못한 것과 같은 503으로 답한다.
+     * 근거: design/authentication.md "이메일 확인과 발송" 4
+     *
+     * @param issued 같은 인증 범위에서 활성화된 뒤 무효화되지 않은 코드. 범위를 잠근 뒤에 읽은 것이어야 한다
+     * @return 활성화했으면 true
+     */
+    public boolean activateReplacing(List<EmailVerification> issued, Instant now) {
+        if (issued.stream().anyMatch(other -> other.isRequestedAfter(this))) {
+            return false;
+        }
+        issued.forEach(other -> other.invalidate(now));
+        activate(now);
+        return true;
+    }
+
     public void invalidate(Instant now) {
         invalidatedAt = now.truncatedTo(ChronoUnit.MICROS);
     }

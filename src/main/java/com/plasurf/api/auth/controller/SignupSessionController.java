@@ -1,8 +1,8 @@
 package com.plasurf.api.auth.controller;
 
 import com.plasurf.api.auth.dto.CreatedAccount;
+import com.plasurf.api.auth.dto.EmailChallengeResponse;
 import com.plasurf.api.auth.dto.LinkStatusResponse;
-import com.plasurf.api.auth.dto.SignupChallengeResponse;
 import com.plasurf.api.auth.dto.SignupCompleteRequest;
 import com.plasurf.api.auth.dto.SignupEmailRequest;
 import com.plasurf.api.auth.dto.SignupEmailVerificationRequest;
@@ -79,7 +79,7 @@ public class SignupSessionController {
      * 본문 형식 오류(400)는 Spring이 이 메서드 전에 판단해 출처와 쿠키보다 먼저 나간다.
      */
     @PostMapping("/current/email-challenges")
-    ResponseEntity<SignupChallengeResponse> sendEmailChallenge(
+    ResponseEntity<EmailChallengeResponse> sendEmailChallenge(
             @RequestHeader(name = HttpHeaders.ORIGIN, required = false) String origin,
             @CookieValue(name = COOKIE_NAME, required = false) String token,
             @Valid @RequestBody SignupEmailRequest request) {
