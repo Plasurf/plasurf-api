@@ -16,6 +16,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.TransactionException;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -38,7 +40,7 @@ class EmailCodeIssuer {
     private final Clock clock;
 
     /**
-     * 부르는 쪽 트랜잭션 밖에서 부른다. 안에서 부르면 세 단계가 한 트랜잭션이 되어 발송을 기다리는 동안 잠금을 쥐고 있게 된다.
+     * 부르는 쪽 트랜잭션 밖에서 부른다. 안에서 부르면 세 단계가 한 트랜잭션이 되어 발송을 기다리는 동안 잠금을 쥐고 있게 된다. 그래서 거절한다(NEVER).
      * 값을 돌려주는 이유: 응답의 challengeId와 만료 시각은 활성화한 행에만 있다.
      *
      * @param purpose 메일 문구를 정한다
@@ -46,6 +48,7 @@ class EmailCodeIssuer {
      * @param activate 마지막 트랜잭션에서 부른다. 활성화하지 않았으면 false
      * @throws ApiException 503 EMAIL_CHALLENGE_DELIVERY_UNAVAILABLE(발송 실패, 접수 미확인, 활성화 실패). 두 함수가 던진 ApiException은 그대로 나간다
      */
+    @Transactional(propagation = Propagation.NEVER)
     EmailVerification issue(EmailCodePurpose purpose, Function<VerificationCode, EmailVerification> register,
             Predicate<EmailVerification> activate) {
         VerificationCode code = VerificationCode.generate();

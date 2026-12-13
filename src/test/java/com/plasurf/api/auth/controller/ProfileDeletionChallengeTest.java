@@ -2,12 +2,15 @@ package com.plasurf.api.auth.controller;
 
 import static com.plasurf.api.support.FixedTestClock.NOW;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doThrow;
 
 import com.plasurf.api.auth.service.MemberSessionService;
+import com.plasurf.api.auth.service.ProfileDeletionChallengeService;
 import com.plasurf.api.common.token.AccessTokenIssuer;
+import com.plasurf.api.common.web.MemberPrincipal;
 import com.plasurf.api.infra.mail.EmailCodePurpose;
 import com.plasurf.api.infra.mail.EmailCodeSender;
 import com.plasurf.api.infra.mail.EmailSendResult;
@@ -57,6 +60,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 
@@ -96,6 +100,9 @@ class ProfileDeletionChallengeTest {
     // 결과 기록이나 활성화 트랜잭션만 실패시키려고 감싼다. 다른 호출은 진짜로 실행된다.
     @MockitoSpyBean
     TransactionTemplate transaction;
+
+    @Autowired
+    ProfileDeletionChallengeService service;
 
     private SocialFixture f;
     private UUID account;
@@ -320,6 +327,19 @@ class ProfileDeletionChallengeTest {
         }
     }
 
+    /** 기준: design/authentication.md "이메일 확인과 발송" 2 (발송 응답은 트랜잭션 밖에서 기다린다) */
+    @Test
+    @DisplayName("트랜잭션 안에서 부르면 예외를 내고, 메일을 보내거나 행을 만들지 않는다")
+    void rejectsOuterTransaction() {
+        MemberPrincipal member = new MemberPrincipal(account, session, me, 1);
+
+        assertThatThrownBy(() -> transaction.executeWithoutResult(status -> service.send(member, target)))
+                .isInstanceOf(IllegalTransactionStateException.class);
+
+        assertThat(sender.sent).isEmpty();
+        assertThat(rowCount()).isZero();
+    }
+
     /** 기준: design/api/README.md "이메일 코드 오류" (발송 실패, 접수 미확인, 활성화 실패 → 503, 사용 중인 코드는 원래 만료 시각까지 유효) */
     @Nested
     @DisplayName("발송이나 활성화를 확인하지 못하면 503이고 쓰던 코드는 그대로다")
@@ -534,7 +554,7 @@ class ProfileDeletionChallengeTest {
                 insertAccepted("PROFILE_DELETE", "PROFILE", target, NOW.minusSeconds(i));
             }
             CompletableFuture<Void> holder = new CompletableFuture<>();
-            holdUntilWaited("SELECT id FROM accounts WHERE id = '" + account + "' FOR NO KEY UPDATE", () -> awaitWaiting(3), holder);
+            holdUntilWaited("SELECT id FROM accounts WHERE id = '" + account + "' FOR NO KEY UPDATE", 3, () -> { }, holder);
             List<Future<Integer>> results = new ArrayList<>();
             try (ExecutorService pool = Executors.newFixedThreadPool(3)) {
                 for (UUID to : List.of(target, me, target)) {
@@ -642,6 +662,11 @@ class ProfileDeletionChallengeTest {
      * 막힌 요청이 5초 안에 없으면 done이 실패로 끝난다. pg_blocking_pids로 보는 이유: 다른 잠금을 기다리는 연결을 세지 않는다.
      */
     private void holdUntilWaited(String sql, Runnable beforeCommit, CompletableFuture<Void> done) {
+        holdUntilWaited(sql, 1, beforeCommit, done);
+    }
+
+    /** @param waiters 커밋하기 전에 이 연결에 막혀 있어야 하는 요청 수 */
+    private void holdUntilWaited(String sql, int waiters, Runnable beforeCommit, CompletableFuture<Void> done) {
         CountDownLatch held = new CountDownLatch(1);
         Thread.ofVirtual().start(() -> {
             try (Connection connection = PostgresTestDatabase.migrateJdbc().getDataSource().getConnection();
@@ -654,7 +679,7 @@ class ProfileDeletionChallengeTest {
                     pid = rs.getInt(1);
                 }
                 held.countDown();
-                awaitBlockedBy(pid);
+                awaitBlockedBy(pid, waiters);
                 beforeCommit.run();
                 connection.commit();
                 done.complete(null);
@@ -665,27 +690,19 @@ class ProfileDeletionChallengeTest {
         call(() -> held.await(5, TimeUnit.SECONDS));
     }
 
-    /** 한 행을 여러 요청이 기다리면 둘째부터는 잠금을 쥔 연결이 아니라 앞선 대기자에 막힌 것으로 나온다. 그래서 막힌 연결을 모두 센다. */
-    private void awaitWaiting(int count) {
+    /**
+     * 한 행을 여러 요청이 기다리면 둘째부터는 잠금을 쥔 연결이 아니라 앞선 대기자에 막힌 것으로 나온다.
+     * 그래서 pid에 직접 막힌 연결에서 시작해 그 연결들에 막힌 것까지 센다. 관계없는 잠금 대기는 세지 않는다.
+     */
+    private void awaitBlockedBy(int pid, int count) throws InterruptedException {
+        String blocked = "WITH RECURSIVE blocked(pid) AS (SELECT a.pid FROM pg_stat_activity a WHERE ? = ANY(pg_blocking_pids(a.pid)) "
+                + "UNION SELECT a.pid FROM pg_stat_activity a JOIN blocked b ON b.pid = ANY(pg_blocking_pids(a.pid))) SELECT count(*) FROM blocked";
         for (int i = 0; i < 100; i++) {
-            if (jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0", Integer.class) >= count) {
-                return;
-            }
-            call(() -> {
-                Thread.sleep(50);
-                return null;
-            });
-        }
-        throw new AssertionError("요청 " + count + "개가 잠금을 기다리지 않았다");
-    }
-
-    private void awaitBlockedBy(int pid) throws InterruptedException {
-        for (int i = 0; i < 100; i++) {
-            if (jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid))", Integer.class, pid) > 0) {
+            if (jdbc.queryForObject(blocked, Integer.class, pid) >= count) {
                 return;
             }
             Thread.sleep(50);
         }
-        throw new AssertionError("활성화가 잠금을 기다리지 않았다");
+        throw new AssertionError("요청 " + count + "개가 잠금을 기다리지 않았다");
     }
 }
