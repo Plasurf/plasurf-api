@@ -81,18 +81,19 @@ class ProfileSearchControllerTest {
     }
 
     @Test
-    @DisplayName("사용자명 앞부분이 일치하는 프로필을 코드 포인트 순서로 주고 비공개는 넣되 닉네임은 찾지 않는다")
+    @DisplayName("사용자명 앞부분이 일치하는 프로필을 코드 포인트 순서로 주고 비공개와 현재 프로필은 넣되 닉네임은 찾지 않는다")
     void matchesUsernamePrefix() throws Exception {
         named("koha");
         named("koh_a");
         named("koh1");
         named("koh.a");
         named(f.privateMember(), "koh");
+        named(me, "koh_me");
         named("akoh");
         UUID nickname = named("someone");
         jdbc.update("UPDATE profiles SET nickname = 'koh' WHERE id = ?", nickname);
 
-        assertThat(usernames("  KOH ")).containsExactly("koh", "koh.a", "koh1", "koh_a", "koha");
+        assertThat(usernames("  KOH ")).containsExactly("koh", "koh.a", "koh1", "koh_a", "koh_me", "koha");
     }
 
     @Test
