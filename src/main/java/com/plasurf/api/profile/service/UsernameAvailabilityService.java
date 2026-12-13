@@ -33,6 +33,11 @@ public class UsernameAvailabilityService {
     /** 활성 프로필이 쓰지 않고 재사용 제한 중도 아닌가. 형식은 부르는 쪽이 먼저 확인한다. 가입 완료가 저장 전에 같은 규칙으로 다시 확인한다. */
     public boolean isFree(Username username) {
         return !profileRepository.existsActiveWithUsername(username.value())
-                && !reservationRepository.existsByUsernameAndReservedUntilAfter(username.value(), clock.instant());
+                && !isReserved(username);
+    }
+
+    /** 반환된 뒤 재사용 제한 중인가. 만료된 예약은 남아 있어도 제한하지 않는다. */
+    public boolean isReserved(Username username) {
+        return reservationRepository.existsByUsernameAndReservedUntilAfter(username.value(), clock.instant());
     }
 }

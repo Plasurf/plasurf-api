@@ -20,7 +20,7 @@ import org.hibernate.annotations.UuidGenerator;
 /**
  * 계정이 소유하는 활동 주체. 근거: plasurf-docs design/data-model.md profiles
  *
- * 가입의 기본 프로필 생성과 사용자명 사용 여부 확인에 필요한 컬럼만 매핑한다. 소개, 사진, 삭제 시각은 그 기능을 만들 때 붙인다.
+ * 가입의 기본 프로필 생성과 사용자명 사용 여부 확인에 필요한 컬럼만 매핑한다. 수정, 추가, 기본 지정은 ProfileWriteRepository가 SQL로 쓴다.
  * content_version은 매핑하지 않아 새 행은 DB 기본값 1로 시작한다.
  * 주의: 사용자명, 닉네임은 로그에 넣지 않는다. 그래서 Lombok @ToString을 쓰지 않는다.
  */

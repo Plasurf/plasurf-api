@@ -6,6 +6,7 @@ import com.plasurf.api.common.page.CursorCodec;
 import com.plasurf.api.common.page.CursorPage;
 import com.plasurf.api.common.page.CursorScope;
 import com.plasurf.api.common.page.PageLimit;
+import com.plasurf.api.profile.service.PendingFollowRequests;
 import com.plasurf.api.social.dto.FollowRequestPageResponse;
 import com.plasurf.api.social.dto.FollowRequestResponse;
 import com.plasurf.api.social.entity.FollowDecision;
@@ -25,6 +26,7 @@ import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -34,7 +36,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @RequiredArgsConstructor
-public class FollowRequestService {
+public class FollowRequestService implements PendingFollowRequests {
 
     /** 커서의 경로 구분값. 조회 조건은 direction이다. */
     static final String ROUTE = "GET /me/follow-requests";
@@ -86,6 +88,16 @@ public class FollowRequestService {
             followRequestRepository.find(requestId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND)).requireResolvedAs(decision);
         }
         return FollowRequestResponse.from(followRequestRepository.findEntry(requestId));
+    }
+
+    /**
+     * 공개 전환의 자동 승인. 요청자에게 승인 알림만 만들고 새 팔로워 알림은 만들지 않는다(product-policy "팔로우와 요청 처리").
+     * 프로필 행 잠금을 부르는 쪽이 쥐고 있어야 해서 트랜잭션이 없으면 예외를 낸다(MANDATORY).
+     */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void approveAll(UUID targetId, Instant now) {
+        followRequestRepository.approveAllPending(targetId, now);
     }
 
     /**
