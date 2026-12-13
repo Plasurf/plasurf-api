@@ -24,7 +24,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * 팔로우 시작과 차단이 잠금을 기다리는 사이 행위자가 쓸 수 없게 된 경우를 확인한다.
- * 기준: plasurf-docs design/data-model.md "profile_blocks"(같은 순서로 잠그고 다시 확인), design/data-lifecycle.md "프로필 삭제"
+ * 기준: plasurf-docs design/data-model.md "profile_blocks"(같은 순서로 잠그고 다시 확인), design/data-lifecycle.md "프로필 삭제",
+ * design/api/authentication.md "계정 탈퇴 예약"(확정되면 기존 세션과 Access JWT를 무효화), design/api/README.md의 401 SESSION_UNAVAILABLE과 409 PROFILE_UNAVAILABLE
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import({PostgresTestDatabase.class, FixedTestClock.class})

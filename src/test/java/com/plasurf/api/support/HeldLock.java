@@ -74,7 +74,8 @@ public final class HeldLock implements AutoCloseable {
     /** 커밋하지 않았으면 되돌린다. */
     @Override
     public void close() throws SQLException {
-        connection.rollback();
-        connection.close();
+        try (connection) {
+            connection.rollback();
+        }
     }
 }
