@@ -68,11 +68,15 @@ public record MyPlaceRecordFilter(RecordView view, VisitStatus visitStatus, Reco
     }
 
     /**
+     * 장소명 검색어 정리. 프로필이 저장한 장소 목록의 q도 같은 규칙이다(profiles.md "프로필이 저장한 장소 조회").
      * 앞뒤 공백 제거(탭, 줄바꿈 포함) → NFC. product-policy "공통 입력 기준"과 같은 순서다.
      * 널 문자(U+0000)는 400이다. 공백 제거와 NFC를 그대로 통과하는데 PostgreSQL text 파라미터가 받지 못해 쿼리에서 500이 났다
      * ("invalid byte sequence for encoding UTF8: 0x00", PR #59 리뷰, 2026-12-11 재현). 닉네임 정리(Profile.normalizeNickname)와 같은 기준이다.
+     *
+     * @return 정리한 검색어. 보내지 않았거나 정리 뒤 비었으면 null
+     * @throws ApiException 400 VALIDATION_FAILED: 널 문자가 있다
      */
-    private static String placeNameOf(String q) {
+    public static String placeNameOf(String q) {
         if (q == null) {
             return null;
         }
