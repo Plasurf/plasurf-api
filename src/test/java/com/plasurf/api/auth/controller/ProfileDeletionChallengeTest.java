@@ -16,11 +16,10 @@ import com.plasurf.api.infra.mail.EmailCodeSender;
 import com.plasurf.api.infra.mail.EmailSendResult;
 import com.plasurf.api.social.controller.SocialFixture;
 import com.plasurf.api.support.FixedTestClock;
+import com.plasurf.api.support.HeldLock;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.sql.Connection;
-import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -661,7 +660,7 @@ class ProfileDeletionChallengeTest {
 
     /**
      * 다른 연결에서 sql을 실행한 채 돌아온다. 그 뒤 별도 스레드가 이 연결에 막힌 요청이 생길 때까지 기다렸다가 beforeCommit을 하고 커밋한다.
-     * 막힌 요청이 5초 안에 없으면 done이 실패로 끝난다. pg_blocking_pids로 보는 이유: 다른 잠금을 기다리는 연결을 세지 않는다.
+     * 막힌 요청이 5초 안에 없으면 done이 실패로 끝난다.
      */
     private void holdUntilWaited(String sql, Runnable beforeCommit, CompletableFuture<Void> done) {
         holdUntilWaited(sql, 1, beforeCommit, done);
@@ -669,43 +668,16 @@ class ProfileDeletionChallengeTest {
 
     /** @param waiters 커밋하기 전에 이 연결에 막혀 있어야 하는 요청 수 */
     private void holdUntilWaited(String sql, int waiters, Runnable beforeCommit, CompletableFuture<Void> done) {
-        CountDownLatch held = new CountDownLatch(1);
+        HeldLock lock = HeldLock.on(sql);
         Thread.ofVirtual().start(() -> {
-            try (Connection connection = PostgresTestDatabase.migrateJdbc().getDataSource().getConnection();
-                    Statement statement = connection.createStatement()) {
-                connection.setAutoCommit(false);
-                statement.execute(sql);
-                int pid;
-                try (var rs = connection.createStatement().executeQuery("SELECT pg_backend_pid()")) {
-                    rs.next();
-                    pid = rs.getInt(1);
-                }
-                held.countDown();
-                awaitBlockedBy(pid, waiters);
+            try (lock) {
+                lock.awaitWaiters(waiters);
                 beforeCommit.run();
-                connection.commit();
+                lock.commit();
                 done.complete(null);
             } catch (Throwable e) {
                 done.completeExceptionally(e);
             }
         });
-        // 잠그지 못했으면 바로 실패한다. 그냥 넘어가면 잠금 없이 이어진 요청이 우연히 통과할 수 있다.
-        assertThat(call(() -> held.await(5, TimeUnit.SECONDS))).as("5초 안에 잠금을 얻지 못했다").isTrue();
-    }
-
-    /**
-     * 한 행을 여러 요청이 기다리면 둘째부터는 잠금을 쥔 연결이 아니라 앞선 대기자에 막힌 것으로 나온다.
-     * 그래서 pid에 직접 막힌 연결에서 시작해 그 연결들에 막힌 것까지 센다. 관계없는 잠금 대기는 세지 않는다.
-     */
-    private void awaitBlockedBy(int pid, int count) throws InterruptedException {
-        String blocked = "WITH RECURSIVE blocked(pid) AS (SELECT a.pid FROM pg_stat_activity a WHERE ? = ANY(pg_blocking_pids(a.pid)) "
-                + "UNION SELECT a.pid FROM pg_stat_activity a JOIN blocked b ON b.pid = ANY(pg_blocking_pids(a.pid))) SELECT count(*) FROM blocked";
-        for (int i = 0; i < 100; i++) {
-            if (jdbc.queryForObject(blocked, Integer.class, pid) >= count) {
-                return;
-            }
-            Thread.sleep(50);
-        }
-        throw new AssertionError("요청 " + count + "개가 잠금을 기다리지 않았다");
     }
 }
