@@ -45,7 +45,7 @@ public class MyPlaceRecordQuery {
      * 장소명 부분 일치, 대소문자 무시. 검색어의 LIKE 특수문자는 escapeLike로 글자 그대로 찾게 한다.
      * ESCAPE를 적는 이유: PostgreSQL 기본 이스케이프 문자도 역슬래시지만, 설정과 관계없이 escapeLike와 짝이 맞는 것을 드러낸다.
      */
-    private static final String NAME_MATCHES = "pl.name ILIKE '%' || :name || '%' ESCAPE '\\'";
+    static final String NAME_MATCHES = "pl.name ILIKE '%' || :name || '%' ESCAPE '\\'";
 
     private final NamedParameterJdbcTemplate jdbc;
 

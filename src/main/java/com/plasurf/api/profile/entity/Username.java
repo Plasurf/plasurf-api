@@ -23,6 +23,7 @@ public record Username(String value) {
 
     /** 허용 문자는 모두 ASCII라 이 식을 통과하면 길이가 곧 코드 포인트 수다. */
     private static final Pattern ALLOWED = Pattern.compile("[a-z0-9_.]{1," + MAX_LENGTH + "}");
+    private static final Pattern PREFIX = Pattern.compile("[a-z0-9_.]*");
     private static final Pattern LETTER_OR_DIGIT = Pattern.compile("[a-z0-9]");
 
     /**
@@ -45,6 +46,14 @@ public record Username(String value) {
                 && !value.startsWith(".")
                 && !value.endsWith(".")
                 && !value.contains("..");
+    }
+
+    /**
+     * 허용 문자로만 되어 있어 저장된 사용자명의 앞부분이 될 수 있으면 참. 검색은 거짓이면 DB를 보지 않고 빈 결과다.
+     * 널 문자(U+0000)를 여기서 거르는 이유: PostgreSQL text 파라미터가 받지 못해 500이 된다.
+     */
+    public boolean canStartUsername() {
+        return PREFIX.matcher(value).matches();
     }
 
     public boolean isReserved() {

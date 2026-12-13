@@ -1,5 +1,6 @@
 package com.plasurf.api.social.entity;
 
+import com.plasurf.api.profile.dto.ProfileRef;
 import com.plasurf.api.common.page.CursorKeys;
 import java.time.Instant;
 import java.util.UUID;
@@ -13,6 +14,11 @@ import java.util.UUID;
  * @param listedAt 지정 시각(follows.close_friend_at) 또는 차단 시각(profile_blocks.created_at)
  */
 public record ListedProfile(UUID id, String username, String nickname, UUID photoMediaId, Instant listedAt) {
+
+    /** 목록 응답에 넣는 ProfileRef. 정렬 시각은 응답에 없다. */
+    public ProfileRef toRef() {
+        return ProfileRef.of(id, username, nickname, photoMediaId);
+    }
 
     public SortKey sortKey() {
         return new SortKey(listedAt, id);

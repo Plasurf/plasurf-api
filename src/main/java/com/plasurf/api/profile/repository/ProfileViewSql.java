@@ -52,7 +52,7 @@ public final class ProfileViewSql {
     }
 
     /**
-     * 관계 수에 넣는 상대: viewer가 지금 볼 수 있는 프로필(VisibleProfileSql.visibleTo)이거나 viewer 자신.
+     * 관계 수와 관계 목록에 넣는 상대: viewer가 지금 볼 수 있는 프로필(VisibleProfileSql.visibleTo)이거나 viewer 자신.
      * "팔로워·팔로잉 수는 목록과 같은 열람 조건으로 계산한다", "차단 등으로 열람할 수 없는 항목은 표시 수에 포함하지 않는다"
      * (product-policy "저장 수와 관계 수"). viewer가 target 본인이면 MyProfile의 관계 수 기준(profiles.md MyProfile 행)과 같다.
      *
@@ -60,7 +60,7 @@ public final class ProfileViewSql {
      *   본인은 자기 프로필과 제한 상태를 볼 수 있다(product-policy "삭제·차단·노출 제한").
      * target과 상대 사이의 차단은 보지 않는다: 차단하면 양쪽 팔로우를 정리하므로(product-policy "차단과 해제") 그런 follows 행은 없다.
      */
-    private static String countable(String viewerIdSql, String counterpartIdSql) {
+    public static String countable(String viewerIdSql, String counterpartIdSql) {
         return "(" + counterpartIdSql + " = " + viewerIdSql + " OR " + VisibleProfileSql.visibleTo(viewerIdSql, counterpartIdSql) + ")";
     }
 

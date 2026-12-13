@@ -8,7 +8,7 @@ import com.plasurf.api.common.page.PageLimit;
 import com.plasurf.api.place.service.PlaceDetailPartsService;
 import com.plasurf.api.record.entity.SaverScope;
 import com.plasurf.api.record.repository.PlaceSaverQuery;
-import com.plasurf.api.social.dto.ProfilePageResponse;
+import com.plasurf.api.profile.dto.ProfilePageResponse;
 import com.plasurf.api.social.entity.ListedProfile;
 import com.plasurf.api.social.entity.ListedProfile.SortKey;
 import java.util.Map;
@@ -43,6 +43,6 @@ public class PlaceSaverService {
         placeDetailPartsService.requireExists(placeId);
         CursorPage<ListedProfile> page = CursorPage.of(placeSaverQuery.findPage(viewerId, placeId, scope, after, limit.fetchSize()), limit,
                 last -> cursorCodec.encode(cursorScope, last.sortKey()));
-        return ProfilePageResponse.of(page);
+        return ProfilePageResponse.of(page.map(ListedProfile::toRef));
     }
 }

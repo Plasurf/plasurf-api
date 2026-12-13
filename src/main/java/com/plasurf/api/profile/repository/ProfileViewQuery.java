@@ -35,6 +35,9 @@ public class ProfileViewQuery {
             + "CASE WHEN " + LISTS_VISIBLE + " THEN " + ProfileViewSql.followingCount(":viewer", "p.id") + " END AS following_count "
             + "FROM profiles p WHERE p.id = :target AND " + VisibleProfileSql.available("p.id");
 
+    private static final String LIST_ACCESS = "SELECT " + LISTS_VISIBLE + " FROM profiles p "
+            + "WHERE p.id = :target AND (p.id = :viewer OR " + VisibleProfileSql.available("p.id") + ")";
+
     private final NamedParameterJdbcTemplate jdbc;
 
     /**
@@ -44,6 +47,17 @@ public class ProfileViewQuery {
      */
     public Optional<ProfileView> findVisible(UUID viewerId, UUID targetId) {
         return jdbc.query(SQL, Map.of("viewer", viewerId, "target", targetId), ProfileViewQuery::map).stream().findFirst();
+    }
+
+    /**
+     * 관계 목록과 저장 장소 목록의 열람 권한. 판정은 ProfileView의 두 canView와 같다.
+     * viewer 자신은 노출 제한 중이어도 자기 목록을 본다(MyProfile의 두 canView는 true).
+     *
+     * @return 없거나 숨김이면 빈 값, 볼 수 없으면 false
+     */
+    public Optional<Boolean> findListAccess(UUID viewerId, UUID targetId) {
+        return jdbc.query(LIST_ACCESS, Map.of("viewer", viewerId, "target", targetId), (rs, row) -> rs.getBoolean(1))
+                .stream().findFirst();
     }
 
     private static ProfileView map(ResultSet rs, int row) throws SQLException {

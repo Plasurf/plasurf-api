@@ -367,6 +367,17 @@ class ProfileWriteControllerTest {
                 unchanged(patch("{\"nickname\":\"새\",\"photoId\":\"" + photo + "\"}"), 409, "MEDIA_NOT_READY", before);
             }
         }
+
+        @Test
+        @DisplayName("사진과 사용자명이 함께 거절되면 사진 오류를 먼저 돌려준다")
+        void reportsPhotoBeforeUsername() throws Exception {
+            String taken = SocialFixture.username(f.member());
+            UUID pending = p.media(me, "PENDING", NOW.plus(Duration.ofDays(1)));
+            List<String> before = snapshot();
+
+            unchanged(patch("{\"username\":\"" + taken + "\",\"photoId\":\"" + UUID.randomUUID() + "\"}"), 400, "VALIDATION_FAILED", before);
+            unchanged(patch("{\"username\":\"" + taken + "\",\"photoId\":\"" + pending + "\"}"), 409, "MEDIA_NOT_READY", before);
+        }
     }
 
     @Nested
