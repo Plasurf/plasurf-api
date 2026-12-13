@@ -3,16 +3,12 @@ package com.plasurf.api.auth.service;
 import com.plasurf.api.auth.dto.EmailChallengeResponse;
 import com.plasurf.api.auth.entity.Account;
 import com.plasurf.api.auth.entity.EmailVerification;
-import com.plasurf.api.auth.entity.MemberSession;
 import com.plasurf.api.auth.entity.VerificationCode;
 import com.plasurf.api.auth.repository.AccountRepository;
 import com.plasurf.api.auth.repository.EmailVerificationRepository;
-import com.plasurf.api.auth.repository.MemberSessionRepository;
 import com.plasurf.api.common.error.ApiException;
 import com.plasurf.api.common.error.ErrorCode;
-import com.plasurf.api.common.web.MemberLocks;
 import com.plasurf.api.common.web.MemberPrincipal;
-import com.plasurf.api.common.web.MemberPrincipalResolver;
 import com.plasurf.api.infra.mail.EmailCodeDelivery;
 import com.plasurf.api.infra.mail.EmailCodePurpose;
 import com.plasurf.api.profile.entity.Profile;
@@ -21,7 +17,6 @@ import com.plasurf.api.profile.repository.ProfileRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -37,9 +32,7 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class ProfileDeletionChallengeService {
 
-    private final MemberLocks memberLocks;
-    private final MemberPrincipalResolver memberPrincipalResolver;
-    private final MemberSessionRepository memberSessionRepository;
+    private final MemberSessionGuard memberSessionGuard;
     private final AccountRepository accountRepository;
     private final ProfileRepository profileRepository;
     private final EmailVerificationRepository emailVerificationRepository;
@@ -83,26 +76,18 @@ public class ProfileDeletionChallengeService {
     }
 
     /**
-     * 계정 행과 세션 행을 차례로 잠그고 세션, 계정, 대상 프로필을 다시 확인한다.
-     * 계정 행: 같은 계정의 발송을 한 줄로 세워 한도를 지킨다. 프로필 삭제와 계정 파기도 계정 행을 먼저 잠그므로(design/data-model.md media)
-     *   대상 프로필은 따로 잠그지 않아도 커밋까지 상태가 바뀌지 않는다.
-     * 세션 행: 로그아웃과 갱신은 세션과 갱신 토큰만 잠그고 계정 행을 기다리지 않아 서로 기다리는 고리가 생기지 않는다.
+     * 프로필 삭제와 계정 파기도 계정 행을 먼저 잠그므로(design/data-model.md media) 대상 프로필은 따로 잠그지 않아도 커밋까지 상태가 바뀌지 않는다.
      *
-     * @return 잠금을 모두 얻은 뒤의 시각. 먼저 읽으면 기다리는 동안 만료된 세션이 옛 시각으로 통과한다
+     * @return 잠금을 모두 얻은 뒤의 시각
      */
     private Instant lockUsable(MemberPrincipal member, UUID profileId) {
-        memberLocks.lockAccount(member.accountId());
-        Optional<MemberSession> session = memberSessionRepository.findByIdForUpdate(member.sessionId());
-        Instant now = clock.instant();
-        session.filter(found -> found.getAccountId().equals(member.accountId()) && found.isUsableAt(now))
-                .orElseThrow(() -> new ApiException(ErrorCode.SESSION_UNAVAILABLE));
-        memberPrincipalResolver.recheck(member);
+        memberSessionGuard.lock(member);
         Profile target = profileRepository.findById(profileId)
                 .filter(found -> found.getAccountId().equals(member.accountId()))
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
         if (target.getStatus() != ProfileStatus.ACTIVE) {
             throw new ApiException(ErrorCode.PROFILE_UNAVAILABLE);
         }
-        return now;
+        return clock.instant();
     }
 }
