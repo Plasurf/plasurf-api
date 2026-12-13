@@ -120,6 +120,8 @@ class ProfileConnectionsControllerTest {
         f.block(blocking, me);
         f.restrict(restricted, null);
         f.restrict(ended, NOW.minusSeconds(1));
+        // 열람자 자신은 노출 제한 중이어도 상대의 목록과 수에 들어간다.
+        f.restrict(me, null);
         f.deleteProfile(deleted);
 
         List<UUID> listed = ids(me, target, direction);

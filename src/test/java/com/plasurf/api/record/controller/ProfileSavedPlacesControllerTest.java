@@ -87,6 +87,8 @@ class ProfileSavedPlacesControllerTest {
         UUID stranger = f.member();
         UUID follower = f.member();
         f.follow(follower, target, false);
+        // 대상이 맞팔로우만 하고 친한 친구로 지정하지 않으면 친한 친구 공개는 안 열린다.
+        f.follow(target, follower, false);
         // 열람자가 대상을 친한 친구로 지정한 것은 대상의 기록을 열지 않는다.
         f.follow(me, target, true);
         UUID friend = f.member();
