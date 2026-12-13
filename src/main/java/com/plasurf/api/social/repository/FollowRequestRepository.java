@@ -88,6 +88,10 @@ public class FollowRequestRepository {
     private static final String ORDER = "ORDER BY r.created_at DESC, r.id DESC LIMIT :limit";
 
     private static final RowMapper<FollowRequestEntry> ENTRY = FollowRequestRepository::mapEntry;
+    /** 지울 행이라 FOR UPDATE다. 순서는 APPROVE_ALL과 같은 ID 오름차순이다. */
+    private static final String LOCK_ALL_OF = "SELECT id FROM follow_requests WHERE requester_profile_id = :profile OR target_profile_id = :profile "
+            + "ORDER BY id FOR UPDATE";
+    private static final String DELETE_ALL_OF = "DELETE FROM follow_requests WHERE requester_profile_id = :profile OR target_profile_id = :profile";
 
     private final NamedParameterJdbcTemplate jdbc;
 
@@ -130,6 +134,16 @@ public class FollowRequestRepository {
     /** 전제조건: 받는 프로필 행을 잠갔다. 잠그지 않으면 승인하는 사이 새 대기 요청이 들어와 공개 프로필에 남는다. */
     public void approveAllPending(UUID targetId, Instant now) {
         jdbc.update(APPROVE_ALL, Map.of("target", targetId, "now", utc(now)));
+    }
+
+    /** 보내거나 받은 요청을 끝난 것까지 모두 잠근다. 전제조건: 프로필 행을 잠가 새 요청이 생기지 않는다. */
+    public void lockAllOf(UUID profileId) {
+        jdbc.queryForList(LOCK_ALL_OF, Map.of("profile", profileId), UUID.class);
+    }
+
+    /** 전제조건: lockAllOf로 잠갔고, 이 요청을 가리키는 알림을 먼저 지웠다(외래 키). */
+    public void deleteAllOf(UUID profileId) {
+        jdbc.update(DELETE_ALL_OF, Map.of("profile", profileId));
     }
 
     public FollowRequestEntry findEntry(UUID id) {

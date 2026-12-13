@@ -89,6 +89,11 @@ public interface EmailVerificationRepository extends JpaRepository<EmailVerifica
     @Query("select v from EmailVerification v where v.id = :id and v.purpose = 'SIGNUP' and v.targetId = :signupSessionId")
     Optional<EmailVerification> lockForSignup(UUID id, UUID signupSessionId);
 
+    /** 이 프로필과 시작 세션의 코드 행만 FOR UPDATE로 잠근다. 다른 프로필이나 세션의 코드는 없는 코드와 같다(lockForSignup과 같은 이유). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select v from EmailVerification v where v.id = :id and v.purpose = 'PROFILE_DELETE' and v.targetId = :profileId and v.sessionId = :sessionId")
+    Optional<EmailVerification> lockForProfileDeletion(UUID id, UUID profileId, UUID sessionId);
+
     /**
      * 정규화 이메일로 등록된 계정이 있는가. accounts는 계정 엔티티 없이 읽기만 한다.
      * lower(email)로 비교하는 이유: 고유 인덱스 uq_accounts_email이 lower(email)이라 이 인덱스를 쓰고, 고유 판정과 같은 기준이 된다.

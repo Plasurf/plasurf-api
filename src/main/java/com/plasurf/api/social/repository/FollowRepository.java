@@ -44,6 +44,11 @@ public class FollowRepository {
             + "WHERE f.follower_profile_id = :viewer AND f.close_friend_at IS NOT NULL "
             + "AND " + VisibleProfileSql.visibleTo(":viewer", "p.id");
 
+    /** 서로 관계가 있는 두 프로필을 동시에 지우면 같은 행들을 지운다. 정해진 순서로 먼저 잠가 교착되지 않게 한다. */
+    private static final String DELETE_ALL_OF = "WITH l AS (SELECT follower_profile_id, followed_profile_id FROM follows "
+            + "WHERE follower_profile_id = ? OR followed_profile_id = ? ORDER BY follower_profile_id, followed_profile_id FOR UPDATE) "
+            + "DELETE FROM follows t USING l WHERE t.follower_profile_id = l.follower_profile_id AND t.followed_profile_id = l.followed_profile_id";
+
     private final JdbcTemplate jdbc;
     private final NamedParameterJdbcTemplate namedJdbc;
 
@@ -94,5 +99,10 @@ public class FollowRepository {
      */
     public List<ListedProfile> findCloseFriends(UUID viewerId, SortKey after, int fetchSize) {
         return ListedProfileSql.findPage(namedJdbc, CLOSE_FRIENDS, "f.close_friend_at", viewerId, after, fetchSize);
+    }
+
+    /** 프로필 삭제. 두 방향의 팔로우와 친한 친구 지정을 모두 지운다. */
+    public void deleteAllOf(UUID profileId) {
+        jdbc.update(DELETE_ALL_OF, profileId, profileId);
     }
 }

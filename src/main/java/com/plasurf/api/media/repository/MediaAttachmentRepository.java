@@ -38,6 +38,12 @@ public class MediaAttachmentRepository {
     /** 회원 파일은 소유 프로필을 기록한다. 계정 파기 작업과는 무관하게 등록한다(data-model media_deletion_jobs). */
     private static final String QUEUE_DELETION = "INSERT INTO media_deletion_jobs (id, owner_profile_id, object_key, status, attempt_count, "
             + "created_at, updated_at) VALUES (uuidv7(), :owner, :key, 'QUEUED', 0, :now, :now)";
+    private static final String LOCK_READY_OF = "SELECT id FROM media WHERE owner_profile_id = :owner AND status = 'READY' ORDER BY id FOR NO KEY UPDATE";
+    /** MARK_DELETING과 QUEUE_DELETION을 한 문장으로 한다. 프로필 하나의 이미지 전체라 한 장씩 하면 왕복이 장수의 두 배가 된다. */
+    private static final String DELETE_ALL_READY_OF = "WITH deleting AS (UPDATE media SET status = 'DELETING', updated_at = :now "
+            + "WHERE owner_profile_id = :owner AND status = 'READY' RETURNING owner_profile_id, storage_key) "
+            + "INSERT INTO media_deletion_jobs (id, owner_profile_id, object_key, status, attempt_count, created_at, updated_at) "
+            + "SELECT uuidv7(), owner_profile_id, storage_key, 'QUEUED', 0, :now, :now FROM deleting";
 
     private final NamedParameterJdbcTemplate jdbc;
 
@@ -63,6 +69,19 @@ public class MediaAttachmentRepository {
     /** 전제조건: lock으로 잠근 행이고, 이 트랜잭션의 연결 변경을 이미 반영했다. */
     public boolean referenced(UUID mediaId) {
         return Boolean.TRUE.equals(jdbc.queryForObject(REFERENCED, Map.of("id", mediaId), Boolean.class));
+    }
+
+    /** 프로필의 READY 이미지를 미첨부까지 모두 잠근다(ID 오름차순). */
+    public void lockReadyOf(UUID ownerProfileId) {
+        jdbc.queryForList(LOCK_READY_OF, Map.of("owner", ownerProfileId), UUID.class);
+    }
+
+    /**
+     * 프로필 삭제. READY 이미지를 모두 DELETING으로 바꾸고 파일 삭제 작업을 등록한다. 변환이 끝나지 않은 이미지는 업로드 정리 기한에 따라 지운다.
+     * 전제조건: lockReadyOf로 잠갔고, 프로필 사진과 기록, 게시글의 연결을 모두 지웠다. 근거: design/data-lifecycle.md "프로필 삭제"
+     */
+    public void markAllDeletingOf(UUID ownerProfileId, Instant now) {
+        jdbc.update(DELETE_ALL_READY_OF, Map.of("owner", ownerProfileId, "now", now.atOffset(ZoneOffset.UTC)));
     }
 
     /**

@@ -84,7 +84,7 @@ public class FollowRequestService implements PendingFollowRequests {
                 notificationRepository.add(request.requesterId(), request.targetId(), NotificationKind.FOLLOW_REQUEST_APPROVED, requestId, now);
             }
         } else {
-            // 갱신 0건: 이미 끝난 요청이다. 행이 사라졌다면(지금은 요청 행을 지우는 경로가 없다) 없는 요청과 같은 404로 답한다.
+            // 갱신 0건: 이미 끝난 요청이다. 행이 사라졌다면(프로필 삭제) 없는 요청과 같은 404로 답한다.
             followRequestRepository.find(requestId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND)).requireResolvedAs(decision);
         }
         return FollowRequestResponse.from(followRequestRepository.findEntry(requestId));
