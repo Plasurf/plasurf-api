@@ -11,7 +11,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  */
 public final class HeldLock implements AutoCloseable {
 
-    private static final String PREPARE = "SET lock_timeout = '5s'";
+    private static final String PREPARE = "SET LOCAL lock_timeout = '5s'";
     /**
      * 한 행을 여러 요청이 기다리면 둘째부터는 잠금을 쥔 연결이 아니라 앞선 대기자에 막힌 것으로 나온다.
      * 그래서 이 연결에 직접 막힌 연결에서 시작해 그 연결들에 막힌 것까지 센다. 관계없는 잠금 대기는 세지 않는다.
