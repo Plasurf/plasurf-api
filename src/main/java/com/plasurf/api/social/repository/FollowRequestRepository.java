@@ -49,6 +49,23 @@ public class FollowRequestRepository {
     private static final String CANCEL_BETWEEN = "UPDATE follow_requests SET status = 'CANCELED', resolved_at = :now WHERE status = 'PENDING' "
             + "AND ((requester_profile_id = :first AND target_profile_id = :second) OR (requester_profile_id = :second AND target_profile_id = :first))";
 
+    /**
+     * 받은 대기 요청을 모두 승인하고, 요청마다 팔로우와 요청자의 승인 알림을 만든다. 요청 행은 ID 순서로 잠근다(data-model media의 프로필 수정).
+     * 한 문장으로 쓴 이유: 대기 요청이 많아도 왕복이 한 번이고, 승인한 바로 그 행에서만 팔로우와 알림이 나온다.
+     * 차단 조건은 방어용이다. 차단하면 같은 프로필 잠금 아래에서 대기 요청을 끝내므로 겹치지 않지만, 승인은 잠근 뒤 다시 확인한다(data-model
+     * "follow_requests"). 요청자의 탈퇴 예약과 노출 제한은 보지 않는다(design/api/profiles.md "내 프로필 수정").
+     */
+    private static final String APPROVE_ALL = "WITH pending AS (SELECT r.id FROM follow_requests r WHERE r.target_profile_id = :target "
+            + "AND r.status = 'PENDING' AND NOT EXISTS (SELECT 1 FROM profile_blocks b "
+            + "WHERE (b.blocker_profile_id = r.target_profile_id AND b.blocked_profile_id = r.requester_profile_id) "
+            + "OR (b.blocker_profile_id = r.requester_profile_id AND b.blocked_profile_id = r.target_profile_id)) "
+            + "ORDER BY r.id FOR NO KEY UPDATE OF r), "
+            + "approved AS (UPDATE follow_requests r SET status = 'APPROVED', resolved_at = :now FROM pending WHERE r.id = pending.id "
+            + "RETURNING r.id, r.requester_profile_id, r.target_profile_id), "
+            + "followed AS (INSERT INTO follows (follower_profile_id, followed_profile_id, created_at) "
+            + "SELECT requester_profile_id, target_profile_id, :now FROM approved ON CONFLICT (follower_profile_id, followed_profile_id) DO NOTHING) "
+            + "INSERT INTO notifications (id, recipient_profile_id, actor_profile_id, kind, follow_request_id, created_at) "
+            + "SELECT uuidv7(), requester_profile_id, target_profile_id, 'FOLLOW_REQUEST_APPROVED', id, :now FROM approved";
     private static final String SELECT_ENTRY = "SELECT r.id, r.status, r.created_at, "
             + "f.id AS from_id, f.username AS from_username, f.nickname AS from_nickname, f.photo_media_id AS from_photo_media_id, "
             + "t.id AS to_id, t.username AS to_username, t.nickname AS to_nickname, t.photo_media_id AS to_photo_media_id "
@@ -108,6 +125,11 @@ public class FollowRequestRepository {
     /** 두 프로필 사이의 대기 요청을 방향과 관계없이 CANCELED와 끝난 시각으로 바꾼다. */
     public void cancelPendingBetween(UUID first, UUID second, Instant now) {
         jdbc.update(CANCEL_BETWEEN, Map.of("first", first, "second", second, "now", utc(now)));
+    }
+
+    /** 전제조건: 받는 프로필 행을 잠갔다. 잠그지 않으면 승인하는 사이 새 대기 요청이 들어와 공개 프로필에 남는다. */
+    public void approveAllPending(UUID targetId, Instant now) {
+        jdbc.update(APPROVE_ALL, Map.of("target", targetId, "now", utc(now)));
     }
 
     public FollowRequestEntry findEntry(UUID id) {
