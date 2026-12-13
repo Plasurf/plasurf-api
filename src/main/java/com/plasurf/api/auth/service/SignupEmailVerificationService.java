@@ -45,16 +45,9 @@ public class SignupEmailVerificationService {
         if (!session.isUsableAt(now)) {
             throw new ApiException(ErrorCode.SIGNUP_SESSION_UNAVAILABLE);
         }
-        if (!verification.isAwaitingVerificationAt(now)) {
-            throw new ApiException(ErrorCode.EMAIL_CHALLENGE_UNAVAILABLE);
-        }
-        if (!verification.matches(digester.digest(new VerificationCode(code)))) {
-            verification.recordFailedAttempt();
-            // 근거: plasurf-docs design/api/authentication.md "가입 인증 코드 확인" 처리 조건.
-            //   10번째로 틀리면 더 입력할 수 없으므로 400 대신 409로 새 코드를 요청하게 한다.
-            throw new ApiException(verification.isAwaitingVerificationAt(now)
-                    ? ErrorCode.EMAIL_CODE_INVALID : ErrorCode.EMAIL_CHALLENGE_UNAVAILABLE);
-        }
+        verification.submit(digester.digest(new VerificationCode(code)), now).ifPresent(rejection -> {
+            throw new ApiException(rejection);
+        });
         if (emailVerificationRepository.existsAccountWithEmail(verification.getEmail())) {
             verification.invalidate(now);
             throw new ApiException(ErrorCode.SIGNUP_EMAIL_IN_USE);

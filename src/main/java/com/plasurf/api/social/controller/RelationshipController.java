@@ -43,7 +43,7 @@ public class RelationshipController {
     public ResponseEntity<FollowResultResponse> follow(MemberPrincipal member, @PathVariable UUID profileId) {
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, CacheHeaders.PRIVATE_NO_STORE)
-                .body(followService.follow(member.profileId(), profileId));
+                .body(followService.follow(member, profileId));
     }
 
     @DeleteMapping(ApiPaths.V1 + "/me/follows/{profileId}")

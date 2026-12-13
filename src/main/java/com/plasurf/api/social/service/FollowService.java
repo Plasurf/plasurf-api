@@ -1,6 +1,8 @@
 package com.plasurf.api.social.service;
 
 import com.plasurf.api.common.error.ApiException;
+import com.plasurf.api.common.web.MemberPrincipal;
+import com.plasurf.api.common.web.MemberPrincipalResolver;
 import com.plasurf.api.social.dto.FollowResultResponse;
 import com.plasurf.api.social.dto.ProfileRelationshipResponse;
 import com.plasurf.api.social.entity.NotificationKind;
@@ -26,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class FollowService {
 
+    private final MemberPrincipalResolver memberPrincipalResolver;
     private final RelationshipTargets relationshipTargets;
     private final FollowRepository followRepository;
     private final FollowRequestRepository followRequestRepository;
@@ -48,12 +51,16 @@ public class FollowService {
      * 그래서 같은 두 프로필의 팔로우, 승인, 차단, 공개 설정 변경이 한 번에 하나씩 지나간다. 잠금이 없어도 중복 행은 고유 제약
      * (follows 기본키, uq_follow_requests_pending)과 ON CONFLICT가 막고 알림은 새로 만든 쪽만 만든다.
      *
-     * @throws ApiException 403 FORBIDDEN(자기 자신, 어느 방향이든 차단), 404 NOT_FOUND(없거나 숨김)
+     * @throws ApiException 403 FORBIDDEN(자기 자신, 어느 방향이든 차단), 401 SESSION_UNAVAILABLE, 409 PROFILE_UNAVAILABLE(잠근 뒤 다시 확인),
+     *         404 NOT_FOUND(없거나 숨김)
      */
     @Transactional
-    public FollowResultResponse follow(UUID viewerId, UUID targetId) {
+    public FollowResultResponse follow(MemberPrincipal member, UUID targetId) {
+        UUID viewerId = member.profileId();
         Relationship.rejectSelf(viewerId, targetId);
         followRepository.lockPair(viewerId, targetId);
+        // 행위자의 프로필 삭제를 기다렸을 수 있다. 다시 보지 않으면 지운 프로필의 관계를 새로 만든다.
+        memberPrincipalResolver.recheck(member);
         Relationship relationship = relationshipTargets.reachable(viewerId, targetId);
         relationship.requireNotBlocked();
         if (relationship.following()) {

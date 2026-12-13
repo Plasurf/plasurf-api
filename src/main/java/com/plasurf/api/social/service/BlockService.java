@@ -6,6 +6,8 @@ import com.plasurf.api.common.page.CursorCodec;
 import com.plasurf.api.common.page.CursorPage;
 import com.plasurf.api.common.page.CursorScope;
 import com.plasurf.api.common.page.PageLimit;
+import com.plasurf.api.common.web.MemberPrincipal;
+import com.plasurf.api.common.web.MemberPrincipalResolver;
 import com.plasurf.api.profile.dto.ProfilePageResponse;
 import com.plasurf.api.social.entity.ListedProfile;
 import com.plasurf.api.social.entity.ListedProfile.SortKey;
@@ -32,6 +34,7 @@ public class BlockService {
     /** 커서의 경로 구분값. 조회 조건이 없어 경로와 접근 주체만 대조한다. */
     static final String ROUTE = "GET /me/blocks";
 
+    private final MemberPrincipalResolver memberPrincipalResolver;
     private final RelationshipTargets relationshipTargets;
     private final BlockRepository blockRepository;
     private final FollowRepository followRepository;
@@ -57,12 +60,15 @@ public class BlockService {
      * 팔로우 시작, 요청 결정과 같은 순서로 두 프로필을 먼저 잠근다(data-model "profile_blocks"). 잠그지 않으면 차단 전에 관계를 읽은
      * 팔로우나 승인이 차단 뒤에 관계를 만들어 차단 관계에 팔로우나 대기 요청이 남을 수 있다.
      *
-     * @throws ApiException 403 FORBIDDEN(자기 자신), 404 NOT_FOUND(없거나 숨김)
+     * @throws ApiException 403 FORBIDDEN(자기 자신), 401 SESSION_UNAVAILABLE, 409 PROFILE_UNAVAILABLE(잠근 뒤 다시 확인), 404 NOT_FOUND(없거나 숨김)
      */
     @Transactional
-    public void block(UUID viewerId, UUID targetId) {
+    public void block(MemberPrincipal member, UUID targetId) {
+        UUID viewerId = member.profileId();
         Relationship.rejectSelf(viewerId, targetId);
         followRepository.lockPair(viewerId, targetId);
+        // 행위자의 프로필 삭제를 기다렸을 수 있다. 다시 보지 않으면 지운 프로필의 관계를 새로 만든다.
+        memberPrincipalResolver.recheck(member);
         relationshipTargets.reachable(viewerId, targetId);
         Instant now = clock.instant();
         blockRepository.insert(viewerId, targetId, now);

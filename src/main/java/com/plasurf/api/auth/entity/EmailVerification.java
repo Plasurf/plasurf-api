@@ -1,5 +1,6 @@
 package com.plasurf.api.auth.entity;
 
+import com.plasurf.api.common.error.ErrorCode;
 import com.plasurf.api.infra.mail.EmailSendResult;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -201,6 +202,23 @@ public class EmailVerification {
     /** 제출한 코드의 다이제스트와 비교한다. 이유: 일반 equals는 앞에서부터 다른 바이트에서 멈춰 걸린 시간으로 값을 추측할 수 있다. */
     public boolean matches(byte[] submittedDigest) {
         return MessageDigest.isEqual(secretDigest, submittedDigest);
+    }
+
+    /**
+     * 제출한 코드를 확인한다. 틀린 값이면 실패 횟수를 늘린다. 값을 돌려주는 이유: 거절해도 늘린 횟수는 커밋해야 해서 예외로 알리지 않는다.
+     * 근거: design/api/README.md "이메일 코드 오류". 10번째로 틀리면 더 입력할 수 없으므로 400 대신 409로 새 코드를 요청하게 한다.
+     *
+     * @return 거절 이유. 맞으면 빈 값
+     */
+    public Optional<ErrorCode> submit(byte[] submittedDigest, Instant now) {
+        if (!isAwaitingVerificationAt(now)) {
+            return Optional.of(ErrorCode.EMAIL_CHALLENGE_UNAVAILABLE);
+        }
+        if (matches(submittedDigest)) {
+            return Optional.empty();
+        }
+        recordFailedAttempt();
+        return Optional.of(isAwaitingVerificationAt(now) ? ErrorCode.EMAIL_CODE_INVALID : ErrorCode.EMAIL_CHALLENGE_UNAVAILABLE);
     }
 
     public void recordFailedAttempt() {

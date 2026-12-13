@@ -42,7 +42,7 @@ public class BlocksController {
 
     @PutMapping(ApiPaths.V1 + "/me/blocks/{profileId}")
     public ResponseEntity<Void> block(MemberPrincipal member, @PathVariable UUID profileId) {
-        blockService.block(member.profileId(), profileId);
+        blockService.block(member, profileId);
         return noContent();
     }
 
