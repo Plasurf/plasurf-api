@@ -505,6 +505,24 @@ class ProfileDeletionChallengeTest {
             f.assertError(send(session, target), 429, "EMAIL_CHALLENGE_RATE_LIMITED");
         }
 
+        /** 기준: design/authentication.md "이메일 확인과 발송" 1 (접수 뒤 활성화에 실패한 건도 집계 구간 안이면 센다) */
+        @Test
+        @DisplayName("접수 뒤 활성화에 실패한 건도 세어, 그 건이 다섯 번째면 다음 요청은 보내지 않고 429")
+        void countsFailedActivation() throws Exception {
+            for (int i = 1; i <= 4; i++) {
+                challengeId(send(session, target));
+            }
+            // 등록과 결과 기록은 그대로 하고 활성화만 실패시킨다. 다음 요청은 다시 정상으로 부른다.
+            doCallRealMethod().doCallRealMethod().doThrow(new CannotCreateTransactionException("DB 연결 실패 흉내")).doCallRealMethod()
+                    .when(transaction).execute(any());
+            f.assertError(send(session, target), 503, "EMAIL_CHALLENGE_DELIVERY_UNAVAILABLE");
+
+            f.assertError(send(session, target), 429, "EMAIL_CHALLENGE_RATE_LIMITED");
+
+            assertThat(sender.sent).hasSize(5);
+            assertThat(rowCount()).isEqualTo(5);
+        }
+
         /**
          * 세 요청을 계정 행 앞에 모두 세웠다가 한꺼번에 푼다. 아래의 8개 동시 요청만으로는 계정 잠금이 없어도 겹치지 않아 통과할 수 있다
          * (잠금을 지우고 확인, 2026-12-13).
