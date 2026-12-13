@@ -44,7 +44,7 @@ public record UsernameQuery(Username username) {
 
         /** 커서는 조작할 수 있어 저장된 사용자명일 수 없는 값을 거절한다(400 INVALID_CURSOR). */
         public SortKey {
-            if (username != null && !new Username(username).canStartUsername()) {
+            if (username != null && !new Username(username).isWellFormed()) {
                 throw new IllegalArgumentException("커서의 사용자명 형식이 아니다");
             }
         }

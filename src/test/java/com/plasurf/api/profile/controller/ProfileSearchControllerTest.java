@@ -158,7 +158,7 @@ class ProfileSearchControllerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"other", "viewer", "forged"})
+    @ValueSource(strings = {"other", "viewer", "nul", "empty", "tooLong"})
     @DisplayName("다른 검색어나 프로필의 커서, 사용자명일 수 없는 값을 담은 커서는 400 INVALID_CURSOR다")
     void bindsCursor(String change) throws Exception {
         named("koh");
@@ -170,7 +170,12 @@ class ProfileSearchControllerTest {
             case "viewer" -> f.send("GET", "/profiles?q=koh&cursor=" + cursor, f.bearer(f.member()), null);
             default -> {
                 String json = new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8);
-                String forged = json.replace("\"username\":\"koh\"", "\"username\":\"koh\\u0000\"");
+                String username = switch (change) {
+                    case "nul" -> "koh\\u0000";
+                    case "empty" -> "";
+                    default -> "k".repeat(31);
+                };
+                String forged = json.replace("\"username\":\"koh\"", "\"username\":\"" + username + "\"");
                 assertThat(forged).isNotEqualTo(json);
                 yield get("?q=koh&cursor=" + Base64.getUrlEncoder().withoutPadding().encodeToString(forged.getBytes(StandardCharsets.UTF_8)));
             }
