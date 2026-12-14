@@ -24,8 +24,9 @@ import org.springframework.stereotype.Repository;
 @RequiredArgsConstructor
 public class PlaceMapQuery {
 
-    private static final String IN_AREA = "SELECT pl.id FROM places pl "
-            + "WHERE pl.latitude BETWEEN :south AND :north AND pl.longitude BETWEEN :west AND :east";
+    /** 경계 위를 포함한 지도 영역 조건. 지도 하이라이트도 같이 쓴다. places 별칭은 pl, 파라미터는 :south, :west, :north, :east다. */
+    public static final String WITHIN_AREA = "pl.latitude BETWEEN :south AND :north AND pl.longitude BETWEEN :west AND :east";
+    private static final String IN_AREA = "SELECT pl.id FROM places pl WHERE " + WITHIN_AREA;
     private static final String NEAREST_FIRST = " ORDER BY power(pl.latitude - :centerLatitude, 2) "
             + "+ power((pl.longitude - :centerLongitude) * cos(radians(:centerLatitude)), 2), pl.id LIMIT :limit";
 
