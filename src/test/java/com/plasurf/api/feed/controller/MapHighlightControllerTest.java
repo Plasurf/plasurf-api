@@ -111,6 +111,8 @@ class MapHighlightControllerTest {
         UUID shared = places.place("두 리뷰");
         reviewed(friend, shared, NOW.minus(Duration.ofHours(3)), "PUBLIC");
         UUID latest = reviewed(other, shared, NOW.minus(Duration.ofHours(2)), "PUBLIC");
+        // 더 최근이지만 볼 수 없는 리뷰. 장소마다 하나를 먼저 고른 뒤 열람을 확인하면 이 장소가 통째로 빠진다.
+        reviewed(followed(me, social.member()), shared, NOW.minus(Duration.ofHours(1)), "PRIVATE");
         reviewed(friend, places.place("경계"), WEEK_AGO, "PUBLIC");
         reviewed(friend, places.place("기간 밖"), TOO_OLD, "PUBLIC");
         reviewed(friend, places.place("미래"), NOW.plusSeconds(1), "PUBLIC");
