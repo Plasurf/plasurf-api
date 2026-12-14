@@ -30,7 +30,7 @@ public final class PlaceFixture {
 
     // ---- 공용 장소
 
-    UUID category(String code, String name, String icon, int sortOrder, boolean active) {
+    public UUID category(String code, String name, String icon, int sortOrder, boolean active) {
         UUID id = UUID.randomUUID();
         owner.update("INSERT INTO place_categories (id, code, name, icon_code, sort_order, active, created_at, updated_at) "
                 + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", id, code, name, icon, sortOrder, active, ts(NOW), ts(NOW));
@@ -61,7 +61,13 @@ public final class PlaceFixture {
         return id;
     }
 
-    void assignCategory(UUID place, UUID category, boolean primary) {
+    /** 좌표를 바꾼다. place()가 만드는 좌표는 모두 (37.5, 127.0)이다. */
+    public UUID moveTo(UUID place, double latitude, double longitude) {
+        owner.update("UPDATE places SET latitude = ?, longitude = ? WHERE id = ?", latitude, longitude, place);
+        return place;
+    }
+
+    public void assignCategory(UUID place, UUID category, boolean primary) {
         owner.update("INSERT INTO place_category_assignments (place_id, category_id, is_primary) VALUES (?, ?, ?)", place, category, primary);
     }
 
@@ -69,7 +75,7 @@ public final class PlaceFixture {
         owner.update("INSERT INTO place_label_assignments (place_id, label_id) VALUES (?, ?)", place, label);
     }
 
-    void photo(UUID place, int position, String storageKey) {
+    public void photo(UUID place, int position, String storageKey) {
         owner.update("INSERT INTO place_photos (id, place_id, position, storage_key, created_at) VALUES (?, ?, ?, ?, ?)",
                 UUID.randomUUID(), place, position, storageKey, ts(NOW));
     }

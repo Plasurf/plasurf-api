@@ -28,20 +28,34 @@ import org.springframework.stereotype.Repository;
 @RequiredArgsConstructor
 public class PlaceSummaryQuery {
 
-    private static final String SQL = "SELECT pl.id, pl.name, pl.road_address, pl.lot_address, pl.sido, pl.sigungu, pl.eupmyeondong, "
-            + "pl.latitude, pl.longitude, pl.business_status, c.code AS category_code, c.name AS category_name, c.icon_code, "
-            + "(SELECT ph.storage_key FROM place_photos ph WHERE ph.place_id = pl.id ORDER BY ph.position LIMIT 1) AS photo_key, "
-            + "mine.saved_at IS NOT NULL AS saved_by_me, mine.status AS my_status, "
-            + "EXISTS (SELECT 1 FROM profile_places s JOIN follows sf ON sf.followed_profile_id = s.profile_id AND sf.follower_profile_id = :viewer "
+    /**
+     * 현재 프로필이 팔로우하고 볼 수 있는 저장이 있다. 바깥 쿼리의 places 별칭은 pl, 파라미터는 :viewer다.
+     * 지도의 scope=following도 이 조각으로 고른다. 그래서 그 결과의 savedByFollowing은 언제나 참이다.
+     */
+    static final String SAVED_BY_FOLLOWING = "EXISTS (SELECT 1 FROM profile_places s "
+            + "JOIN follows sf ON sf.followed_profile_id = s.profile_id AND sf.follower_profile_id = :viewer "
             + "WHERE s.place_id = pl.id AND s.saved_at IS NOT NULL AND "
-            + VisibleProfileSql.recordVisibleTo(":viewer", "s.profile_id", "s.visibility") + ") AS saved_by_following, "
+            + VisibleProfileSql.recordVisibleTo(":viewer", "s.profile_id", "s.visibility") + ")";
+
+    private static final String PLACE_COLUMNS = "SELECT pl.id, pl.name, pl.road_address, pl.lot_address, pl.sido, pl.sigungu, "
+            + "pl.eupmyeondong, pl.latitude, pl.longitude, pl.business_status, c.code AS category_code, c.name AS category_name, "
+            + "c.icon_code, (SELECT ph.storage_key FROM place_photos ph WHERE ph.place_id = pl.id ORDER BY ph.position LIMIT 1) AS photo_key, ";
+    private static final String PRIMARY_CATEGORY = "FROM places pl "
+            + "JOIN place_category_assignments pca ON pca.place_id = pl.id AND pca.is_primary "
+            + "JOIN place_categories c ON c.id = pca.category_id ";
+    private static final String SQL = PLACE_COLUMNS
+            + "mine.saved_at IS NOT NULL AS saved_by_me, mine.status AS my_status, "
+            + SAVED_BY_FOLLOWING + " AS saved_by_following, "
             + "(SELECT count(*) FROM profile_places s WHERE s.place_id = pl.id AND s.saved_at IS NOT NULL "
             + "AND (s.profile_id = :viewer OR " + VisibleProfileSql.recordVisibleTo(":viewer", "s.profile_id", "s.visibility") + ")) "
             + "AS saved_profile_count "
-            + "FROM places pl "
-            + "JOIN place_category_assignments pca ON pca.place_id = pl.id AND pca.is_primary "
-            + "JOIN place_categories c ON c.id = pca.category_id "
+            + PRIMARY_CATEGORY
             + "LEFT JOIN profile_places mine ON mine.place_id = pl.id AND mine.profile_id = :viewer "
+            + "WHERE pl.id IN (:ids)";
+    /** 비회원용. 회원 정보(저장, 팔로우)는 읽지 않고 그 열은 빈 값으로 채운다. */
+    private static final String PUBLIC_SQL = PLACE_COLUMNS
+            + "false AS saved_by_me, NULL::text AS my_status, false AS saved_by_following, 0 AS saved_profile_count "
+            + PRIMARY_CATEGORY
             + "WHERE pl.id IN (:ids)";
 
     private final NamedParameterJdbcTemplate jdbc;
@@ -52,6 +66,14 @@ public class PlaceSummaryQuery {
             return List.of();
         }
         return jdbc.query(SQL, Map.of("viewer", viewerProfileId, "ids", placeIds), PlaceSummaryQuery::map);
+    }
+
+    /** 비회원 목록용 공용 정보. 회원 표시 값은 채우지 않으므로 응답의 viewer는 null로 만든다(PlaceSummary.publicOf). */
+    public List<PlaceCard> findPublic(Collection<UUID> placeIds) {
+        if (placeIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.query(PUBLIC_SQL, Map.of("ids", placeIds), PlaceSummaryQuery::map);
     }
 
     private static PlaceCard map(ResultSet rs, int row) throws SQLException {

@@ -1,5 +1,6 @@
 package com.plasurf.api.record.repository;
 
+import com.plasurf.api.place.repository.PlaceNameSql;
 import com.plasurf.api.profile.repository.VisibleProfileSql;
 import com.plasurf.api.record.entity.MyPlaceRecord;
 import com.plasurf.api.record.entity.MyPlaceRecord.SortKey;
@@ -41,12 +42,6 @@ public class MyPlaceRecordQuery {
     private static final String SAVED = "pp.saved_at IS NOT NULL";
     /** 메모, 방문 상태, 대표 리뷰 중 하나라도 있다. 저장 해제 뒤 메모만 남은 기록도 여기 든다. */
     private static final String RECORDED = "(pp.memo IS NOT NULL OR pp.status <> 'NONE' OR pp.review_id IS NOT NULL)";
-    /**
-     * 장소명 부분 일치, 대소문자 무시. 검색어의 LIKE 특수문자는 escapeLike로 글자 그대로 찾게 한다.
-     * ESCAPE를 적는 이유: PostgreSQL 기본 이스케이프 문자도 역슬래시지만, 설정과 관계없이 escapeLike와 짝이 맞는 것을 드러낸다.
-     */
-    static final String NAME_MATCHES = "pl.name ILIKE '%' || :name || '%' ESCAPE '\\'";
-
     private final NamedParameterJdbcTemplate jdbc;
 
     /**
@@ -68,8 +63,8 @@ public class MyPlaceRecordQuery {
             params.put("visibility", filter.visibility().dbValue());
         }
         if (filter.placeName() != null) {
-            sql.append(" AND ").append(NAME_MATCHES);
-            params.put("name", escapeLike(filter.placeName()));
+            sql.append(" AND ").append(PlaceNameSql.NAME_MATCHES);
+            params.put("name", PlaceNameSql.escapeLike(filter.placeName()));
         }
         if (after != null) {
             sql.append(" AND (").append(sortColumn).append(", pp.place_id) < (:afterAt, :afterId)");
@@ -96,11 +91,6 @@ public class MyPlaceRecordQuery {
             case RECORDED -> RECORDED;
             case ALL -> "(" + SAVED + " OR " + RECORDED + ")";
         };
-    }
-
-    /** LIKE 패턴의 특수문자(%, _)와 이스케이프 문자(\)를 글자로 찾게 앞에 역슬래시를 붙인다. 역슬래시를 먼저 바꿔야 두 번 붙지 않는다. */
-    static String escapeLike(String value) {
-        return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
     private static MyPlaceRecord map(ResultSet rs, int row) throws SQLException {
