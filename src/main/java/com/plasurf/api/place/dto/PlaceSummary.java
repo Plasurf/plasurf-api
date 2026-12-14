@@ -6,12 +6,12 @@ import java.util.UUID;
 import java.util.function.Function;
 
 /**
- * 회원에게 주는 장소 요약. 근거: plasurf-docs design/api/openapi/member/components.yaml PlaceSummary, PlaceViewer,
+ * 장소 요약. 근거: plasurf-docs design/api/openapi/member/components.yaml PlaceSummary, PlaceViewer,
  *       common.yaml PlacePublicFields, Region, Position, PlaceCategory, PublicPhoto, design/api/places-and-records.md "장소 응답 형식"
  *
  * @param region 확인된 이름이 하나도 없으면 null. 확인되지 않은 단계는 null
  * @param photo 공용 사진이 없거나, 사진 주소를 만들 수단이 설정되지 않았으면 null(BaseUrlPlacePhotoUrls)
- * @param viewer 회원 응답이라 null이 아니다(비회원 목록이 생기면 null을 넣는다)
+ * @param viewer 비회원이면 null
  */
 public record PlaceSummary(UUID id, String name, String roadAddress, String lotAddress, Region region, Position position,
         Category primaryCategory, String businessStatus, Photo photo, Viewer viewer) {
@@ -24,6 +24,13 @@ public record PlaceSummary(UUID id, String name, String roadAddress, String lotA
                 businessStatus(card.businessStatus()),
                 Optional.ofNullable(card.photoStorageKey()).flatMap(photoUrl).map(Photo::new).orElse(null),
                 new Viewer(card.savedByMe(), card.savedByFollowing(), card.savedProfileCount(), visitStatus(card.visitStatus())));
+    }
+
+    /** 비회원 응답. viewer는 null이다. */
+    public static PlaceSummary publicOf(PlaceCard card, Function<String, Optional<String>> photoUrl) {
+        PlaceSummary summary = of(card, photoUrl);
+        return new PlaceSummary(summary.id(), summary.name(), summary.roadAddress(), summary.lotAddress(), summary.region(),
+                summary.position(), summary.primaryCategory(), summary.businessStatus(), summary.photo(), null);
     }
 
     /** DB 값을 응답 enum으로 바꾼다. 모르는 값은 스키마 위반이라 조용히 넘기지 않는다. */
