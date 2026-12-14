@@ -78,6 +78,7 @@ public class MediaAttachmentRepository {
 
     /**
      * 프로필 삭제. READY 이미지를 모두 DELETING으로 바꾸고 파일 삭제 작업을 등록한다. 변환이 끝나지 않은 이미지는 업로드 정리 기한에 따라 지운다.
+     * 잠근 뒤 READY가 된 이미지가 있으면 함께 바꾼다. 주의: 변환 worker가 이미지 행을 여러 개 함께 잠그게 되면 잠금 순서를 다시 확인한다.
      * 전제조건: lockReadyOf로 잠갔고, 프로필 사진과 기록, 게시글의 연결을 모두 지웠다. 근거: design/data-lifecycle.md "프로필 삭제"
      */
     public void markAllDeletingOf(UUID ownerProfileId, Instant now) {

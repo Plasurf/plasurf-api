@@ -82,8 +82,12 @@ public class ProfileDeletionService {
 
         relationshipRemovalService.lockRequests(profileId);
         profileRemovalService.holdOffRecords(profile);
+        relationshipRemovalService.deleteAll(profileId);
+        postWriteRepository.deleteAllOf(profileId);
+        placeRecordRepository.deleteAllOf(profileId);
         mediaAttachmentRepository.lockReadyOf(profileId);
-        // 위 잠금을 기다리는 동안 세션이나 코드가 만료됐을 수 있어 다시 본다. 저장할 시각도 잠금을 모두 얻은 뒤의 이 값이다.
+        // 위에서 다른 요청을 기다리는 동안 세션이나 코드가 만료됐을 수 있어 다시 본다. 만료됐으면 위에서 지운 것도 롤백된다.
+        // 기다릴 수 있는 문장은 모두 이 앞에 둔다. 저장할 시각도 이 값이다.
         Instant now = clock.instant();
         memberSessionGuard.requireUsable(session, now);
         if (!verification.isAwaitingVerificationAt(now)) {
@@ -92,9 +96,6 @@ public class ProfileDeletionService {
 
         verification.markVerified(now);
         verification.consume(now);
-        relationshipRemovalService.deleteAll(profileId);
-        postWriteRepository.deleteAllOf(profileId);
-        placeRecordRepository.deleteAllOf(profileId);
         profileRemovalService.delete(profile, now);
         mediaAttachmentRepository.markAllDeletingOf(profileId, now);
         // TODO(#73): 지운 프로필, 게시글, 대표 리뷰의 진행 중인 노출 제한을 같은 트랜잭션에서 종료한다(REVIEW.md E-04).

@@ -677,6 +677,24 @@ class ProfileDeletionTest {
             f.assertError(deletion.get(), 401, "SESSION_UNAVAILABLE");
         }
 
+        /** 관계를 지우는 문장도 행 잠금을 기다린다. 만료 확인이 그보다 앞이면 만료된 세션의 삭제가 커밋된다(PR #84 리뷰). */
+        @Test
+        @DisplayName("관계를 지우며 기다리는 동안 세션이 만료되면 401이고 이미 지운 것과 코드 소비를 모두 되돌린다")
+        void sessionExpiresWhileDeletingRelations() throws Exception {
+            fillAll();
+            jdbc.update("UPDATE member_sessions SET idle_expires_at = ? WHERE id = ?", ts(NOW.plusSeconds(300)), session);
+            Map<String, List<String>> before = everything();
+            Future<HttpResponse<String>> deletion;
+            try (HeldLock lock = HeldLock.on("SELECT 1 FROM profile_blocks FOR UPDATE")) {
+                deletion = pool.submit(() -> delete(target, challenge, CODE, null));
+                lock.awaitWaiters(1);
+                clock.set(NOW.plusSeconds(300));
+            }
+
+            f.assertError(deletion.get(), 401, "SESSION_UNAVAILABLE");
+            assertThat(everything()).isEqualTo(before);
+        }
+
         private String lockAccount() {
             return "SELECT id FROM accounts WHERE id = '" + account + "' FOR NO KEY UPDATE";
         }
