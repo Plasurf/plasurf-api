@@ -156,7 +156,7 @@ class MapHighlightControllerTest {
     }
 
     @Test
-    @DisplayName("hot은 볼 수 있는 저장이 5개 이상인 시군구 확인 장소다. 4개는 넣지 않는다")
+    @DisplayName("hot은 볼 수 있는 저장이 5개 이상인 시군구 확인 장소다. 4개, 폐업, 경계 밖은 넣지 않는다")
     void hotThreshold() throws Exception {
         UUID me = social.member();
         saved(4, region("넷"), NOW);
@@ -170,6 +170,11 @@ class MapHighlightControllerTest {
         UUID mine = region("내 저장 포함");
         saved(4, mine, NOW);
         save(me, mine, NOW, "PUBLIC");
+        UUID closed = region("폐업");
+        saved(5, closed, NOW);
+        owner.update("UPDATE places SET business_status = 'CLOSED', business_status_source = '테스트', business_status_verified_at = ? "
+                + "WHERE id = ?", ts(NOW), closed);
+        saved(5, places.moveTo(region("경계 밖"), 39, 127), NOW);
 
         JsonNode body = get(me);
 
