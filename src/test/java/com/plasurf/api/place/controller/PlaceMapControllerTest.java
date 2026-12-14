@@ -181,6 +181,7 @@ class PlaceMapControllerTest {
                 401, "AUTHENTICATION_REQUIRED");
         social.assertError(social.send("GET", "/places/map?" + AREA + "&scope=all&limit=0", null, null), 400, "VALIDATION_FAILED");
         social.assertError(social.send("GET", "/places/map?" + AREA, "Bearer broken", null), 401, "AUTHENTICATION_REQUIRED");
+        social.assertError(social.send("GET", "/places/map?" + AREA + "&scope=all", "Bearer broken", null), 401, "AUTHENTICATION_REQUIRED");
     }
 
     private UUID followed(UUID me, UUID other) {
