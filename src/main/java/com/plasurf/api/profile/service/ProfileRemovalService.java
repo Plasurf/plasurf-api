@@ -15,8 +15,8 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 프로필 삭제에서 프로필 행이 맡는 부분. 삭제 전체는 auth의 ProfileDeletionService가 묶고, 계정 행을 잠근 뒤 lock → holdOffRecords → delete
- * 순서로 부른다. 근거: plasurf-docs design/api/profiles.md "프로필 삭제", design/data-lifecycle.md "프로필 삭제", design/data-model.md profiles
+ * 프로필 삭제에서 프로필 행이 맡는 부분. 삭제 전체는 auth의 ProfileDeletionService가 묶고, 계정 행을 잠근 뒤
+ * lock → requireDeletable → holdOffRecords → delete 순서로 부른다. 근거: plasurf-docs design/api/profiles.md "프로필 삭제", design/data-lifecycle.md "프로필 삭제", design/data-model.md profiles
  */
 @Service
 @RequiredArgsConstructor
@@ -26,13 +26,23 @@ public class ProfileRemovalService {
     private final ProfileWriteRepository profileWriteRepository;
 
     /**
-     * 대상과 새 기본 프로필을 잠그고 지울 수 있는지 확인한다. 검사 순서는 문서를 따른다: 대상 → 마지막 활성 프로필 → 대체 프로필.
+     * 대상과 새 기본 프로필을 잠그기만 한다. 검사를 나눈 이유: 부르는 쪽이 잠금을 모두 얻은 뒤 세션부터 다시 확인해야 해서다.
      *
-     * @param replacementId 요청이 보낸 새 기본 프로필. 없으면 null. 기본이 아닌 프로필을 지울 때는 쓰지 않는다
+     * @param replacementId 요청이 보낸 새 기본 프로필. 없으면 null
+     * @return 잠근 이 계정의 프로필. requireDeletable에 넘긴다
+     */
+    public Map<UUID, DefaultCandidate> lock(UUID accountId, UUID profileId, UUID replacementId) {
+        return profileWriteRepository.lockForDeletion(accountId, profileId, replacementId);
+    }
+
+    /**
+     * 잠근 프로필을 지울 수 있는지 확인한다. 검사 순서는 문서를 따른다: 대상 → 마지막 활성 프로필 → 대체 프로필.
+     *
+     * @param locked lock이 돌려준 값
+     * @param replacementId lock에 넘긴 값. 기본이 아닌 프로필을 지울 때는 쓰지 않는다
      * @throws ApiException 404 NOT_FOUND(없거나 다른 계정 소유), 409 PROFILE_UNAVAILABLE(삭제됨), 409 LAST_PROFILE, 400 VALIDATION_FAILED(대체 프로필)
      */
-    public DeletableProfile lock(UUID accountId, UUID profileId, UUID replacementId) {
-        Map<UUID, DefaultCandidate> locked = profileWriteRepository.lockForDeletion(accountId, profileId, replacementId);
+    public DeletableProfile requireDeletable(Map<UUID, DefaultCandidate> locked, UUID accountId, UUID profileId, UUID replacementId) {
         DefaultCandidate target = locked.get(profileId);
         if (target == null) {
             throw new ApiException(ErrorCode.NOT_FOUND);

@@ -10,12 +10,14 @@ import com.plasurf.api.common.error.ErrorCode;
 import com.plasurf.api.common.web.MemberPrincipal;
 import com.plasurf.api.media.repository.MediaAttachmentRepository;
 import com.plasurf.api.post.repository.PostWriteRepository;
+import com.plasurf.api.profile.entity.DefaultCandidate;
 import com.plasurf.api.profile.entity.DeletableProfile;
 import com.plasurf.api.profile.service.ProfileRemovalService;
 import com.plasurf.api.record.repository.PlaceRecordRepository;
 import com.plasurf.api.social.service.RelationshipRemovalService;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -63,13 +65,16 @@ public class ProfileDeletionService {
 
     private Optional<ErrorCode> deleteIfConfirmed(MemberPrincipal member, UUID profileId, ProfileDeletionRequest request) {
         MemberSession session = memberSessionGuard.lock(member).session();
-        DeletableProfile profile = profileRemovalService.lock(member.accountId(), profileId, request.replacementDefaultProfileId());
-        EmailVerification verification = emailVerificationRepository
-                .lockForProfileDeletion(request.challengeId(), profileId, member.sessionId())
-                .orElseThrow(() -> new ApiException(ErrorCode.EMAIL_CHALLENGE_UNAVAILABLE));
-        // 대상과 코드의 잠금을 기다리는 동안 세션이 만료됐을 수 있다. 틀린 횟수는 커밋되므로 세션을 먼저 다시 본다.
+        UUID replacementId = request.replacementDefaultProfileId();
+        Map<UUID, DefaultCandidate> locked = profileRemovalService.lock(member.accountId(), profileId, replacementId);
+        Optional<EmailVerification> found = emailVerificationRepository
+                .lockForProfileDeletion(request.challengeId(), profileId, member.sessionId());
+
+        // 검사에 쓰는 행을 모두 잠근 뒤 검사한다. 잠글 때마다 검사하면 기다리는 동안 만료된 세션보다 다른 거절이 먼저 나가고, 틀린 횟수도 커밋된다.
         Instant submittedAt = clock.instant();
         memberSessionGuard.requireUsable(session, submittedAt);
+        DeletableProfile profile = profileRemovalService.requireDeletable(locked, member.accountId(), profileId, replacementId);
+        EmailVerification verification = found.orElseThrow(() -> new ApiException(ErrorCode.EMAIL_CHALLENGE_UNAVAILABLE));
         Optional<ErrorCode> rejection = verification.submit(digester.digest(new VerificationCode(request.code())), submittedAt);
         if (rejection.isPresent()) {
             return rejection;
