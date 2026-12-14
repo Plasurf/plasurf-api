@@ -5,8 +5,8 @@ import com.plasurf.api.common.web.ApiPaths;
 import com.plasurf.api.common.web.CacheHeaders;
 import com.plasurf.api.common.web.MemberPrincipal;
 import com.plasurf.api.common.web.QueryParams;
+import com.plasurf.api.place.entity.PlaceNameTerm;
 import com.plasurf.api.record.dto.ProfileSavedPlacePageResponse;
-import com.plasurf.api.record.entity.MyPlaceRecordFilter;
 import com.plasurf.api.record.service.ProfileSavedPlacesService;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.UUID;
@@ -32,7 +32,7 @@ public class ProfileSavedPlacesController {
     public ResponseEntity<ProfileSavedPlacePageResponse> list(MemberPrincipal member, @PathVariable UUID profileId,
             HttpServletRequest request) {
         PageLimit limit = PageLimit.parse(QueryParams.single(request, "limit"));
-        String placeName = MyPlaceRecordFilter.placeNameOf(QueryParams.single(request, "q"));
+        String placeName = PlaceNameTerm.of(QueryParams.single(request, "q"));
         String cursor = QueryParams.single(request, "cursor");
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, CacheHeaders.PRIVATE_NO_STORE)

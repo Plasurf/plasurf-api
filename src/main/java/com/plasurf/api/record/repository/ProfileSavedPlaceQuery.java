@@ -1,5 +1,6 @@
 package com.plasurf.api.record.repository;
 
+import com.plasurf.api.place.repository.PlaceNameSql;
 import com.plasurf.api.profile.repository.VisibleProfileSql;
 import com.plasurf.api.record.entity.MyPlaceRecord.SortKey;
 import com.plasurf.api.record.entity.SavedPlace;
@@ -44,8 +45,8 @@ public class ProfileSavedPlaceQuery {
         params.put("limit", fetchSize);
         StringBuilder sql = new StringBuilder(FIND);
         if (placeName != null) {
-            sql.append(" AND ").append(MyPlaceRecordQuery.NAME_MATCHES);
-            params.put("name", MyPlaceRecordQuery.escapeLike(placeName));
+            sql.append(" AND ").append(PlaceNameSql.NAME_MATCHES);
+            params.put("name", PlaceNameSql.escapeLike(placeName));
         }
         if (after != null) {
             sql.append(" AND (s.saved_at, s.place_id) < (:afterAt, :afterId)");
