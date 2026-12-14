@@ -433,6 +433,50 @@ class ProfileDeletionTest {
             deleted(second.get());
         }
 
+        /**
+         * 위 테스트는 공유하는 팔로우 요청에서 먼저 줄을 서므로 나머지 관계 행의 순서를 보지 못한다(PR #84 리뷰).
+         * 앞 순서의 행을 쥔 채 삭제를 세우고, 삭제가 뒤 순서의 행을 먼저 잡지 않았는지 본다. 먼저 잡았다면 두 삭제가 서로 기다릴 수 있다.
+         * 뒤 순서의 행을 먼저 넣는 이유: 정렬이 빠지면 저장된 순서대로 잠그기 쉬워 차이가 드러난다.
+         */
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"follows", "profile_blocks", "notifications"})
+        @DisplayName("관계와 알림 행은 정해진 순서대로 잠근다")
+        void locksRelationsInOrder(String table) throws Exception {
+            String first;
+            String second;
+            if (table.equals("notifications")) {
+                List<UUID> ids = List.of(UUID.fromString("ffffffff-0000-7000-8000-000000000000"), UUID.fromString("00000000-0000-7000-8000-000000000001"));
+                for (UUID id : ids) {
+                    jdbc.update("UPDATE notifications SET id = ? WHERE id = ?", id, f.notification(target, other, "FOLLOWER_ADDED", null, null));
+                }
+                first = "id = '" + ids.get(1) + "'";
+                second = "id = '" + ids.get(0) + "'";
+            } else {
+                boolean follows = table.equals("follows");
+                String from = follows ? "follower_profile_id" : "blocker_profile_id";
+                UUID low = target.toString().compareTo(other.toString()) < 0 ? target : other;
+                UUID high = low.equals(target) ? other : target;
+                for (UUID actor : List.of(high, low)) {
+                    UUID counterpart = actor.equals(low) ? high : low;
+                    if (follows) {
+                        f.follow(actor, counterpart, false);
+                    } else {
+                        f.block(actor, counterpart);
+                    }
+                }
+                first = from + " = '" + low + "'";
+                second = from + " = '" + high + "'";
+            }
+            Future<HttpResponse<String>> deletion;
+            try (HeldLock lock = HeldLock.on("SELECT 1 FROM " + table + " WHERE " + first + " FOR UPDATE")) {
+                deletion = pool.submit(() -> delete(target, challenge, CODE, null));
+                lock.awaitWaiters(1);
+                lock.execute("SELECT 1 FROM " + table + " WHERE " + second + " FOR UPDATE NOWAIT");
+            }
+
+            deleted(deletion.get());
+        }
+
         @ParameterizedTest(name = "{0}")
         @CsvSource({"지우는 프로필의 팔로우, PUT, /me/follows/OTHER, TARGET, 409", "지우는 프로필의 차단, PUT, /me/blocks/OTHER, TARGET, 409",
                 "지우는 프로필에게 팔로우, PUT, /me/follows/TARGET, OTHER, 404", "지우는 프로필을 차단, PUT, /me/blocks/TARGET, OTHER, 404",
@@ -611,6 +655,26 @@ class ProfileDeletionTest {
             f.assertError(deletion.get(), 401, "SESSION_UNAVAILABLE");
             assertThat(failedAttempts()).isZero();
             assertThat(status(target)).isEqualTo("ACTIVE");
+        }
+
+        /** 잠금을 하나 얻을 때마다 검사하면, 그 검사가 세션보다 먼저 거절한다. 문서의 순서는 세션이 대상과 코드보다 먼저다(PR #84 리뷰). */
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"없는 코드", "지운 프로필", "마지막 프로필"})
+        @DisplayName("대상의 잠금을 기다리는 동안 세션이 만료되면 다른 거절 사유가 있어도 401")
+        void sessionExpiresBeforeOtherRejection(String reason) throws Exception {
+            jdbc.update("UPDATE member_sessions SET idle_expires_at = ? WHERE id = ?", ts(NOW.plusSeconds(300)), session);
+            UUID deleting = reason.equals("마지막 프로필") ? me : target;
+            if (!reason.equals("없는 코드")) {
+                f.deleteProfile(target);
+            }
+            Future<HttpResponse<String>> deletion;
+            try (HeldLock lock = HeldLock.on("SELECT id FROM profiles WHERE id = '" + deleting + "' FOR UPDATE")) {
+                deletion = pool.submit(() -> delete(deleting, UUID.randomUUID(), CODE, null));
+                lock.awaitWaiters(1);
+                clock.set(NOW.plusSeconds(300));
+            }
+
+            f.assertError(deletion.get(), 401, "SESSION_UNAVAILABLE");
         }
 
         private String lockAccount() {
