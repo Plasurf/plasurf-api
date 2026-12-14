@@ -35,6 +35,9 @@ public class PlaceRecordRepository {
             + "review_id = ?, review_version = ?, rating = ?, review = ?, review_created_at = ?, review_updated_at = ?, updated_at = ? WHERE id = ?";
     private static final String DELETE_PHOTOS = "DELETE FROM profile_place_photos WHERE profile_place_id = ?";
     private static final String INSERT_PHOTO = "INSERT INTO profile_place_photos (profile_place_id, media_id, position) VALUES (?, ?, ?)";
+    private static final String DELETE_ALL_PHOTOS = "DELETE FROM profile_place_photos WHERE profile_place_id IN "
+            + "(SELECT id FROM profile_places WHERE profile_id = ?)";
+    private static final String DELETE_ALL = "DELETE FROM profile_places WHERE profile_id = ?";
 
     private final JdbcTemplate jdbc;
 
@@ -77,6 +80,15 @@ public class PlaceRecordRepository {
         for (int i = 0; i < mediaIds.size(); i++) {
             jdbc.update(INSERT_PHOTO, rowId, mediaIds.get(i), i + 1);
         }
+    }
+
+    /**
+     * 프로필 삭제. 저장, 메모, 방문 상태, 대표 리뷰와 사진 연결을 모두 지운다. 전제조건: 계정 행과 프로필 행(FOR UPDATE)을 잠갔다.
+     * 이미지 정리는 부르는 쪽이 소유 이미지 전체로 한다.
+     */
+    public void deleteAllOf(UUID profileId) {
+        jdbc.update(DELETE_ALL_PHOTOS, profileId);
+        jdbc.update(DELETE_ALL, profileId);
     }
 
     private static LockedPlaceRecord map(ResultSet rs) throws SQLException {

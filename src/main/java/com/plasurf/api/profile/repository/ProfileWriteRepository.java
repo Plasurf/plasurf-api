@@ -9,8 +9,11 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -50,6 +53,14 @@ public class ProfileWriteRepository {
     private static final String CLEAR_DEFAULT = "UPDATE profiles SET is_default = false, updated_at = ? "
             + "WHERE account_id = ? AND status = 'ACTIVE' AND is_default";
     private static final String MARK_DEFAULT = "UPDATE profiles SET is_default = true, updated_at = ? WHERE id = ?";
+    /** 관계 작업(lockPair)과 같은 강도와 순서(ID 오름차순)다. 계정 조건으로 남의 프로필은 잠그지 않는다. */
+    private static final String LOCK_FOR_DELETION = "SELECT id, status, is_default FROM profiles "
+            + "WHERE account_id = ? AND id IN (?, ?) ORDER BY id FOR NO KEY UPDATE";
+    /** FOR UPDATE는 이 행을 참조하는 쓰기(KEY SHARE)도 막는다. */
+    private static final String LOCK_AGAINST_REFERENCES = "SELECT id FROM profiles WHERE id = ? FOR UPDATE";
+    private static final String FIND_USERNAME = "SELECT username FROM profiles WHERE id = ?";
+    private static final String MARK_DELETED = "UPDATE profiles SET status = 'DELETED', is_default = false, username = NULL, nickname = NULL, "
+            + "bio = NULL, photo_media_id = NULL, visibility = NULL, deleted_at = ?, updated_at = ? WHERE id = ?";
 
     private final JdbcTemplate jdbc;
 
@@ -92,7 +103,30 @@ public class ProfileWriteRepository {
         return locked.stream().filter(candidate -> candidate.id().equals(profileId)).findFirst();
     }
 
-    /** 전제조건: lockDefaultCandidate로 잠갔고 대상이 활성이다. */
+    /**
+     * @param replacementId 없으면 null
+     * @return 이 계정의 프로필만. 없거나 다른 계정의 프로필은 빠진다
+     */
+    public Map<UUID, DefaultCandidate> lockForDeletion(UUID accountId, UUID profileId, UUID replacementId) {
+        return jdbc.query(LOCK_FOR_DELETION, (rs, row) -> new DefaultCandidate(rs.getObject("id", UUID.class),
+                        ProfileStatus.valueOf(rs.getString("status")), rs.getBoolean("is_default")), accountId, profileId, replacementId)
+                .stream().collect(Collectors.toMap(DefaultCandidate::id, Function.identity()));
+    }
+
+    public void lockAgainstReferences(UUID profileId) {
+        jdbc.queryForList(LOCK_AGAINST_REFERENCES, UUID.class, profileId);
+    }
+
+    public String findUsername(UUID profileId) {
+        return jdbc.queryForObject(FIND_USERNAME, String.class, profileId);
+    }
+
+    /** 전제조건: 잠근 활성 프로필이고, 기본 프로필이면 moveDefault로 기본 표시를 옮겼다. */
+    public void markDeleted(UUID profileId, Instant now) {
+        jdbc.update(MARK_DELETED, utc(now), utc(now), profileId);
+    }
+
+    /** 전제조건: 바꿀 프로필을 잠갔고 대상이 활성이다. */
     public void moveDefault(UUID accountId, UUID profileId, Instant now) {
         jdbc.update(CLEAR_DEFAULT, utc(now), accountId);
         jdbc.update(MARK_DEFAULT, utc(now), profileId);

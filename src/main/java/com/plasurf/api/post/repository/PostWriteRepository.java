@@ -35,6 +35,9 @@ public class PostWriteRepository {
     private static final String DELETE = "DELETE FROM posts WHERE id = ?";
     private static final String DELETE_PHOTOS = "DELETE FROM post_photos WHERE post_id = ?";
     private static final String INSERT_PHOTO = "INSERT INTO post_photos (post_id, media_id, position) VALUES (?, ?, ?)";
+    private static final String DELETE_ALL_PHOTOS = "DELETE FROM post_photos WHERE post_id IN (SELECT id FROM posts WHERE author_profile_id = ?)";
+    private static final String DELETE_ALL = "DELETE FROM posts WHERE author_profile_id = ?";
+    private static final String DELETE_ALL_KEYS = "DELETE FROM post_creation_keys WHERE profile_id = ?";
 
     private final JdbcTemplate jdbc;
 
@@ -90,6 +93,16 @@ public class PostWriteRepository {
     public void delete(UUID postId) {
         jdbc.update(DELETE_PHOTOS, postId);
         jdbc.update(DELETE, postId);
+    }
+
+    /**
+     * 프로필 삭제. 게시글과 사진 연결, 작성 키를 모두 지운다(data-model post_creation_keys). 전제조건: 계정 행을 잠갔다.
+     * 이미지 정리는 부르는 쪽이 소유 이미지 전체로 한다.
+     */
+    public void deleteAllOf(UUID authorId) {
+        jdbc.update(DELETE_ALL_PHOTOS, authorId);
+        jdbc.update(DELETE_ALL, authorId);
+        jdbc.update(DELETE_ALL_KEYS, authorId);
     }
 
     private void insertPhotos(UUID postId, List<UUID> mediaIds) {

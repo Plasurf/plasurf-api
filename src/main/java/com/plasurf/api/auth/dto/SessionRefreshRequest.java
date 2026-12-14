@@ -19,7 +19,7 @@ public record SessionRefreshRequest(@JsonDeserialize(using = SessionRefreshReque
 
         @Override
         public UUID getNullValue(DeserializationContext context) {
-            return context.reportInputMismatch(this, "profileId는 null일 수 없다");
+            return context.reportInputMismatch(this, "생략할 수 있지만 null일 수 없다");
         }
 
         @Override

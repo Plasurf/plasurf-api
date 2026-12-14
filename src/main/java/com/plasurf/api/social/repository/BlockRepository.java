@@ -35,6 +35,11 @@ public class BlockRepository {
     /** 차단 목록에 보일 수 있는 대상인지. 목록(BLOCKED)과 같은 조건이다: 삭제되지 않은 프로필. */
     private static final String LISTABLE = "SELECT EXISTS (SELECT 1 FROM profiles p WHERE p.id = ? AND p.status <> 'DELETED')";
 
+    /** 서로 관계가 있는 두 프로필을 동시에 지우면 같은 행들을 지운다. 정해진 순서로 먼저 잠가 교착되지 않게 한다. */
+    private static final String DELETE_ALL_OF = "WITH l AS (SELECT blocker_profile_id, blocked_profile_id FROM profile_blocks "
+            + "WHERE blocker_profile_id = ? OR blocked_profile_id = ? ORDER BY blocker_profile_id, blocked_profile_id FOR UPDATE) "
+            + "DELETE FROM profile_blocks t USING l WHERE t.blocker_profile_id = l.blocker_profile_id AND t.blocked_profile_id = l.blocked_profile_id";
+
     private final JdbcTemplate jdbc;
     private final NamedParameterJdbcTemplate namedJdbc;
 
@@ -61,5 +66,10 @@ public class BlockRepository {
      */
     public List<ListedProfile> findBlocked(UUID viewerId, SortKey after, int fetchSize) {
         return ListedProfileSql.findPage(namedJdbc, BLOCKED, "b.created_at", viewerId, after, fetchSize);
+    }
+
+    /** 프로필 삭제. 두 방향의 차단을 모두 지운다. */
+    public void deleteAllOf(UUID profileId) {
+        jdbc.update(DELETE_ALL_OF, profileId, profileId);
     }
 }

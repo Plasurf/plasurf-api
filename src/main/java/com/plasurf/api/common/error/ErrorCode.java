@@ -37,6 +37,8 @@ public enum ErrorCode {
     USERNAME_UNAVAILABLE(HttpStatus.CONFLICT, "이미 사용 중인 사용자명입니다."),
     // 근거: design/api/profiles.md "새 프로필 생성", openapi member/profiles.yaml createProfile. 메시지는 문서에 없어 정했다.
     PROFILE_LIMIT_REACHED(HttpStatus.CONFLICT, "프로필은 최대 5개까지 만들 수 있습니다."),
+    // 근거: design/api/profiles.md "프로필 삭제". 메시지는 문서에 없어 정했다. 웹은 이 코드에서 계정 탈퇴 경로를 안내한다(문서).
+    LAST_PROFILE(HttpStatus.CONFLICT, "마지막 프로필은 삭제할 수 없습니다."),
     PASSWORD_INVALID(HttpStatus.BAD_REQUEST, "비밀번호 조건을 확인해 주세요."),
     SIGNUP_EMAIL_VERIFICATION_REQUIRED(HttpStatus.CONFLICT, "이메일 확인이 필요합니다."),
     SIGNUP_CONSENTS_CHANGED(HttpStatus.CONFLICT, "필수 동의 문서가 바뀌었습니다. 다시 확인해 주세요."),
