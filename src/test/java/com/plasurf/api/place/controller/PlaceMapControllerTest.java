@@ -164,6 +164,8 @@ class PlaceMapControllerTest {
         "south=37&west=126&north=38&east=180.1", "south=NaN&west=126&north=38&east=128", "south=37&west=126&north=Infinity&east=128",
         "south=1d&west=126&north=38&east=128", "south=&west=126&north=38&east=128", AREA + "&south=37", AREA + "&centerLatitude=37",
         AREA + "&centerLongitude=127", AREA + "&centerLatitude=91&centerLongitude=127", AREA + "&centerLatitude=37&centerLongitude=181",
+        // 소수 자리가 많아 double로 바꾸면 같아지는 뒤집힌 경계
+        "south=37.0000000000000001&west=126&north=37&east=128", "south=37&west=127.0000000000000001&north=38&east=127",
         AREA + "&limit=0", AREA + "&limit=201", AREA + "&limit=1.5", AREA + "&scope=", AREA + "&scope=all", AREA + "&q=%00"})
     @DisplayName("경계, 중심, limit, scope, 검색어가 잘못되면 400 VALIDATION_FAILED다")
     void invalidRequests(String query) throws Exception {
