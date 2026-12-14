@@ -8,6 +8,7 @@ import java.math.BigDecimal;
  * 지도 경계와 거리의 기준점.
  * 근거: plasurf-docs design/api/places-and-records.md "지도 안의 장소 조회", design/api/openapi/member/places.yaml listMapPlaces
  *
+ * 중심이 없는 조회(지도 하이라이트)는 중심에 null을 넘기고 경계만 쓴다.
  * 날짜 변경선을 넘는 영역은 없다(west가 east보다 크면 400).
  * 값이 double인 이유: places의 위도와 경도가 double precision이다. 저장할 때 이미 반올림된 좌표라 그보다 작은 차이(37도에서 약 7e-15도)는
  * 조회에서 구분할 수 없다. numeric으로 비교하면 좌표 인덱스도 쓰지 못한다.

@@ -28,7 +28,7 @@ public class PlaceSearchQuery {
     /** 카테고리 조건. 지도와 같이 쓴다. 바깥 쿼리의 places 별칭은 pl, 파라미터는 :category다. */
     static final String HAS_CATEGORY = "EXISTS (SELECT 1 FROM place_category_assignments ca JOIN place_categories cc ON cc.id = ca.category_id "
             + "WHERE ca.place_id = pl.id AND cc.code = :category)";
-    static final String OPEN_FOR_DISCOVERY = "pl.business_status <> 'CLOSED'";
+    public static final String OPEN_FOR_DISCOVERY = "pl.business_status <> 'CLOSED'";
 
     private final NamedParameterJdbcTemplate jdbc;
 
