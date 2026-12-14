@@ -595,6 +595,24 @@ class ProfileDeletionTest {
             assertThat(rows("email_verifications", "true")).isEqualTo(codes);
         }
 
+        /** 틀린 횟수는 거절해도 커밋하므로, 코드를 확인하기 전에 세션을 다시 보지 않으면 만료된 세션의 요청이 횟수를 쓴다(PR #84 리뷰). */
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"profiles", "email_verifications"})
+        @DisplayName("대상이나 코드의 잠금을 기다리는 동안 세션이 만료되면 코드가 틀려도 401이고 실패 횟수를 쓰지 않는다")
+        void sessionExpiresBeforeWrongCode(String table) throws Exception {
+            jdbc.update("UPDATE member_sessions SET idle_expires_at = ? WHERE id = ?", ts(NOW.plusSeconds(300)), session);
+            Future<HttpResponse<String>> deletion;
+            try (HeldLock lock = HeldLock.on("SELECT id FROM " + table + " WHERE id IN ('" + target + "', '" + challenge + "') FOR UPDATE")) {
+                deletion = pool.submit(() -> delete(target, challenge, WRONG, null));
+                lock.awaitWaiters(1);
+                clock.set(NOW.plusSeconds(300));
+            }
+
+            f.assertError(deletion.get(), 401, "SESSION_UNAVAILABLE");
+            assertThat(failedAttempts()).isZero();
+            assertThat(status(target)).isEqualTo("ACTIVE");
+        }
+
         private String lockAccount() {
             return "SELECT id FROM accounts WHERE id = '" + account + "' FOR NO KEY UPDATE";
         }

@@ -67,7 +67,10 @@ public class ProfileDeletionService {
         EmailVerification verification = emailVerificationRepository
                 .lockForProfileDeletion(request.challengeId(), profileId, member.sessionId())
                 .orElseThrow(() -> new ApiException(ErrorCode.EMAIL_CHALLENGE_UNAVAILABLE));
-        Optional<ErrorCode> rejection = verification.submit(digester.digest(new VerificationCode(request.code())), clock.instant());
+        // 대상과 코드의 잠금을 기다리는 동안 세션이 만료됐을 수 있다. 틀린 횟수는 커밋되므로 세션을 먼저 다시 본다.
+        Instant submittedAt = clock.instant();
+        memberSessionGuard.requireUsable(session, submittedAt);
+        Optional<ErrorCode> rejection = verification.submit(digester.digest(new VerificationCode(request.code())), submittedAt);
         if (rejection.isPresent()) {
             return rejection;
         }
