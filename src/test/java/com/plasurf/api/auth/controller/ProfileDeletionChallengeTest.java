@@ -207,6 +207,22 @@ class ProfileDeletionChallengeTest {
         assertThat(output.getAll().substring(logStart)).doesNotContainPattern("(?<![0-9])" + sent.code() + "(?![0-9])").doesNotContain(email);
     }
 
+    /** 삭제 테스트는 코드 행을 직접 넣으므로, 발송이 만든 행을 삭제가 찾는지는 여기서 이어서 본다(PR #84 리뷰). */
+    @Test
+    @DisplayName("메일로 받은 코드로 프로필을 지울 수 있고 코드는 소비된다")
+    void sentCodeDeletesProfile() throws Exception {
+        UUID challengeId = challengeId(send(session, target));
+        String body = "{\"challengeId\":\"" + challengeId + "\",\"code\":\"" + sender.sent.getFirst().code() + "\"}";
+
+        HttpResponse<String> res = f.send("POST", "/me/profiles/" + target + "/deletion", bearer(session), body);
+
+        assertThat(res.statusCode()).isEqualTo(204);
+        assertThat(jdbc.queryForObject("SELECT status FROM profiles WHERE id = ?", String.class, target)).isEqualTo("DELETED");
+        assertThat(jdbc.queryForMap("SELECT verified_at, consumed_at FROM email_verifications WHERE id = ?", challengeId))
+                .containsEntry("verified_at", SocialFixture.ts(NOW))
+                .containsEntry("consumed_at", SocialFixture.ts(NOW));
+    }
+
     /** 기준: "마지막 활성 프로필인지는 삭제를 확정할 때 확인한다" */
     @Test
     @DisplayName("마지막 활성 프로필이어도 보낸다")
@@ -602,9 +618,12 @@ class ProfileDeletionChallengeTest {
     }
 
     private HttpResponse<String> send(UUID session, UUID profile) throws Exception {
+        return f.send("POST", path(profile), bearer(session), null);
+    }
+
+    private String bearer(UUID session) {
         Instant now = clock.instant();
-        String bearer = "Bearer " + issuer.issue(account, session, me, 1, now, now.plus(Duration.ofDays(1))).value();
-        return f.send("POST", path(profile), bearer, null);
+        return "Bearer " + issuer.issue(account, session, me, 1, now, now.plus(Duration.ofDays(1))).value();
     }
 
     private static <T> T call(Callable<T> call) {

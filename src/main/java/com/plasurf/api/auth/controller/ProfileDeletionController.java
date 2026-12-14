@@ -38,7 +38,10 @@ public class ProfileDeletionController {
                 .body(profileDeletionChallengeService.send(member, profileId));
     }
 
-    /** 인자 순서대로 확인해 인증(401, 409)이 본문 형식(400)보다 먼저다(문서의 검사 순서). */
+    /**
+     * 인자 순서대로 확인해 토큰 인증(401, 409)이 본문 형식(400)보다 먼저다(문서의 검사 순서).
+     * 시작 세션이 아직 유효한지(401)는 본문 다음이다. 세션 행을 잠근 트랜잭션에서 확인해야 로그아웃과 겹쳐도 어긋나지 않는다.
+     */
     @PostMapping(ApiPaths.V1 + "/me/profiles/{profileId}/deletion")
     ResponseEntity<Void> delete(MemberPrincipal member, @PathVariable UUID profileId, @Valid @RequestBody ProfileDeletionRequest request) {
         profileDeletionService.delete(member, profileId, request);

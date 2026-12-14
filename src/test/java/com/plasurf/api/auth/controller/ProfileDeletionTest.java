@@ -243,6 +243,15 @@ class ProfileDeletionTest {
             unchanged(() -> delete(me, othersSession, target, body(challenge, CODE, null)), 401, "SESSION_UNAVAILABLE");
         }
 
+        /** 토큰 인증은 본문보다 먼저지만, 세션 행은 잠근 트랜잭션에서 봐야 해서 본문 다음이다(ProfileDeletionController). */
+        @Test
+        @DisplayName("로그아웃한 세션이라도 토큰이 유효하면 본문 형식을 먼저 확인해 400")
+        void unusableSessionWithInvalidBody() throws Exception {
+            memberSessionService.logoutSession(session);
+
+            unchanged(() -> delete(me, session, target, "{}"), 400, "VALIDATION_FAILED");
+        }
+
         @ParameterizedTest
         @ValueSource(strings = {"", "{}", "{\"challengeId\":\"CH\"}", "{\"code\":\"135790\"}", "{\"challengeId\":\"CH\",\"code\":\"13579\"}",
                 "{\"challengeId\":\"CH\",\"code\":\"1357900\"}", "{\"challengeId\":\"CH\",\"code\":135790}", "{\"challengeId\":\"1\",\"code\":\"135790\"}",
