@@ -9,9 +9,13 @@ description: plasurf-api의 PR이나 로컬 브랜치를 REVIEW.md 규칙으로 
 
 ## 순서
 
-1. **대상 준비.** PR 번호면 `gh pr view N --json title,body,headRefName,baseRefName,files`와 `git fetch origin pull/N/head:pr-N`으로 받는다. 로컬 브랜치면 `origin/dev...HEAD`를 본다. `REVIEW.md`를 처음부터 끝까지 읽는다(알려진 예외 포함).
+1. **대상 준비.** PR 번호면 `gh pr view N --json title,body,headRefName,baseRefName,files`와 `git fetch origin pull/N/head:pr-N`으로 받는다. 로컬 브랜치면 `origin/dev...HEAD`를 본다.
+   - 리뷰 스크립트는 리뷰 대상이 아니라 `origin/dev`의 것을 꺼내 쓴다. 대상이 스크립트를 바꿨으면 그 코드가 리뷰어 권한으로 돌기 때문이다(`-I`는 격리가 아니다). CI도 기준 커밋의 스크립트만 쓴다(`.github/workflows`의 pr-review-lite). 이후 `<스크립트>`는 이 파일이다:
+     `mkdir -p build/pr-review && git show origin/dev:.github/pr-review-lite/review.py > build/pr-review/review.py`
+   - PR 번호를 빌드해야 하면 fetch한 `pr-N`을 현재 체크아웃이 아닌 별도 worktree에서 돌린다: `git worktree add --detach ../plasurf-api-pr-N pr-N`, 끝나면 `git worktree remove ../plasurf-api-pr-N`. 만들 수 없으면 테스트를 "미검증"으로 보고한다.
+   - `REVIEW.md`를 처음부터 끝까지 읽는다(알려진 예외 포함).
 2. **깊이 정하기.** 먼저 위험 점수를 구한다. 리뷰 JSON 없이 돌리면 점수만 나온다:
-   `python3 -I .github/pr-review-lite/review.py local . --base origin/dev --head <HEAD 또는 pr-N>`
+   `python3 -I <스크립트> local . --base origin/dev --head <HEAD 또는 pr-N>`
    출력의 `risk.score`와 `risk.grade`를 깊이 하한으로 쓴다(아래 표 밑 문장). 그다음 PR 본문 "위험"의 문과 피해 반경을 읽고 diff와 맞는지 본다. 비었거나 "양쪽 / 한쪽"처럼 고르지 않은 채 남았으면 미기입으로 보고, diff로 직접 판단한 뒤 그 이유를 적는다. 본문은 양쪽 문인데 diff가 한쪽 문(데이터 삭제나 덮어쓰기, 메일 발송, 계약 값 변경, 토큰과 세션 형식 변경)을 건드리면 🔴로 지적한다.
 
    |  | 피해 반경 작음 | 피해 반경 큼 |
@@ -27,7 +31,7 @@ description: plasurf-api의 PR이나 로컬 브랜치를 REVIEW.md 규칙으로 
    - 반창고 코드를 찾는다: 원인을 고치지 않고 예외를 삼키거나, 특정 값만 피해 가는 분기를 덧붙이거나, 실패를 기본값으로 덮는 코드.
    - 규칙을 쓴 지적은 본문을 `[R-07]`처럼 시작한다. 알려진 예외(E-xx) 범위 안의 것은 지적하지 않는다. 형식과 문법은 지적하지 않는다.
 5. **필요성.** 두 축의 지적을 합쳐 "꼭 고칠 것"(버그, 보안, 데이터 손실, 규칙 위반, 스펙 누락)과 "덜 급한 것"으로 나눈다. 지적은 합쳐서 다섯 개 이내.
-6. **테스트.** 깊이에 맞게 확인한다. 훑어보기면 현재 head 커밋의 CI "빌드와 테스트" 결과만 확인한다(`gh pr checks N`). 결과가 없으면(push 전의 로컬 브랜치, CI 대기나 실패) 다시 돌리지 않은 것으로 끝내지 말고 `./gradlew build`를 돌린다. 돌릴 수 없으면 테스트를 "미검증"으로 보고한다. 그 밖의 깊이에서는 PR의 테스트 계획 명령을 다시 돌린다(기본 `./gradlew build`). 바뀐 규칙에 맞는 테스트가 있는지, 버그 수정이면 먼저 실패하는 테스트가 있는지 본다(R-10).
+6. **테스트.** 깊이에 맞게 확인한다. 훑어보기면 현재 head 커밋의 CI "빌드와 테스트" 결과만 확인한다(`gh pr checks N`). 결과가 없으면(push 전의 로컬 브랜치, CI 대기나 실패) 다시 돌리지 않은 것으로 끝내지 말고 `./gradlew build`를 돌린다. PR 번호면 1단계의 worktree에서 돌린다. 돌릴 수 없으면 테스트를 "미검증"으로 보고한다. 그 밖의 깊이에서는 PR의 테스트 계획 명령을 다시 돌린다(기본 `./gradlew build`, PR 번호면 worktree에서). 바뀐 규칙에 맞는 테스트가 있는지, 버그 수정이면 먼저 실패하는 테스트가 있는지 본다(R-10).
 7. **의도 점검 네 칸.** 짧게 적는다.
    - 확인한 것 (known known)
    - 모른다는 것을 아는 것, 확인할 목록 (known unknown)
@@ -35,7 +39,7 @@ description: plasurf-api의 PR이나 로컬 브랜치를 REVIEW.md 규칙으로 
    - 놓쳤을 수 있는 것 (unknown unknown): 위험 경로인데 테스트가 없는 곳
 8. **검사 후보.** 이번 지적 중 기계적인 것(고정된 패턴, 금지 API, 어노테이션, import 모양, 파일 위치)을 골라 "검사 후보"로 적는다. 각 후보에 어떤 검사로 막을지(ArchUnit 규칙, 테스트, CI 단계)를 한 줄로 붙인다. `REVIEW.md` "있었던 일"이나 이전 리뷰에서 같은 지적이 나온 적이 있으면 "반복"이라고 표시한다. 판단이 필요한 지적은 후보로 올리지 않는다.
 9. **표 만들기.** 리뷰를 JSON으로 `build/pr-review/review.json`에 쓴다. 모양은 `intent`, `architecture`(문자열), `assessments.intent|architecture|tests`(`grade`: green, orange, red와 `reason_ko`, `reason_en`), `comments`(`path`, `line`, `severity`: blocking, suggestion, minor, `body`)다. `assessments.intent`에는 스펙 축, `assessments.architecture`에는 표준 축의 판단을 넣는다. `reason_ko`는 90자, `reason_en`은 120자, 코멘트 `body`는 1,200자 이내로 쓴다. 넘으면 스크립트가 어느 칸인지 알려 주지 않고 "Review text is empty or exceeds its limit."로 멈춘다(`.github/pr-review-lite/review.py`의 `review_text`). 그다음 스크립트로 위험 점수와 표를 만든다. 점수는 직접 매기지 않는다:
-   `python3 -I .github/pr-review-lite/review.py local . --base origin/dev --head HEAD --review-json build/pr-review/review.json --markdown`
+   `python3 -I <스크립트> local . --base origin/dev --head HEAD --review-json build/pr-review/review.json --markdown`
    PR 번호를 볼 때는 `--head pr-N`을 쓴다.
 10. **보고.** 리뷰 깊이(문, 피해 반경, 그렇게 본 이유), 표 전체, 꼭 고칠 것과 덜 급한 것, 네 칸 점검, 검사 후보를 보여 준다. 위험 점수가 HIGH이거나 한쪽 문이거나 PR 본문 위험 경로에 표시가 있으면 "사람 리뷰 필요"라고 적는다.
 
