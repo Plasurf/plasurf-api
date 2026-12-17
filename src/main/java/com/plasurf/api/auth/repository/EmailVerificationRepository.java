@@ -2,6 +2,7 @@ package com.plasurf.api.auth.repository;
 
 import com.plasurf.api.auth.entity.EmailVerification;
 import jakarta.persistence.LockModeType;
+import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -93,6 +94,35 @@ public interface EmailVerificationRepository extends JpaRepository<EmailVerifica
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select v from EmailVerification v where v.id = :id and v.purpose = 'PROFILE_DELETE' and v.targetId = :profileId and v.sessionId = :sessionId")
     Optional<EmailVerification> lockForProfileDeletion(UUID id, UUID profileId, UUID sessionId);
+
+    /**
+     * 비밀번호 재설정 링크의 대상 계정 ID와 검증값. 계정 행을 먼저 잠그려고 링크 행을 잠그기 전에 읽는다(잠금 순서 계정 → 링크).
+     * 엔티티를 불러오지 않는 이유: 불러오면 뒤의 잠금 조회가 영속성 컨텍스트의 옛 상태를 돌려준다(MemberRefreshTokenRepository.findSessionIdByTokenHash와 같다).
+     * 두 컬럼은 발급 뒤 바뀌지 않아(updatable = false) 잠그지 않고 읽어도 된다.
+     */
+    @Query("""
+            select v.targetId as accountId, v.secretDigest as secretDigest from EmailVerification v
+            where v.id = :id and v.purpose = 'PASSWORD_RESET' and v.targetType = 'ACCOUNT'
+            """)
+    Optional<PasswordResetTarget> findPasswordResetTarget(UUID id);
+
+    /** 잠그기 전에 읽는 재설정 링크의 대상과 검증값 */
+    interface PasswordResetTarget {
+
+        UUID getAccountId();
+
+        byte[] getSecretDigest();
+
+        /** EmailVerification.matches와 같이 걸린 시간으로 값을 추측할 수 없게 비교한다. */
+        default boolean matches(byte[] submittedDigest) {
+            return MessageDigest.isEqual(getSecretDigest(), submittedDigest);
+        }
+    }
+
+    /** 이 계정의 비밀번호 재설정 링크 행만 FOR UPDATE로 잠근다. 계정 행을 잠근 뒤에 부른다(PasswordResetService.reset). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select v from EmailVerification v where v.id = :id and v.purpose = 'PASSWORD_RESET' and v.targetId = :accountId")
+    Optional<EmailVerification> lockForPasswordReset(UUID id, UUID accountId);
 
     /**
      * 정규화 이메일로 등록된 계정이 있는가. accounts는 계정 엔티티 없이 읽기만 한다.

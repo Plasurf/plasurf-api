@@ -2,6 +2,7 @@ package com.plasurf.api.auth.repository;
 
 import com.plasurf.api.auth.entity.MemberSession;
 import jakarta.persistence.LockModeType;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -14,4 +15,13 @@ public interface MemberSessionRepository extends JpaRepository<MemberSession, UU
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from MemberSession s where s.id = :id")
     Optional<MemberSession> findByIdForUpdate(UUID id);
+
+    /**
+     * SELECT ... FOR UPDATE. 계정의 폐기되지 않은 세션 전부. 만료된 세션도 넣는다: 폐기 시각을 남겨도 잃는 것이 없고 만료를 따로 거르지 않아도 된다.
+     * id 순서로 잠근다. 같은 계정의 세션을 여럿 잠그는 다른 경로가 생겨도 같은 순서라 서로 기다리는 고리가 생기지 않는다.
+     * 계정 행을 잠근 뒤에 부른다(AccountAccessRevoker).
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from MemberSession s where s.accountId = :accountId and s.revokedAt is null order by s.id")
+    List<MemberSession> findOpenByAccountIdForUpdate(UUID accountId);
 }

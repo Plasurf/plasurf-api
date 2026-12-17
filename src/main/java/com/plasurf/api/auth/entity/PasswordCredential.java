@@ -34,4 +34,10 @@ public class PasswordCredential {
         this.createdAt = now.truncatedTo(ChronoUnit.MICROS);
         this.updatedAt = this.createdAt;
     }
+
+    /** 비밀번호 재설정으로 해시를 바꾼다. 근거: design/authentication.md "비밀번호 설정과 재설정" (기존 비밀번호가 있으면 해시를 갱신) */
+    public void replace(String passwordHash, Instant now) {
+        this.passwordHash = passwordHash;
+        this.updatedAt = now.truncatedTo(ChronoUnit.MICROS);
+    }
 }

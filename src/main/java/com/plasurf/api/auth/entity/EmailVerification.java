@@ -23,6 +23,7 @@ import org.hibernate.annotations.UuidGenerator;
 
 /**
  * 이메일 인증 코드 하나의 발송과 활성 상태. 지금은 가입(SIGNUP)과 프로필 삭제(PROFILE_DELETE) 용도를 만든다.
+ * 회원 비밀번호 재설정(PASSWORD_RESET) 링크는 확인과 소비만 한다. 발급은 링크 요청 API와 함께 만든다(plasurf-infra#9 뒤).
  *
  * 근거: plasurf-docs design/data-model.md email_verifications, design/authentication.md "이메일 확인과 발송"
  * consumed_at은 최종 동작(가입 완료, 프로필 삭제)이 쓴다.
@@ -44,6 +45,8 @@ public class EmailVerification {
 
     private static final String SIGNUP = "SIGNUP";
     private static final String PROFILE_DELETE = "PROFILE_DELETE";
+    private static final String PASSWORD_RESET = "PASSWORD_RESET";
+    private static final String ACCOUNT = "ACCOUNT";
 
     @Id
     @UuidGenerator(style = UuidGenerator.Style.VERSION_7)
@@ -198,6 +201,23 @@ public class EmailVerification {
                 && failedAttempts < MAX_ATTEMPTS;
     }
 
+
+    /**
+     * 이 계정의 비밀번호 재설정에 지금 쓸 수 있는 링크인가. 사전 확인과 제출이 같은 판단을 쓴다. 다이제스트 비교(matches)는 따로 한다.
+     * 활성화(issued_at)됐고, 무효화와 소비 전이고, 발급 당시 이메일이 지금 등록 이메일이고, 계정이 재설정을 받는 상태여야 한다.
+     * 시각에 걸린 판단(계정의 복구 마감, 링크 만료)은 맨 뒤에 둔다. 만료 정각부터는 쓸 수 없다.
+     * verified_at은 보지 않는다: 사전 확인은 쓰지 않고(문서), 제출은 소비와 함께 쓰므로 소비 전에 채워진 행이 없다.
+     * failed_attempts도 보지 않는다: 문서에 링크 입력 횟수 제한이 없다.
+     * 근거: design/api/authentication.md "회원 비밀번호 설정 링크 사전 확인", "새 비밀번호 설정", design/authentication.md "비밀번호 설정과 재설정"
+     *
+     * @param account 이 링크의 대상 계정. 제출에서는 잠근 뒤에 읽은 것이어야 한다
+     */
+    public boolean isUsablePasswordResetLinkFor(Account account, Instant now) {
+        return PASSWORD_RESET.equals(purpose) && ACCOUNT.equals(targetType) && targetId.equals(account.getId())
+                && issuedAt != null && invalidatedAt == null && consumedAt == null
+                && account.isRegisteredEmail(email)
+                && account.acceptsPasswordResetAt(now) && now.isBefore(expiresAt);
+    }
 
     /** 제출한 코드의 다이제스트와 비교한다. 이유: 일반 equals는 앞에서부터 다른 바이트에서 멈춰 걸린 시간으로 값을 추측할 수 있다. */
     public boolean matches(byte[] submittedDigest) {

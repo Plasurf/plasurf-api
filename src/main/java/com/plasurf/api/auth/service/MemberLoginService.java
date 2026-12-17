@@ -20,7 +20,13 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * 이메일과 비밀번호 로그인. 근거: plasurf-docs design/api/authentication.md "이메일과 비밀번호로 로그인", design/authentication.md "로그인 실패 제한"
  *
- * 순서: 한 트랜잭션 안에서 이메일과 출처 잠금 → 차단 확인(비밀번호 검증 전) → 자격 증명 확인(Argon2id 한 번) → 실패면 기록, 성공이면 ACCOUNT 초기화와 세션 발급.
+ * 순서: 한 트랜잭션 안에서 이메일과 출처 잠금 → 차단 확인(비밀번호 검증 전) → 계정 행 FOR SHARE → 자격 증명 확인(Argon2id 한 번)
+ *   → 실패면 기록, 성공이면 ACCOUNT 초기화와 세션 발급.
+ *   계정 행 잠금 이유: 비밀번호 재설정(PasswordResetService)은 계정 행을 잠그고 그때 열린 세션을 모두 폐기한다. 로그인이 계정을 잠그지 않으면
+ *   옛 해시로 검증한 뒤 세션을 넣기 전에 재설정이 커밋될 때 그 세션이 폐기 대상에서 빠져 살아남는다(PR #91 자동 리뷰 1회차).
+ *   잠그면 재설정이 먼저일 때 로그인은 커밋된 새 해시로 검증하고, 로그인이 먼저일 때 재설정은 이 세션까지 폐기한다.
+ *   해시, 계정 상태, 세션에 넣는 auth_version을 모두 이 잠금 뒤에 읽는다. 잠금 순서는 집계 잠금 → 계정이다. 계정을 먼저 잠그는 쓰기는
+ *   집계 행을 잠그지 않아 고리가 생기지 않는다.
  *   잠금 이유: 잠그지 않으면 같은 키의 동시 요청이 앞 실패가 커밋되기 전에 모두 차단 확인을 통과해 검증 비용이 제한되지 않는다(PR #39 리뷰).
  *   같은 키의 시도는 앞 시도의 커밋을 기다린 뒤 차단을 확인하므로, 동시에 와도 검증은 차단 기준 횟수까지만 일어난다.
  * 401은 트랜잭션이 커밋된 뒤에 던진다. 안에서 던지면 실패 기록도 롤백된다.
@@ -72,7 +78,7 @@ public class MemberLoginService {
         loginThrottleService.lockScopes(keys);
         Instant now = clock.instant();
         loginThrottleService.checkNotBlocked(keys, now);
-        Optional<Account> account = accountRepository.findByEmail(email);
+        Optional<Account> account = accountRepository.findByEmailForShare(email);
         // 계정이나 비밀번호가 없어도 matches가 더미 해시로 같은 비용의 검증을 한다. 상태는 검증 뒤에 봐서 응답 시간이 같다.
         // matched가 참이면 해시가 있었으니 계정도 있다.
         String hash = account.flatMap(found -> passwordCredentialRepository.findPasswordHash(found.getId())).orElse(null);

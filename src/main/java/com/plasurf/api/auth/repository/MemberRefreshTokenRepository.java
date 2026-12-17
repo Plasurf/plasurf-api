@@ -2,6 +2,8 @@ package com.plasurf.api.auth.repository;
 
 import com.plasurf.api.auth.entity.MemberRefreshToken;
 import jakarta.persistence.LockModeType;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -26,4 +28,9 @@ public interface MemberRefreshTokenRepository extends JpaRepository<MemberRefres
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select t from MemberRefreshToken t where t.sessionId = :sessionId and t.status = 'ACTIVE'")
     Optional<MemberRefreshToken> findActiveBySessionIdForUpdate(UUID sessionId);
+
+    /** SELECT ... FOR UPDATE. 여러 세션의 ACTIVE 토큰을 id 순서로. 세션 행을 모두 잠근 뒤에 부른다(AccountAccessRevoker). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select t from MemberRefreshToken t where t.sessionId in :sessionIds and t.status = 'ACTIVE' order by t.id")
+    List<MemberRefreshToken> findActiveBySessionIdsForUpdate(Collection<UUID> sessionIds);
 }

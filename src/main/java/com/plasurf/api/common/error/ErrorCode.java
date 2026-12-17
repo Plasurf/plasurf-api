@@ -40,6 +40,9 @@ public enum ErrorCode {
     // 근거: design/api/profiles.md "프로필 삭제". 메시지는 문서에 없어 정했다. 웹은 이 코드에서 계정 탈퇴 경로를 안내한다(문서).
     LAST_PROFILE(HttpStatus.CONFLICT, "마지막 프로필은 삭제할 수 없습니다."),
     PASSWORD_INVALID(HttpStatus.BAD_REQUEST, "비밀번호 조건을 확인해 주세요."),
+    // 근거: design/api/authentication.md "회원 비밀번호 설정 링크 사전 확인", "새 비밀번호 설정", openapi common.yaml LinkInvalid.
+    // 메시지는 문서에 없어 정했다. 웹은 이 코드에서 새 링크 요청을 안내한다(문서). 없는 링크와 만료, 소비를 구분하지 않는다.
+    LINK_INVALID(HttpStatus.NOT_FOUND, "링크를 사용할 수 없습니다. 새 링크를 요청해 주세요."),
     SIGNUP_EMAIL_VERIFICATION_REQUIRED(HttpStatus.CONFLICT, "이메일 확인이 필요합니다."),
     SIGNUP_CONSENTS_CHANGED(HttpStatus.CONFLICT, "필수 동의 문서가 바뀌었습니다. 다시 확인해 주세요."),
     // 회원 인증 오류. 근거: design/api/README.md "세션 오류와 재시도"(AUTHENTICATION_REQUIRED와 SESSION_UNAVAILABLE 조건은 plasurf-docs PR #4),

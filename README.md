@@ -127,7 +127,7 @@ plasurf-api/
 - 오류 응답은 `{ code, message, requestId }` 형식이다. 기능 코드에서는 `ApiException`을 던진다.
 - 가입, 로그인, OAuth 시작, 쿠키로 인증하는 상태 변경은 `AllowedOrigins.verify()`로 `Origin`을 허용 출처와 정확히 비교한다. 없거나 다르면 403 `FORBIDDEN`. CORS도 같은 허용 출처를 쓰고, 다른 출처의 요청은 같은 403으로 막는다. 근거: plasurf-docs `infrastructure/deployment.md` "쿠키와 요청 출처 검증"
 - 인증 응답과 오류 응답에는 `Cache-Control: private, no-store`(`CacheHeaders`)를 붙인다.
-- 브라우저에 주는 무작위 토큰은 `RandomToken`으로 만들고 DB에는 SHA-256만 저장한다.
+- 브라우저에 주는 무작위 토큰은 `RandomToken`으로 만들고 DB에는 SHA-256만 저장한다. 예외: 이메일 링크 토큰(`LinkToken`)은 같은 `email_verifications.secret_digest`에 저장하는 코드처럼 `EmailCodeDigester`의 HMAC으로 저장한다.
 - 현재 시각은 `Clock` 빈에서 얻는다.
 - 로그에 남기면 안 되는 값은 [docs/code-guide.md](docs/code-guide.md) "로그"를 따른다.
 
