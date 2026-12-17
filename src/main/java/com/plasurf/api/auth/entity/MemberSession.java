@@ -15,7 +15,7 @@ import org.hibernate.annotations.UuidGenerator;
 
 /**
  * 회원의 로그인 한 번. id가 Access JWT의 sid다. 근거: plasurf-docs design/data-model.md member_sessions
- * 폐기는 지금 로그아웃만 한다. 비밀번호 재설정은 만들 때 사유를 더한다.
+ * 폐기는 로그아웃과 비밀번호 재설정이 한다.
  */
 @Entity
 @Table(name = "member_sessions")
@@ -27,8 +27,11 @@ public class MemberSession {
     public static final Duration IDLE_LIFETIME = Duration.ofDays(7);
     public static final Duration MAX_LIFETIME = Duration.ofDays(30);
 
-    /** 근거: design/data-model.md member_sessions.revoke_reason (일반 로그아웃은 LOGOUT) */
-    private static final String LOGOUT = "LOGOUT";
+    /**
+     * 폐기 사유 코드(revoke_reason).
+     * 근거: plasurf-docs f668bc8 design/data-model.md member_sessions (일반 로그아웃은 LOGOUT, 비밀번호 재설정으로 폐기한 세션은 PASSWORD_RESET)
+     */
+    public enum RevokeReason { LOGOUT, PASSWORD_RESET }
 
     @Id
     @UuidGenerator(style = UuidGenerator.Style.VERSION_7)
@@ -95,7 +98,12 @@ public class MemberSession {
      * 근거: design/api/authentication.md "로그아웃", design/data-model.md member_sessions.revoke_reason (일반 로그아웃은 LOGOUT, plasurf-docs PR #7)
      */
     public void revokeByLogout(Instant now) {
+        revoke(RevokeReason.LOGOUT, now);
+    }
+
+    /** 이미 폐기된 세션은 부르는 쪽이 고르지 않는다(AccountAccessRevoker는 폐기되지 않은 세션만 잠근다). */
+    public void revoke(RevokeReason reason, Instant now) {
         revokedAt = now.truncatedTo(ChronoUnit.MICROS);
-        revokeReason = LOGOUT;
+        revokeReason = reason.name();
     }
 }

@@ -14,7 +14,7 @@ import org.hibernate.annotations.UuidGenerator;
 
 /**
  * 회원 세션의 갱신 토큰. 원문은 쿠키로만 주고 해시(RandomToken)만 저장한다. 근거: plasurf-docs design/data-model.md member_refresh_tokens
- * 세션당 ACTIVE 하나는 부분 고유 인덱스(uq_refresh_active_session)가 지킨다. 폐기(REVOKED)는 지금 로그아웃만 한다.
+ * 세션당 ACTIVE 하나는 부분 고유 인덱스(uq_refresh_active_session)가 지킨다. 폐기(REVOKED)는 로그아웃과 비밀번호 재설정이 한다.
  */
 @Entity
 @Table(name = "member_refresh_tokens")
