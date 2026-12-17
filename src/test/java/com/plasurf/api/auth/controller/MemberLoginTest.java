@@ -2,6 +2,7 @@ package com.plasurf.api.auth.controller;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -11,9 +12,12 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.plasurf.api.auth.controller.MemberSessionControllerTest.MovableClock;
+import com.plasurf.api.auth.entity.LinkToken;
+import com.plasurf.api.auth.service.EmailCodeDigester;
 import com.plasurf.api.auth.service.LoginConcurrencyLimiter;
 import com.plasurf.api.auth.service.LoginThrottleDigester;
 import com.plasurf.api.auth.service.PasswordHasher;
+import com.plasurf.api.support.HeldLock;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -25,9 +29,12 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -79,6 +86,9 @@ class MemberLoginTest {
 
     @Autowired
     LoginThrottleDigester digester;
+
+    @Autowired
+    EmailCodeDigester linkDigester;
 
     private final HttpClient http = HttpClient.newHttpClient();
     private final JsonMapper json = JsonMapper.builder().build();
@@ -329,12 +339,117 @@ class MemberLoginTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM login_throttles", Integer.class)).isZero();
     }
 
+    /**
+     * 비밀번호 재설정과 겹친 로그인. 재설정은 계정 행을 FOR NO KEY UPDATE로 잠그고 계정의 열린 세션을 폐기한다(PasswordResetService).
+     * 로그인이 계정 행을 잠그지 않으면, 옛 비밀번호 검증과 세션 INSERT 사이에 재설정이 커밋될 때 그 세션이 폐기 대상에서 빠져 살아남는다
+     * (PR #91 자동 리뷰 1회차). 근거: plasurf-docs design/authentication.md "비밀번호 설정과 재설정"(모든 기존 회원 세션 폐기)
+     */
+    @Nested
+    @DisplayName("비밀번호 재설정과 겹치면")
+    class WithPasswordReset {
+
+        private static final String NEW_PASSWORD = "brand new password 42";
+
+        /** 재설정이 계정 행을 잠근 채 링크 잠금에서 멈춰 있는 동안 로그인이 들어온다. */
+        @Test
+        @DisplayName("재설정이 먼저 계정을 잠그면 로그인은 기다렸다가 새 해시로 검증해 옛 비밀번호는 401이고 세션을 만들지 않는다")
+        void resetFirst() throws Exception {
+            UUID account = insertMember(EMAIL, "ACTIVE", PASSWORD);
+            insertProfile(account);
+            LinkToken link = insertLink(account);
+            CompletableFuture<HttpResponse<String>> reset;
+            CompletableFuture<HttpResponse<String>> login;
+            try (HeldLock lock = HeldLock.on("SELECT id FROM email_verifications FOR UPDATE")) {
+                reset = resetAsync(link);
+                lock.awaitWaiters(1);
+                login = http.sendAsync(loginRequest(body(EMAIL, PASSWORD)), HttpResponse.BodyHandlers.ofString());
+                lock.awaitWaiters(2);
+            }
+
+            assertThat(reset.get(10, TimeUnit.SECONDS).statusCode()).as("재설정").isEqualTo(204);
+            assertError(login.get(10, TimeUnit.SECONDS), 401, "INVALID_CREDENTIALS");
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM member_sessions WHERE account_id = ?", Integer.class, account)).isZero();
+        }
+
+        /** 로그인이 옛 비밀번호를 검증하는 도중(Argon2id)에 재설정이 들어온다. */
+        @Test
+        @DisplayName("로그인이 먼저 계정을 잠그면 재설정은 기다렸다가 그 로그인이 만든 세션도 PASSWORD_RESET으로 폐기한다")
+        void loginFirst() throws Exception {
+            UUID account = insertMember(EMAIL, "ACTIVE", PASSWORD);
+            insertProfile(account);
+            LinkToken link = insertLink(account);
+            CountDownLatch verifying = new CountDownLatch(1);
+            CountDownLatch release = new CountDownLatch(1);
+            doAnswer(invocation -> {
+                verifying.countDown();
+                release.await(10, TimeUnit.SECONDS);
+                return invocation.callRealMethod();
+            }).when(passwordHasher).matches(any(), any());
+
+            CompletableFuture<HttpResponse<String>> login = http.sendAsync(loginRequest(body(EMAIL, PASSWORD)), HttpResponse.BodyHandlers.ofString());
+            assertThat(verifying.await(10, TimeUnit.SECONDS)).as("로그인이 비밀번호 검증에 들어갔다").isTrue();
+            CompletableFuture<HttpResponse<String>> reset = resetAsync(link);
+            try {
+                awaitBlockedRequests(1);
+            } finally {
+                release.countDown();
+            }
+
+            HttpResponse<String> signedIn = login.get(10, TimeUnit.SECONDS);
+            assertThat(signedIn.statusCode()).as("옛 비밀번호 로그인").isEqualTo(200);
+            assertThat(reset.get(10, TimeUnit.SECONDS).statusCode()).as("재설정").isEqualTo(204);
+            assertThat(jdbc.queryForList("SELECT revoke_reason FROM member_sessions WHERE account_id = ?", String.class, account))
+                    .containsExactly("PASSWORD_RESET");
+            assertThat(jdbc.queryForList("SELECT t.status FROM member_refresh_tokens t JOIN member_sessions s ON s.id = t.session_id "
+                    + "WHERE s.account_id = ?", String.class, account)).containsExactly("REVOKED");
+            assertThat(meStatus(json.readTree(signedIn.body()).get("accessToken").asString())).as("로그인으로 받은 토큰").isEqualTo(401);
+        }
+
+        private CompletableFuture<HttpResponse<String>> resetAsync(LinkToken link) {
+            return http.sendAsync(HttpRequest.newBuilder(URI.create("http://" + LOCAL + ":" + port + "/api/v1/auth/password-resets"))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"token\":\"" + link.value() + "\",\"password\":\"" + NEW_PASSWORD + "\"}"))
+                    .build(), HttpResponse.BodyHandlers.ofString());
+        }
+
+        /** 1분 전에 활성화돼 30분 유효한 재설정 링크. 발급 API가 아직 없어 직접 넣는다(PasswordResetTest와 같다). */
+        private LinkToken insertLink(UUID account) {
+            LinkToken token = LinkToken.generate(UUID.randomUUID());
+            Instant issuedAt = NOW.minus(Duration.ofMinutes(1));
+            jdbc.update("INSERT INTO email_verifications (id, purpose, target_type, target_id, email, secret_digest, send_status, "
+                            + "send_deadline_at, accepted_at, issued_at, expires_at) VALUES (?, 'PASSWORD_RESET', 'ACCOUNT', ?, ?, ?, 'ACCEPTED', ?, ?, ?, ?)",
+                    token.verificationId(), account, EMAIL, linkDigester.digest(token), ts(issuedAt), ts(issuedAt), ts(issuedAt),
+                    ts(NOW.plus(Duration.ofMinutes(30))));
+            return token;
+        }
+
+        /** 다른 연결의 잠금을 기다리는 요청이 count개가 될 때까지 기다린다. 5초 안에 안 되면 실패한다(HeldLock.awaitWaiters와 같은 방식). */
+        private void awaitBlockedRequests(int count) throws InterruptedException {
+            JdbcTemplate observer = PostgresTestDatabase.migrateJdbc();
+            for (int i = 0; i < 100; i++) {
+                Integer blocked = observer.queryForObject(
+                        "SELECT count(*) FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0", Integer.class);
+                if (blocked >= count) {
+                    return;
+                }
+                Thread.sleep(50);
+            }
+            throw new AssertionError("요청 " + count + "개가 잠금을 기다리지 않았다");
+        }
+    }
+
     private HttpResponse<String> login(String body) throws Exception {
         return send(ORIGIN, body, null);
     }
 
     private HttpResponse<String> login(String body, String forwardedFor) throws Exception {
         return send(ORIGIN, body, forwardedFor);
+    }
+
+    private HttpRequest loginRequest(String body) {
+        return HttpRequest.newBuilder(URI.create("http://" + LOCAL + ":" + port + "/api/v1/auth/session"))
+                .header("Content-Type", "application/json").header("Origin", ORIGIN)
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
     }
 
     private HttpResponse<String> send(String origin, String body, String forwardedFor) throws Exception {
@@ -408,6 +523,7 @@ class MemberLoginTest {
     }
 
     private void clear() {
+        jdbc.update("DELETE FROM email_verifications");
         jdbc.update("DELETE FROM login_throttles");
         jdbc.update("DELETE FROM member_refresh_tokens");
         jdbc.update("DELETE FROM member_sessions");
