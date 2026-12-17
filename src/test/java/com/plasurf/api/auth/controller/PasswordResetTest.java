@@ -28,6 +28,7 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -365,6 +366,17 @@ class PasswordResetTest {
         void deadlinePassesWhileWaiting(String table) throws Exception {
             scheduleWithdrawal(NOW.plusSeconds(300));
             expiresWhileWaiting(table);
+        }
+
+        /** 비밀이 틀린 토큰으로 계정과 세션 잠금을 쥐지 못하게 한다. 링크 ID만 알면 그 계정의 쓰기를 붙잡을 수 있었다(PR #91 자동 리뷰 1회차). */
+        @Test
+        @DisplayName("비밀이 틀린 토큰은 계정 잠금을 기다리지 않고 바로 404")
+        void wrongSecretSkipsLocks() throws Exception {
+            try (HeldLock lock = HeldLock.on(lockAccount())) {
+                Future<HttpResponse<String>> reset = pool.submit(() -> reset(LinkToken.generate(link.verificationId()).value(), NEW_PASSWORD));
+
+                f.assertError(reset.get(3, TimeUnit.SECONDS), 404, "LINK_INVALID");
+            }
         }
 
         @Test
