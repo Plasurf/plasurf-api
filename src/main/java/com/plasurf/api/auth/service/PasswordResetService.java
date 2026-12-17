@@ -42,14 +42,15 @@ public class PasswordResetService {
     /**
      * 링크를 쓸 수 있으면 만료 시각을 돌려준다. 읽기 전용 트랜잭션이라 링크 행(verified_at, consumed_at, expires_at)을 바꾸지 않는다(문서).
      * 잠그지 않는다: 바꾸는 것이 없고, 확인 직후 바뀌어도 제출이 다시 확인한다.
+     * 제출과 같이 재설정 링크 행만 찾고 검증값이 맞을 때만 계정을 읽는다(PR #91 자동 리뷰 2회차). 다른 용도의 행 ID로는 계정에 닿지 않는다.
      */
     @Transactional(readOnly = true)
     public LinkStatusResponse findLinkStatus(String rawToken) {
         LinkToken token = LinkToken.parse(rawToken).orElseThrow(PasswordResetService::linkInvalid);
-        EmailVerification link = emailVerificationRepository.findById(token.verificationId())
-                .orElseThrow(PasswordResetService::linkInvalid);
-        Account account = accountRepository.findById(link.getTargetId()).orElseThrow(PasswordResetService::linkInvalid);
-        if (!link.matches(digester.digest(token)) || !link.isUsablePasswordResetLinkFor(account, clock.instant())) {
+        UUID accountId = findAccountIdOf(token, digester.digest(token));
+        EmailVerification link = emailVerificationRepository.findById(token.verificationId()).orElseThrow(PasswordResetService::linkInvalid);
+        Account account = accountRepository.findById(accountId).orElseThrow(PasswordResetService::linkInvalid);
+        if (!link.isUsablePasswordResetLinkFor(account, clock.instant())) {
             throw linkInvalid();
         }
         return new LinkStatusResponse(link.getExpiresAt());
@@ -75,10 +76,7 @@ public class PasswordResetService {
         byte[] digest = digester.digest(token);
         // 비밀이 틀린 토큰은 잠그기 전에 끝낸다. 링크 ID만 아는 요청이 계정과 세션 잠금을 붙잡지 못하게 한다(PR #91 자동 리뷰 1회차).
         // 검증값은 발급 뒤 바뀌지 않지만 잠근 뒤에도 다시 비교한다(아래).
-        UUID accountId = emailVerificationRepository.findPasswordResetTarget(token.verificationId())
-                .filter(target -> target.matches(digest))
-                .map(EmailVerificationRepository.PasswordResetTarget::getAccountId)
-                .orElseThrow(PasswordResetService::linkInvalid);
+        UUID accountId = findAccountIdOf(token, digest);
         memberLocks.lockAccount(accountId);
         Account account = accountRepository.findById(accountId).orElseThrow(PasswordResetService::linkInvalid);
         EmailVerification link = emailVerificationRepository.lockForPasswordReset(token.verificationId(), accountId)
@@ -101,6 +99,14 @@ public class PasswordResetService {
         link.markVerified(now);
         link.consume(now);
         access.revokeAll(account, MemberSession.RevokeReason.PASSWORD_RESET, now);
+    }
+
+    /** 재설정 링크 행(PASSWORD_RESET, ACCOUNT)의 검증값이 맞으면 대상 계정 ID. 잠그지 않고 엔티티도 불러오지 않는다. 아니면 404 */
+    private UUID findAccountIdOf(LinkToken token, byte[] digest) {
+        return emailVerificationRepository.findPasswordResetTarget(token.verificationId())
+                .filter(target -> target.matches(digest))
+                .map(EmailVerificationRepository.PasswordResetTarget::getAccountId)
+                .orElseThrow(PasswordResetService::linkInvalid);
     }
 
     private static ApiException linkInvalid() {

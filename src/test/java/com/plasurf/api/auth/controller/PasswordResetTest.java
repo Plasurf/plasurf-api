@@ -161,6 +161,19 @@ class PasswordResetTest {
             assertThat(snapshot()).isEqualTo(before);
         }
 
+        /** 재설정이 아닌 행은 비밀이 맞아도 계정을 읽지 않고 404다(PR #91 자동 리뷰 2회차). 제출도 같은 조회를 쓴다. */
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"SIGNUP", "PROFILE_DELETE"})
+        @DisplayName("다른 용도 행의 ID와 비밀로 만든 토큰은 404 LINK_INVALID")
+        void rejectsOtherPurpose(String purpose) throws Exception {
+            String token = otherPurposeToken(purpose);
+            Map<String, List<String>> before = snapshot();
+
+            f.assertError(validate(body(token)), 404, "LINK_INVALID");
+            f.assertError(reset(token, NEW_PASSWORD), 404, "LINK_INVALID");
+            assertThat(snapshot()).isEqualTo(before);
+        }
+
         @ParameterizedTest(name = "{0}")
         @ValueSource(strings = {"{}", "{\"token\":null}", "{\"token\":123}", "{\"token\":[\"a\"]}"})
         @DisplayName("토큰이 없거나 문자열이 아니면 400 VALIDATION_FAILED")
@@ -456,6 +469,20 @@ class PasswordResetTest {
             default -> throw new IllegalArgumentException(reason);
         }
         return link.value();
+    }
+
+    /**
+     * 활성 코드 행 하나를 링크 토큰의 비밀로 넣는다. SIGNUP은 대상이 가입 세션, PROFILE_DELETE는 이 계정의 프로필이다.
+     * 대상 ID를 계정 ID로 두면 대상 확인만으로는 거르지 못하므로, 용도로 걸러지는지 본다.
+     */
+    private String otherPurposeToken(String purpose) {
+        LinkToken token = LinkToken.generate(UUID.randomUUID());
+        boolean signup = purpose.equals("SIGNUP");
+        jdbc.update("INSERT INTO email_verifications (id, purpose, target_type, target_id, email, session_id, secret_digest, send_status, "
+                        + "send_deadline_at, accepted_at, issued_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'ACCEPTED', ?, ?, ?, ?)",
+                token.verificationId(), purpose, signup ? "SIGNUP_SESSION" : "PROFILE", signup ? account : profile, account + "@example.com",
+                signup ? null : session, digester.digest(token), ts(NOW), ts(NOW), ts(NOW), ts(NOW.plus(Duration.ofMinutes(10))));
+        return token.value();
     }
 
     private void scheduleWithdrawal(Instant purgeAfter) {

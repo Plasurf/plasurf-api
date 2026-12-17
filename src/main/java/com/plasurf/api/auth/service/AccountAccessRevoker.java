@@ -33,7 +33,8 @@ public class AccountAccessRevoker {
 
     /**
      * MANDATORY: 잠금은 부르는 쪽 트랜잭션이 끝날 때까지 쥐어야 한다.
-     * 전제조건: 같은 트랜잭션에서 계정 행을 먼저 잠갔다. 잠그지 않으면 그 사이에 열린 세션을 놓친다(로그인은 계정을 잠그지 않는다).
+     * 전제조건: 같은 트랜잭션에서 계정 행을 먼저 잠갔다(MemberLocks.lockAccount). 로그인은 해시를 읽기 전에 계정 행을 FOR SHARE로 잡으므로
+     *   (MemberLoginService) 이 잠금과 부딪혀 한 줄로 선다. 그래서 진행 중인 로그인이 만든 새 세션도 커밋된 뒤에 여기서 잠겨 놓치지 않는다.
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public LockedAccess lock(UUID accountId) {
