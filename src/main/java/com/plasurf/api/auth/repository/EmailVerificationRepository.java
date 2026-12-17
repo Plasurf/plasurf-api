@@ -95,6 +95,19 @@ public interface EmailVerificationRepository extends JpaRepository<EmailVerifica
     Optional<EmailVerification> lockForProfileDeletion(UUID id, UUID profileId, UUID sessionId);
 
     /**
+     * 비밀번호 재설정 링크의 대상 계정 ID. 계정 행을 먼저 잠그려고 링크 행을 잠그기 전에 읽는다(잠금 순서 계정 → 링크).
+     * 엔티티를 불러오지 않는 이유: 불러오면 뒤의 잠금 조회가 영속성 컨텍스트의 옛 상태를 돌려준다(MemberRefreshTokenRepository.findSessionIdByTokenHash와 같다).
+     * 대상은 발급 뒤 바뀌지 않는 컬럼이라(updatable = false) 잠그지 않고 읽어도 된다.
+     */
+    @Query("select v.targetId from EmailVerification v where v.id = :id and v.purpose = 'PASSWORD_RESET' and v.targetType = 'ACCOUNT'")
+    Optional<UUID> findPasswordResetAccountId(UUID id);
+
+    /** 이 계정의 비밀번호 재설정 링크 행만 FOR UPDATE로 잠근다. 계정 행을 잠근 뒤에 부른다(PasswordResetService.reset). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select v from EmailVerification v where v.id = :id and v.purpose = 'PASSWORD_RESET' and v.targetId = :accountId")
+    Optional<EmailVerification> lockForPasswordReset(UUID id, UUID accountId);
+
+    /**
      * 정규화 이메일로 등록된 계정이 있는가. accounts는 계정 엔티티 없이 읽기만 한다.
      * lower(email)로 비교하는 이유: 고유 인덱스 uq_accounts_email이 lower(email)이라 이 인덱스를 쓰고, 고유 판정과 같은 기준이 된다.
      *   저장값은 정규화(소문자)라 email = :email과 결과가 같다. 탈퇴(WITHDRAWN)는 email이 비어 걸리지 않는다.
