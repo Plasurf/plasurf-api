@@ -43,6 +43,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
 
@@ -408,6 +409,56 @@ class PasswordResetTest {
 
             assertThat(reset.get().statusCode()).isEqualTo(204);
             assertThat(jdbc.queryForObject("SELECT status FROM member_refresh_tokens WHERE id = ?", String.class, successor)).isEqualTo("REVOKED");
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM member_refresh_tokens t JOIN member_sessions s ON s.id = t.session_id "
+                    + "WHERE s.account_id = ? AND t.status = 'ACTIVE'", Integer.class, account)).isZero();
+        }
+
+        /**
+         * 실제 갱신과 겹친다. 갱신이 세션 → 토큰 순으로 잠근 뒤 계정까지 잠그면, 계정 → 세션 순인 재설정과 교착된다.
+         * 근거: plasurf-docs design/authentication.md "비밀번호 설정과 재설정"(모든 기존 회원 세션과 갱신 토큰 폐기)
+         */
+        @Test
+        @DisplayName("갱신이 세션을 쥐고 있으면 재설정이 기다렸다가 둘 다 끝나고, 갱신이 만든 토큰도 폐기된다")
+        void refreshFirst() throws Exception {
+            Future<?> refreshed;
+            Future<HttpResponse<String>> reset;
+            try (HeldLock lock = HeldLock.on(lockTokenOfSession())) {
+                refreshed = pool.submit(() -> memberSessionService.refresh(refresh, null));
+                lock.awaitWaiters(1);
+                reset = pool.submit(() -> reset(link.value(), NEW_PASSWORD));
+                lock.awaitWaiters(2);
+            }
+
+            assertThat(refreshed.get(10, TimeUnit.SECONDS)).as("갱신").isNotNull();
+            assertThat(reset.get(10, TimeUnit.SECONDS).statusCode()).as("재설정").isEqualTo(204);
+            assertNoActiveToken();
+        }
+
+        /** 근거: plasurf-docs design/api/authentication.md "액세스 토큰 갱신"(폐기된 세션은 401 SESSION_UNAVAILABLE) */
+        @Test
+        @DisplayName("재설정이 계정과 세션을 쥐고 있으면 갱신이 기다렸다가 401 SESSION_UNAVAILABLE로 끝난다")
+        void resetBeforeRefresh() throws Exception {
+            Future<?> refreshed;
+            Future<HttpResponse<String>> reset;
+            try (HeldLock lock = HeldLock.on(lockTokenOfSession())) {
+                reset = pool.submit(() -> reset(link.value(), NEW_PASSWORD));
+                lock.awaitWaiters(1);
+                refreshed = pool.submit(() -> memberSessionService.refresh(refresh, null));
+                lock.awaitWaiters(2);
+            }
+
+            assertThat(reset.get(10, TimeUnit.SECONDS).statusCode()).as("재설정").isEqualTo(204);
+            assertThatThrownBy(() -> refreshed.get(10, TimeUnit.SECONDS)).cause()
+                    .isInstanceOf(ApiException.class).extracting("status", "code")
+                    .containsExactly(HttpStatus.UNAUTHORIZED, "SESSION_UNAVAILABLE");
+            assertNoActiveToken();
+        }
+
+        private String lockTokenOfSession() {
+            return "SELECT id FROM member_refresh_tokens WHERE session_id = '" + session + "' FOR UPDATE";
+        }
+
+        private void assertNoActiveToken() {
             assertThat(jdbc.queryForObject("SELECT count(*) FROM member_refresh_tokens t JOIN member_sessions s ON s.id = t.session_id "
                     + "WHERE s.account_id = ? AND t.status = 'ACTIVE'", Integer.class, account)).isZero();
         }

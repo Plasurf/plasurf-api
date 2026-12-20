@@ -35,6 +35,7 @@ class MemberLocksTest {
     @DisplayName("트랜잭션 밖에서 부르면 IllegalTransactionStateException이다")
     void requiresTransaction() {
         assertThatThrownBy(() -> memberLocks.lockAccount(UUID.randomUUID())).isInstanceOf(IllegalTransactionStateException.class);
+        assertThatThrownBy(() -> memberLocks.lockAccountAgainstLogin(UUID.randomUUID())).isInstanceOf(IllegalTransactionStateException.class);
         assertThatThrownBy(() -> memberLocks.holdProfile(UUID.randomUUID())).isInstanceOf(IllegalTransactionStateException.class);
     }
 
@@ -43,6 +44,7 @@ class MemberLocksTest {
     void toleratesMissingRows() {
         assertThatCode(() -> new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
             memberLocks.lockAccount(UUID.randomUUID());
+            memberLocks.lockAccountAgainstLogin(UUID.randomUUID());
             memberLocks.holdProfile(UUID.randomUUID());
         })).doesNotThrowAnyException();
     }

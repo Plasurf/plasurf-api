@@ -10,6 +10,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.stream.IntStream;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
 import com.plasurf.api.auth.controller.MemberSessionControllerTest.MovableClock;
 import com.plasurf.api.auth.entity.LinkToken;
@@ -17,6 +18,7 @@ import com.plasurf.api.auth.service.EmailCodeDigester;
 import com.plasurf.api.auth.service.LoginConcurrencyLimiter;
 import com.plasurf.api.auth.service.LoginThrottleDigester;
 import com.plasurf.api.auth.service.PasswordHasher;
+import com.plasurf.api.common.web.MemberLocks;
 import com.plasurf.api.support.HeldLock;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.net.URI;
@@ -26,11 +28,13 @@ import java.net.http.HttpResponse;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -44,6 +48,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -83,6 +89,12 @@ class MemberLoginTest {
 
     @Autowired
     LoginConcurrencyLimiter concurrencyLimiter;
+
+    @Autowired
+    MemberLocks memberLocks;
+
+    @Autowired
+    PlatformTransactionManager transactionManager;
 
     @Autowired
     LoginThrottleDigester digester;
@@ -340,7 +352,44 @@ class MemberLoginTest {
     }
 
     /**
-     * 비밀번호 재설정과 겹친 로그인. 재설정은 계정 행을 FOR NO KEY UPDATE로 잠그고 계정의 열린 세션을 폐기한다(PasswordResetService).
+     * 근거: plasurf-docs design/api/authentication.md "이메일과 비밀번호로 로그인"(성공 200).
+     * 가설: 로그인이 계정 행을 FOR SHARE로 잡으면 게시글 작성 같은 쓰기(MemberLocks.lockAccount)를 기다리는 동안 로그인 자리 4개를 모두 쥐어,
+     * 다른 출처의 다른 계정까지 429를 받는다.
+     * 확인: FOR SHARE에서 X는 5초 안에 하나도 끝나지 않고 Y는 2초 뒤 429 (2026-12-20)
+     */
+    @Test
+    @DisplayName("계정을 잠근 다른 쓰기가 끝나지 않아도 그 계정의 로그인 4개가 끝나고, 다른 출처의 다른 계정도 로그인된다")
+    void doesNotWaitForOtherWrites() throws Exception {
+        UUID x = insertMember(EMAIL, "ACTIVE", PASSWORD);
+        insertProfile(x);
+        insertProfile(insertMember("other@example.com", "ACTIVE", PASSWORD));
+        List<Integer> xStatuses = new ArrayList<>();
+        AtomicInteger yStatus = new AtomicInteger();
+        // 잠금 SQL을 여기에 베끼지 않고 운영 코드의 lockAccount를 부른다. 그 잠금이 로그인을 막는 세기로 바뀌어도 실패한다(PR #93 자동 리뷰 1회차).
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            memberLocks.lockAccount(x);
+            List<CompletableFuture<Integer>> logins = IntStream.range(0, 4)
+                    .mapToObj(i -> statusWithin5Seconds(loginRequest(body(EMAIL, PASSWORD))))
+                    .toList();
+            logins.forEach(login -> xStatuses.add(login.join()));
+            yStatus.set(statusWithin5Seconds(loginRequest(body("other@example.com", PASSWORD), "203.0.113.9, 10.0.0.1")).join());
+        });
+
+        assertSoftly(softly -> {
+            softly.assertThat(xStatuses).as("잠긴 계정 X의 로그인(-1은 5초 안에 끝나지 않음)").containsExactly(200, 200, 200, 200);
+            softly.assertThat(yStatus.get()).as("다른 출처의 계정 Y 로그인").isEqualTo(200);
+        });
+    }
+
+    /** 응답 상태. 5초 안에 끝나지 않으면 -1 */
+    private CompletableFuture<Integer> statusWithin5Seconds(HttpRequest request) {
+        return http.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+                .thenApply(HttpResponse::statusCode)
+                .completeOnTimeout(-1, 5, TimeUnit.SECONDS);
+    }
+
+    /**
+     * 비밀번호 재설정과 겹친 로그인. 재설정은 계정 행을 FOR UPDATE로 잠그고 계정의 열린 세션을 폐기한다(PasswordResetService).
      * 로그인이 계정 행을 잠그지 않으면, 옛 비밀번호 검증과 세션 INSERT 사이에 재설정이 커밋될 때 그 세션이 폐기 대상에서 빠져 살아남는다
      * (PR #91 자동 리뷰 1회차). 근거: plasurf-docs design/authentication.md "비밀번호 설정과 재설정"(모든 기존 회원 세션 폐기)
      */
@@ -444,6 +493,10 @@ class MemberLoginTest {
 
     private HttpResponse<String> login(String body, String forwardedFor) throws Exception {
         return send(ORIGIN, body, forwardedFor);
+    }
+
+    private HttpRequest loginRequest(String body, String forwardedFor) {
+        return HttpRequest.newBuilder(loginRequest(body), (name, value) -> true).header("X-Forwarded-For", forwardedFor).build();
     }
 
     private HttpRequest loginRequest(String body) {

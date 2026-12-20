@@ -60,6 +60,7 @@ public class PasswordResetService {
      * 새 비밀번호를 저장하고 링크를 소비하며 계정의 모든 세션, 갱신 토큰, Access JWT를 무효로 만든다. 모두 한 트랜잭션이다(문서).
      *
      * 잠금 순서: 링크의 대상 계정 ID와 검증값만 읽는다(잠금 없음, 비밀이 틀리면 여기서 404) → 계정 행 → 링크 행 → 세션 → 갱신 토큰(AccountAccessRevoker).
+     *   계정은 진행 중인 로그인도 기다리게 하는 lockAccountAgainstLogin으로 잠근다. 로그인이 만드는 세션까지 폐기하기 위해서다.
      *   계정을 먼저 잠그는 것은 프로필 삭제, 코드 발송(MemberSessionGuard: 계정 → 세션)과 같다.
      *   같은 링크의 두 제출은 계정 잠금에서 한 줄로 서고, 뒤 제출은 앞 제출이 커밋한 consumed_at을 읽고 404로 끝난다.
      * 시각은 잠금을 모두 얻은 뒤에 읽고, 그 뒤에 검사를 차례로 한다. 링크 만료와 복구 마감은 맨 뒤에 본다(PR #84 리뷰:
@@ -77,7 +78,7 @@ public class PasswordResetService {
         // 비밀이 틀린 토큰은 잠그기 전에 끝낸다. 링크 ID만 아는 요청이 계정과 세션 잠금을 붙잡지 못하게 한다(PR #91 자동 리뷰 1회차).
         // 검증값은 발급 뒤 바뀌지 않지만 잠근 뒤에도 다시 비교한다(아래).
         UUID accountId = findAccountIdOf(token, digest);
-        memberLocks.lockAccount(accountId);
+        memberLocks.lockAccountAgainstLogin(accountId);
         Account account = accountRepository.findById(accountId).orElseThrow(PasswordResetService::linkInvalid);
         EmailVerification link = emailVerificationRepository.lockForPasswordReset(token.verificationId(), accountId)
                 .orElseThrow(PasswordResetService::linkInvalid);
