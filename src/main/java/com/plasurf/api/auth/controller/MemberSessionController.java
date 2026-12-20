@@ -10,6 +10,7 @@ import com.plasurf.api.auth.service.MemberLoginService;
 import com.plasurf.api.auth.service.MemberSessionService;
 import com.plasurf.api.common.error.ApiException;
 import com.plasurf.api.common.error.ErrorCode;
+import com.plasurf.api.common.token.WithdrawalRecoveryTokens;
 import com.plasurf.api.common.web.AllowedOrigins;
 import com.plasurf.api.common.web.ApiPaths;
 import com.plasurf.api.common.web.CacheHeaders;
@@ -20,6 +21,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Collections;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
@@ -47,17 +49,28 @@ public class MemberSessionController {
     /**
      * 근거: signInWithPassword. 브라우저의 Origin을 확인한다(openapi description). 본문 형식 오류(400)는 Spring이 먼저 판단한다(갱신과 같다).
      * 접속 출처는 X-Forwarded-For 끝에서 두 번째 값이고, 값이 둘 미만이거나 IP가 아니면 접속 주소다(SourceAddress).
-     * 실패(401, 429)는 예외로 끝나 Set-Cookie가 없다. 쿠키는 가입 완료와 같고 Max-Age는 응답을 만드는 지금부터 세션 만료까지다.
+     * 실패(401, 429)는 예외로 끝나 Set-Cookie가 없다. 탈퇴 예약 중(409)만 복구 쿠키를 넣는다. 응답에 먼저 붙여 두면 예외 처리 뒤에도 나간다(로그아웃과 같다).
+     * 쿠키는 가입 완료와 같고 Max-Age는 응답을 만드는 지금부터 세션 만료까지다.
      */
     @PostMapping
     ResponseEntity<AccessSessionResponse> login(
             @RequestHeader(name = HttpHeaders.ORIGIN, required = false) String origin,
             @Valid @RequestBody LoginRequest request,
-            HttpServletRequest servletRequest) {
+            HttpServletRequest servletRequest,
+            HttpServletResponse response) {
         allowedOrigins.verify(origin);
         SourceAddress source = SourceAddress.resolve(
                 Collections.list(servletRequest.getHeaders("X-Forwarded-For")), servletRequest.getRemoteAddr());
-        MemberLoginService.SignedIn signedIn = memberLoginService.login(request.email(), request.password(), source);
+        return switch (memberLoginService.login(request.email(), request.password(), source)) {
+            case MemberLoginService.SignedIn signedIn -> signedIn(signedIn);
+            case MemberLoginService.RecoveryRequired(WithdrawalRecoveryTokens.Issued token) -> {
+                response.addHeader(HttpHeaders.SET_COOKIE, MemberCookies.recovery(token.value(), remainingUntil(token.expiresAt())).toString());
+                throw new ApiException(ErrorCode.WITHDRAWAL_PENDING);
+            }
+        };
+    }
+
+    private ResponseEntity<AccessSessionResponse> signedIn(MemberLoginService.SignedIn signedIn) {
         Duration refreshMaxAge = Duration.between(clock.instant(), signedIn.login().refreshExpiresAt());
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, CacheHeaders.PRIVATE_NO_STORE)
@@ -80,12 +93,17 @@ public class MemberSessionController {
             @Valid @RequestBody SessionRefreshRequest request) {
         allowedOrigins.verify(origin);
         RefreshedSession refreshed = memberSessionService.refresh(token, request.profileId());
-        Duration remaining = Duration.between(clock.instant(), refreshed.login().refreshExpiresAt());
-        Duration refreshMaxAge = remaining.isNegative() ? Duration.ZERO : remaining;
+        Duration refreshMaxAge = remainingUntil(refreshed.login().refreshExpiresAt());
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, CacheHeaders.PRIVATE_NO_STORE)
                 .header(HttpHeaders.SET_COOKIE, MemberCookies.of(MemberCookies.REFRESH_NAME, refreshed.login().refreshToken(), refreshMaxAge).toString())
                 .body(AccessSessionResponse.of(refreshed));
+    }
+
+    /** 음수면 ResponseCookie가 Max-Age를 빼 세션 쿠키가 되므로 0으로 둔다(refresh 주석). */
+    private Duration remainingUntil(Instant expiresAt) {
+        Duration remaining = Duration.between(clock.instant(), expiresAt);
+        return remaining.isNegative() ? Duration.ZERO : remaining;
     }
 
     /**

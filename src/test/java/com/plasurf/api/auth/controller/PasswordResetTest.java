@@ -593,7 +593,7 @@ class PasswordResetTest {
      * (support/FixedTestClock). HTTP 응답은 MemberLoginTest와 MemberSessionControllerTest가 본다.
      */
     private MemberLoginService.SignedIn login(String password) {
-        return memberLoginService.login(account + "@example.com", password, SourceAddress.resolve(List.of(), "127.0.0.1"));
+        return (MemberLoginService.SignedIn) memberLoginService.login(account + "@example.com", password, SourceAddress.resolve(List.of(), "127.0.0.1"));
     }
 
     private String passwordHash() {

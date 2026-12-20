@@ -15,8 +15,7 @@ import org.hibernate.annotations.UuidGenerator;
 /**
  * 회원 계정. 근거: plasurf-docs design/data-model.md accounts
  *
- * 가입에 필요한 컬럼과 복구 마감(purge_after)을 매핑한다. 복구 마감은 읽기만 한다: 탈퇴 예약을 만들 때까지 이 앱은 쓰지 않고,
- *   가입은 ACTIVE라 비워야 한다(스키마 CHECK). 탈퇴 예약 시각과 파기 시각은 쓰는 곳이 없어 넣지 않는다.
+ * 탈퇴 예약 시각과 복구 마감(purge_after)은 ACTIVE면 둘 다 비어 있어야 한다(스키마 CHECK). 파기 시각은 쓰는 곳이 없어 넣지 않는다.
  * 주의: 이메일을 로그에 넣지 않는다. 그래서 Lombok @ToString을 쓰지 않는다.
  */
 @Entity
@@ -44,8 +43,10 @@ public class Account {
     private long authVersion;
 
     /** 탈퇴 복구 마감. 탈퇴 예약과 파기 중에만 있다. 근거: design/data-model.md accounts */
-    @Column(insertable = false, updatable = false)
     private Instant purgeAfter;
+
+    /** 탈퇴 예약을 확정한 시각. 근거: design/data-model.md accounts */
+    private Instant withdrawalRequestedAt;
 
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
@@ -63,7 +64,26 @@ public class Account {
      * 근거: design/authentication.md "비밀번호 설정과 재설정" (재설정 링크 발급·사전 확인·제출은 ACTIVE 계정과 복구 마감 전의 WITHDRAWAL_PENDING 계정에 허용)
      */
     public boolean acceptsPasswordResetAt(Instant now) {
-        return ACTIVE.equals(status) || (WITHDRAWAL_PENDING.equals(status) && now.isBefore(purgeAfter));
+        return isActive() || isRecoverableAt(now);
+    }
+
+    /**
+     * 탈퇴를 철회할 수 있는 계정인가: 탈퇴 예약 중이고 복구 마감 전. 마감 정각부터는 아니다.
+     * 근거: design/authentication.md "탈퇴 복구 인증" 1 (WITHDRAWAL_PENDING이며 현재 시각이 purge_after보다 이르면)
+     */
+    public boolean isRecoverableAt(Instant now) {
+        return WITHDRAWAL_PENDING.equals(status) && now.isBefore(purgeAfter);
+    }
+
+    /**
+     * 탈퇴 예약을 철회해 다시 활성 계정으로 만든다. 부르기 전에 계정 행을 잠그고 isRecoverableAt을 확인한다.
+     * auth_version은 되돌리지 않는다. 되돌리면 예약 때 폐기한 Access JWT가 다시 통과한다(design/data-lifecycle.md "계정 탈퇴와 복구").
+     */
+    public void cancelWithdrawal(Instant now) {
+        status = ACTIVE;
+        withdrawalRequestedAt = null;
+        purgeAfter = null;
+        updatedAt = now.truncatedTo(ChronoUnit.MICROS);
     }
 
     /**
