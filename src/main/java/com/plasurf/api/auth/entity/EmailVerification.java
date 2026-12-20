@@ -22,11 +22,11 @@ import lombok.NoArgsConstructor;
 import org.hibernate.annotations.UuidGenerator;
 
 /**
- * 이메일 인증 코드 하나의 발송과 활성 상태. 지금은 가입(SIGNUP)과 프로필 삭제(PROFILE_DELETE) 용도를 만든다.
+ * 이메일 인증 코드 하나의 발송과 활성 상태. 가입(SIGNUP), 프로필 삭제(PROFILE_DELETE), 탈퇴 예약(WITHDRAWAL_REQUEST) 용도를 만든다.
  * 회원 비밀번호 재설정(PASSWORD_RESET) 링크는 확인과 소비만 한다. 발급은 링크 요청 API와 함께 만든다(plasurf-infra#9 뒤).
  *
  * 근거: plasurf-docs design/data-model.md email_verifications, design/authentication.md "이메일 확인과 발송"
- * consumed_at은 최종 동작(가입 완료, 프로필 삭제)이 쓴다.
+ * consumed_at은 최종 동작(가입 완료, 프로필 삭제, 탈퇴 예약)이 쓴다.
  * 시각은 PostgreSQL timestamptz가 저장하는 마이크로초까지만 쓴다(SignupSession과 같은 이유).
  */
 @Entity
@@ -46,6 +46,7 @@ public class EmailVerification {
     private static final String SIGNUP = "SIGNUP";
     private static final String PROFILE_DELETE = "PROFILE_DELETE";
     private static final String PASSWORD_RESET = "PASSWORD_RESET";
+    private static final String WITHDRAWAL_REQUEST = "WITHDRAWAL_REQUEST";
     private static final String ACCOUNT = "ACCOUNT";
 
     @Id
@@ -121,6 +122,16 @@ public class EmailVerification {
     public static EmailVerification pendingForProfileDeletion(UUID profileId, UUID sessionId, String email, byte[] secretDigest,
             Instant sendDeadlineAt) {
         return new EmailVerification(PROFILE_DELETE, "PROFILE", profileId, sessionId, email, secretDigest, sendDeadlineAt);
+    }
+
+    /**
+     * 발송 전 기록. 탈퇴할 계정과 인증을 시작한 로그인 세션에 묶는다. 근거는 pendingForProfileDeletion과 같다.
+     *
+     * @param email 계정의 등록 이메일
+     */
+    public static EmailVerification pendingForWithdrawal(UUID accountId, UUID sessionId, String email, byte[] secretDigest,
+            Instant sendDeadlineAt) {
+        return new EmailVerification(WITHDRAWAL_REQUEST, ACCOUNT, accountId, sessionId, email, secretDigest, sendDeadlineAt);
     }
 
     /**
@@ -257,7 +268,7 @@ public class EmailVerification {
         return verifiedAt != null && invalidatedAt == null && consumedAt == null;
     }
 
-    /** 최종 동작(가입 완료, 프로필 삭제)과 같은 트랜잭션에서 부른다. 근거: design/authentication.md "이메일 확인과 발송" 5 */
+    /** 최종 동작(가입 완료, 프로필 삭제, 탈퇴 예약)과 같은 트랜잭션에서 부른다. 근거: design/authentication.md "이메일 확인과 발송" 5 */
     public void consume(Instant now) {
         consumedAt = now.truncatedTo(ChronoUnit.MICROS);
     }

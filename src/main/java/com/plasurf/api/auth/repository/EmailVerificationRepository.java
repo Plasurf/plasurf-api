@@ -48,6 +48,19 @@ public interface EmailVerificationRepository extends JpaRepository<EmailVerifica
     List<Instant> findProfileDeletionSendTimes(UUID accountId, Instant windowStart);
 
     /**
+     * 탈퇴 예약 발송 한도에 드는 발송 시각(오름차순). 세는 기준과 전제조건은 findProfileDeletionSendTimes와 같고 범위만 이 계정의 탈퇴 코드다.
+     * 근거: policies/product-policy.md "이메일 본인 확인". 인덱스 idx_email_verifications_target (purpose, target_id, accepted_at)
+     */
+    @Query("""
+            select coalesce(v.acceptedAt, v.sendDeadlineAt) from EmailVerification v
+            where v.purpose = 'WITHDRAWAL_REQUEST' and v.targetId = :accountId
+              and (v.acceptedAt > :windowStart
+                   or (v.sendStatus = com.plasurf.api.auth.entity.SendStatus.PENDING and v.sendDeadlineAt > :windowStart))
+            order by coalesce(v.acceptedAt, v.sendDeadlineAt)
+            """)
+    List<Instant> findWithdrawalSendTimes(UUID accountId, Instant windowStart);
+
+    /**
      * 정규화 이메일 단위의 트랜잭션 advisory lock. 트랜잭션이 끝나면 풀린다.
      * 근거: design/authentication.md "이메일 확인과 발송" 2 (잠글 계정 행이 없는 가입에서는 advisory lock)
      * 값을 돌려주는 이유: pg_advisory_xact_lock은 void라 JPA 네이티브 쿼리가 받을 결과 행을 만들어야 한다.
@@ -79,6 +92,14 @@ public interface EmailVerificationRepository extends JpaRepository<EmailVerifica
               and v.issuedAt is not null and v.invalidatedAt is null
             """)
     List<EmailVerification> findIssuedForProfileDeletion(UUID profileId, UUID sessionId);
+
+    /** 이 계정과 시작 세션에서 활성화된 뒤 무효화되지 않은 탈퇴 코드. 다른 세션의 코드를 넣지 않는 이유는 findIssuedForProfileDeletion과 같다. */
+    @Query("""
+            select v from EmailVerification v
+            where v.purpose = 'WITHDRAWAL_REQUEST' and v.targetId = :accountId and v.sessionId = :sessionId
+              and v.issuedAt is not null and v.invalidatedAt is null
+            """)
+    List<EmailVerification> findIssuedForWithdrawal(UUID accountId, UUID sessionId);
 
     /**
      * 이 가입 세션의 코드 행만 FOR UPDATE로 잠근다.
