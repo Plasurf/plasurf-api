@@ -56,6 +56,10 @@ public enum ErrorCode {
     // LOGIN_RATE_LIMITED는 이메일 차단인지 출처 차단인지 말하지 않는다.
     INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다."),
     LOGIN_RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "로그인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요."),
+    // 근거: design/api/authentication.md "이메일과 비밀번호로 로그인"(탈퇴 예약 중), "탈퇴 복구 상태 조회", "계정 탈퇴 철회".
+    // 메시지는 문서에 없어 정했다. WITHDRAWAL_PENDING에서 웹은 탈퇴 취소 화면을 연다. WITHDRAWAL_RECOVERY_UNAVAILABLE은 원인을 구분하지 않는다.
+    WITHDRAWAL_PENDING(HttpStatus.CONFLICT, "탈퇴 예약 중인 계정입니다."),
+    WITHDRAWAL_RECOVERY_UNAVAILABLE(HttpStatus.UNAUTHORIZED, "탈퇴 취소 정보를 확인할 수 없습니다. 다시 로그인해 주세요."),
     // 근거: design/api/social.md "팔로우 요청 승인·거절·취소", "관계 상태와 요청 처리"(먼저 끝난 결정을 기록하고 다른 결정이 도착하면 409).
     // 메시지는 계약 값이 아닌 표시 문구라 서버가 정한다(design/api/README.md "오류와 재시도"). 다른 메시지처럼 "~습니다"로 쓴다.
     FOLLOW_REQUEST_RESOLVED(HttpStatus.CONFLICT, "이미 처리된 팔로우 요청입니다."),

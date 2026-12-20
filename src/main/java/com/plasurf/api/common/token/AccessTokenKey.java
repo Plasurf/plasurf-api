@@ -5,7 +5,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
- * 회원 Access JWT 서명 키. 발급(AccessTokenIssuer)과 검증(AccessTokenVerifier)이 이 빈 하나에서 키를 받는다.
+ * 회원 Access JWT와 탈퇴 복구 토큰(WithdrawalRecoveryTokens)의 서명 키. 발급과 검증이 모두 이 빈 하나에서 키를 받는다.
  * 이유: 둘이 설정값을 따로 읽으면 한쪽만 바뀌거나 검사가 달라져도 시작할 때 드러나지 않는다.
  * 근거: plasurf-docs design/authentication.md "회원 세션과 갱신" 1 (HS256, 32바이트 이상 무작위 비밀값)
  */

@@ -138,7 +138,7 @@ class MemberLoginTest {
         assertThat(body.get("profileId").asString()).isEqualTo(profile.toString());
         assertThat(Instant.parse(body.get("expiresAt").asString())).isEqualTo(NOW.plus(Duration.ofMinutes(5)));
         assertThat(res.headers().firstValue("Cache-Control")).contains("private, no-store");
-        assertThat(cookieAttributes(res)).containsExactlyInAnyOrder("Path=/api/v1", "Max-Age=604800", "Secure", "HttpOnly", "SameSite=Lax");
+        assertThat(cookieAttributes(res, "plasurf_refresh")).containsExactlyInAnyOrder("Path=/api/v1", "Max-Age=604800", "Secure", "HttpOnly", "SameSite=Lax");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM member_sessions WHERE account_id = ?", Integer.class, account)).isEqualTo(1);
         assertThat(meStatus(body.get("accessToken").asString())).as("발급한 토큰으로 내 계정 조회").isEqualTo(200);
     }
@@ -260,16 +260,86 @@ class MemberLoginTest {
     }
 
     @Test
-    @DisplayName("비밀번호가 없는 계정과 ACTIVE가 아닌 계정은 맞는 비밀번호여도 401이고 실패로 센다")
+    @DisplayName("비밀번호가 없는 계정과 파기 중인 계정은 맞는 비밀번호여도 401이고 실패로 센다")
     void rejectsAccountWithoutPasswordOrInactive() throws Exception {
         insertProfile(insertMember("social@example.com", "ACTIVE", null));
-        insertMember("leaving@example.com", "WITHDRAWAL_PENDING", PASSWORD);
+        insertMember("purging@example.com", "PURGING", PASSWORD);
 
         assertError(login(body("social@example.com", PASSWORD)), 401, "INVALID_CREDENTIALS");
-        assertError(login(body("leaving@example.com", PASSWORD)), 401, "INVALID_CREDENTIALS");
+        assertError(login(body("purging@example.com", PASSWORD)), 401, "INVALID_CREDENTIALS");
 
         assertThat(failureCount("ACCOUNT", "social@example.com")).isEqualTo(1);
-        assertThat(failureCount("ACCOUNT", "leaving@example.com")).isEqualTo(1);
+        assertThat(failureCount("ACCOUNT", "purging@example.com")).isEqualTo(1);
+    }
+
+    /**
+     * 탈퇴 예약 중인 계정(복구 마감은 NOW + 30일). 탈퇴 완료 계정은 이메일이 비어 없는 이메일과 같다(스키마 CHECK).
+     * 근거: plasurf-docs design/api/authentication.md "이메일과 비밀번호로 로그인"(탈퇴 예약 중), design/authentication.md "탈퇴 복구 인증",
+     *       "로그인 실패 제한"(복구 인증을 발급한 로그인은 성공과 같이 처리), infrastructure/deployment.md "쿠키와 요청 출처 검증"
+     */
+    @Nested
+    @DisplayName("탈퇴 예약 중인 계정은")
+    class WithdrawalPending {
+
+        private static final Instant DEADLINE = NOW.plus(Duration.ofDays(30));
+        private UUID account;
+
+        @BeforeEach
+        void insertPending() {
+            account = insertMember(EMAIL, "WITHDRAWAL_PENDING", PASSWORD);
+            insertProfile(account);
+        }
+
+        @Test
+        @DisplayName("맞는 비밀번호면 409 WITHDRAWAL_PENDING과 10분짜리 복구 쿠키만 주고, 세션 없이 이메일 집계만 지운다")
+        void issuesRecoveryCookie() throws Exception {
+            for (int i = 0; i < 3; i++) {
+                assertError(login(body(EMAIL, "wrong password")), 401, "INVALID_CREDENTIALS");
+            }
+
+            HttpResponse<String> res = login(body(EMAIL, PASSWORD));
+
+            assertRecoveryCookie(res, "Max-Age=600");
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM member_sessions", Integer.class)).isZero();
+            assertThat(failureCount("ACCOUNT", EMAIL)).as("이메일 행 없음").isNull();
+            assertThat(failureCount("SOURCE", LOCAL)).isEqualTo(3);
+            assertThat(jdbc.queryForObject("SELECT status FROM accounts WHERE id = ?", String.class, account)).isEqualTo("WITHDRAWAL_PENDING");
+        }
+
+        @Test
+        @DisplayName("마감이 10분 안이면 쿠키도 마감까지고, 마감 정각부터는 401이고 실패로 센다")
+        void stopsAtDeadline() throws Exception {
+            clock.set(DEADLINE.minusSeconds(1));
+            assertRecoveryCookie(login(body(EMAIL, PASSWORD)), "Max-Age=1");
+
+            clock.set(DEADLINE);
+
+            assertError(login(body(EMAIL, PASSWORD)), 401, "INVALID_CREDENTIALS");
+            assertThat(failureCount("ACCOUNT", EMAIL)).isEqualTo(1);
+        }
+
+        /** 로그인은 시각을 읽은 뒤에 계정 행을 기다린다. 그 시각으로 마감을 보면 지난 마감에 409를 준다. */
+        @Test
+        @DisplayName("계정 잠금을 기다리는 사이 마감이 지나면 401이다")
+        void deadlinePassesWhileWaiting() throws Exception {
+            clock.set(DEADLINE.minusSeconds(1));
+            CompletableFuture<HttpResponse<String>> login;
+            try (HeldLock lock = HeldLock.on("SELECT id FROM accounts WHERE id = '" + account + "' FOR UPDATE")) {
+                login = http.sendAsync(loginRequest(body(EMAIL, PASSWORD)), HttpResponse.BodyHandlers.ofString());
+                lock.awaitWaiters(1);
+                clock.set(DEADLINE);
+            }
+
+            assertError(login.get(10, TimeUnit.SECONDS), 401, "INVALID_CREDENTIALS");
+        }
+
+        private void assertRecoveryCookie(HttpResponse<String> res, String maxAge) {
+            assertThat(res.statusCode()).as("상태 코드").isEqualTo(409);
+            assertThat(json.readTree(res.body()).get("code").asString()).as("오류 코드").isEqualTo("WITHDRAWAL_PENDING");
+            assertThat(res.headers().firstValue("Cache-Control")).contains("private, no-store");
+            assertThat(cookieAttributes(res, "plasurf_withdrawal_recovery")).containsExactlyInAnyOrder(
+                    "Path=/api/v1/auth/withdrawal-recovery", maxAge, "Secure", "HttpOnly", "SameSite=Lax");
+        }
     }
 
     @Test
@@ -528,10 +598,10 @@ class MemberLoginTest {
     }
 
     /** Set-Cookie 하나에서 이름=값과 Expires를 뺀 속성. Expires는 고정 Clock이 아니라 시스템 시각으로 계산된다. */
-    private static List<String> cookieAttributes(HttpResponse<String> res) {
+    private static List<String> cookieAttributes(HttpResponse<String> res, String name) {
         List<String> cookies = res.headers().allValues("Set-Cookie");
         assertThat(cookies.size()).as("Set-Cookie 수").isEqualTo(1);
-        assertThat(cookies.getFirst().startsWith("plasurf_refresh=")).as("갱신 쿠키 이름").isTrue();
+        assertThat(cookies.getFirst().startsWith(name + "=")).as("쿠키 이름").isTrue();
         return Arrays.stream(cookies.getFirst().split("; ")).skip(1).filter(part -> !part.startsWith("Expires=")).toList();
     }
 
