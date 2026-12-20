@@ -3,5 +3,6 @@ package com.plasurf.api.infra.mail;
 /** 메일로 보내는 코드가 확인하는 동작. 받는 사람이 무엇을 승인하는 코드인지 알 수 있게 문구를 나눈다. */
 public enum EmailCodePurpose {
     SIGNUP,
-    PROFILE_DELETE
+    PROFILE_DELETE,
+    WITHDRAWAL_REQUEST
 }

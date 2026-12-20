@@ -48,6 +48,19 @@ public interface EmailVerificationRepository extends JpaRepository<EmailVerifica
     List<Instant> findProfileDeletionSendTimes(UUID accountId, Instant windowStart);
 
     /**
+     * 탈퇴 예약 발송 한도에 드는 발송 시각(오름차순). 세는 기준과 전제조건은 findProfileDeletionSendTimes와 같고 범위만 이 계정의 탈퇴 코드다.
+     * 근거: policies/product-policy.md "이메일 본인 확인". 인덱스 idx_email_verifications_target (purpose, target_id, accepted_at)
+     */
+    @Query("""
+            select coalesce(v.acceptedAt, v.sendDeadlineAt) from EmailVerification v
+            where v.purpose = 'WITHDRAWAL_REQUEST' and v.targetId = :accountId
+              and (v.acceptedAt > :windowStart
+                   or (v.sendStatus = com.plasurf.api.auth.entity.SendStatus.PENDING and v.sendDeadlineAt > :windowStart))
+            order by coalesce(v.acceptedAt, v.sendDeadlineAt)
+            """)
+    List<Instant> findWithdrawalSendTimes(UUID accountId, Instant windowStart);
+
+    /**
      * 정규화 이메일 단위의 트랜잭션 advisory lock. 트랜잭션이 끝나면 풀린다.
      * 근거: design/authentication.md "이메일 확인과 발송" 2 (잠글 계정 행이 없는 가입에서는 advisory lock)
      * 값을 돌려주는 이유: pg_advisory_xact_lock은 void라 JPA 네이티브 쿼리가 받을 결과 행을 만들어야 한다.
@@ -80,6 +93,14 @@ public interface EmailVerificationRepository extends JpaRepository<EmailVerifica
             """)
     List<EmailVerification> findIssuedForProfileDeletion(UUID profileId, UUID sessionId);
 
+    /** 이 계정과 시작 세션에서 활성화된 뒤 무효화되지 않은 탈퇴 코드. 다른 세션의 코드를 넣지 않는 이유는 findIssuedForProfileDeletion과 같다. */
+    @Query("""
+            select v from EmailVerification v
+            where v.purpose = 'WITHDRAWAL_REQUEST' and v.targetId = :accountId and v.sessionId = :sessionId
+              and v.issuedAt is not null and v.invalidatedAt is null
+            """)
+    List<EmailVerification> findIssuedForWithdrawal(UUID accountId, UUID sessionId);
+
     /**
      * 이 가입 세션의 코드 행만 FOR UPDATE로 잠근다.
      * 이유: 잠그지 않으면 동시에 들어온 틀린 값이 모두 같은 failed_attempts를 읽고 400을 받아 10회 한도를 넘는다.
@@ -94,6 +115,12 @@ public interface EmailVerificationRepository extends JpaRepository<EmailVerifica
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select v from EmailVerification v where v.id = :id and v.purpose = 'PROFILE_DELETE' and v.targetId = :profileId and v.sessionId = :sessionId")
     Optional<EmailVerification> lockForProfileDeletion(UUID id, UUID profileId, UUID sessionId);
+
+    /** 이 계정과 시작 세션의 탈퇴 코드 행만 FOR UPDATE로 잠근다. 다른 용도, 계정, 세션의 코드는 없는 코드와 같다(lockForSignup과 같은 이유). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select v from EmailVerification v where v.id = :id and v.purpose = 'WITHDRAWAL_REQUEST' and v.targetId = :accountId "
+            + "and v.sessionId = :sessionId")
+    Optional<EmailVerification> lockForWithdrawal(UUID id, UUID accountId, UUID sessionId);
 
     /**
      * 비밀번호 재설정 링크의 대상 계정 ID와 검증값. 계정 행을 먼저 잠그려고 링크 행을 잠그기 전에 읽는다(잠금 순서 계정 → 링크).
