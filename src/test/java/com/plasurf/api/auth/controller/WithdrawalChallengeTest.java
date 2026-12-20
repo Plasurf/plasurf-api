@@ -25,6 +25,7 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -242,7 +243,24 @@ class WithdrawalChallengeTest {
         assertThat(f.send("POST", "/me/profiles/" + me + "/deletion/email-challenges", bearer(session), null).statusCode()).isEqualTo(201);
     }
 
-    /** 세 요청을 계정 행 앞에 모두 세웠다가 푼다. 먼저 들어간 요청이 결과를 기록하기 전이어도 PENDING으로 세어진다. */
+    /** 첫 요청이 메일을 보내는 동안(PENDING) 다른 세션의 요청을 끝까지 실행한다. 발송 중인 건을 빼고 세면 둘 다 보낸다. */
+    @Test
+    @DisplayName("한 번 남았을 때 아직 발송 중인 건도 세어, 그 사이 들어온 요청은 429다")
+    void countsPending() throws Exception {
+        for (int i = 1; i <= 4; i++) {
+            accepted("WITHDRAWAL_REQUEST", "ACCOUNT", account, i);
+        }
+        UUID other = session(account);
+        FutureTask<HttpResponse<String>> meanwhile = new FutureTask<>(() -> send(other));
+        sender.duringNextSend.set(meanwhile);
+
+        assertThat(send(session).statusCode()).isEqualTo(201);
+
+        f.assertError(meanwhile.get(10, TimeUnit.SECONDS), 429, "EMAIL_CHALLENGE_RATE_LIMITED");
+        assertThat(sender.sent).hasSize(1);
+    }
+
+    /** 세 요청을 계정 행 앞에 모두 세웠다가 푼다. 발송 중인 건을 세는지는 countsPending이 본다. */
     @Test
     @DisplayName("한 번 남았을 때 세 요청이 함께 오면 계정 잠금에서 기다렸다가 하나만 보낸다")
     void lastSlot() throws Exception {
