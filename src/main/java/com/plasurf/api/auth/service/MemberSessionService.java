@@ -25,8 +25,8 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 회원 세션을 열고(open) 갱신 토큰을 회전하며(refresh) Access JWT를 발급한다. open은 지금 가입 완료만 부른다.
- * 로그인과 탈퇴 철회도 같은 발급을 쓴다. 근거: plasurf-docs design/authentication.md "회원 세션과 갱신", design/data-model.md member_sessions, member_refresh_tokens
+ * 회원 세션을 열고(open) 갱신 토큰을 회전하며(refresh) Access JWT를 발급한다. open은 가입 완료, 로그인, 탈퇴 철회가 부른다.
+ * 근거: plasurf-docs design/authentication.md "회원 세션과 갱신", design/data-model.md member_sessions, member_refresh_tokens
  */
 @Service
 @RequiredArgsConstructor

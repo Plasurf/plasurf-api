@@ -11,9 +11,11 @@ import com.plasurf.api.auth.service.EmailCodeDigester;
 import com.plasurf.api.auth.service.MemberLoginService;
 import com.plasurf.api.auth.service.MemberSessionService;
 import com.plasurf.api.auth.service.PasswordHasher;
+import com.plasurf.api.auth.service.WithdrawalRecoveryService;
 import com.plasurf.api.common.error.ApiException;
 import com.plasurf.api.common.token.AccessTokenIssuer;
 import com.plasurf.api.common.token.RandomToken;
+import com.plasurf.api.common.token.WithdrawalRecoveryTokens;
 import com.plasurf.api.social.controller.SocialFixture;
 import com.plasurf.api.support.FixedTestClock;
 import com.plasurf.api.support.HeldLock;
@@ -88,6 +90,12 @@ class PasswordResetTest {
 
     @Autowired
     MemberSessionService memberSessionService;
+
+    @Autowired
+    WithdrawalRecoveryService withdrawalRecoveryService;
+
+    @Autowired
+    WithdrawalRecoveryTokens withdrawalRecoveryTokens;
 
     private final JdbcTemplate owner = PostgresTestDatabase.migrateJdbc();
     private SocialFixture f;
@@ -452,6 +460,54 @@ class PasswordResetTest {
                     .isInstanceOf(ApiException.class).extracting("status", "code")
                     .containsExactly(HttpStatus.UNAUTHORIZED, "SESSION_UNAVAILABLE");
             assertNoActiveToken();
+        }
+
+        /** 재설정이 계정을 잠근 채 링크 잠금에서 멈춘 동안 철회가 들어온다. 근거: design/authentication.md "탈퇴 복구 인증" 3 */
+        @Test
+        @DisplayName("재설정이 먼저면 탈퇴 철회는 기다렸다가 401이고, 계정은 예약 상태로 남는다")
+        void resetBeforeRecovery() throws Exception {
+            String recoveryToken = pendingWithRecoveryToken();
+            Future<HttpResponse<String>> reset;
+            Future<?> recovery;
+            try (HeldLock lock = HeldLock.on("SELECT id FROM email_verifications FOR UPDATE")) {
+                reset = pool.submit(() -> reset(link.value(), NEW_PASSWORD));
+                lock.awaitWaiters(1);
+                recovery = pool.submit(() -> withdrawalRecoveryService.recover(recoveryToken));
+                lock.awaitWaiters(2);
+            }
+
+            assertThat(reset.get(10, TimeUnit.SECONDS).statusCode()).as("재설정").isEqualTo(204);
+            assertThatThrownBy(() -> recovery.get(10, TimeUnit.SECONDS)).cause()
+                    .isInstanceOf(ApiException.class).extracting("code").isEqualTo("WITHDRAWAL_RECOVERY_UNAVAILABLE");
+            assertThat(jdbc.queryForObject("SELECT status FROM accounts", String.class)).isEqualTo("WITHDRAWAL_PENDING");
+            assertNoActiveToken();
+        }
+
+        /** 철회가 계정을 잠근 채 세션 INSERT에서 멈춘 동안 재설정이 들어온다. */
+        @Test
+        @DisplayName("탈퇴 철회가 먼저면 재설정은 기다렸다가 성공하고, 철회가 만든 세션도 폐기한다")
+        void recoveryBeforeReset() throws Exception {
+            String recoveryToken = pendingWithRecoveryToken();
+            Future<?> recovery;
+            Future<HttpResponse<String>> reset;
+            try (HeldLock lock = HeldLock.on("LOCK TABLE member_sessions IN SHARE MODE")) {
+                recovery = pool.submit(() -> withdrawalRecoveryService.recover(recoveryToken));
+                lock.awaitWaiters(1);
+                reset = pool.submit(() -> reset(link.value(), NEW_PASSWORD));
+                lock.awaitWaiters(2);
+            }
+
+            assertThat(recovery.get(10, TimeUnit.SECONDS)).as("철회").isNotNull();
+            assertThat(reset.get(10, TimeUnit.SECONDS).statusCode()).as("재설정").isEqualTo(204);
+            assertThat(jdbc.queryForMap("SELECT status, auth_version FROM accounts")).containsEntry("status", "ACTIVE").containsEntry("auth_version", 2L);
+            assertThat(jdbc.queryForList("SELECT revoke_reason FROM member_sessions", String.class)).containsOnly("PASSWORD_RESET").hasSize(3);
+            assertNoActiveToken();
+        }
+
+        private String pendingWithRecoveryToken() {
+            Instant deadline = NOW.plus(Duration.ofDays(30));
+            scheduleWithdrawal(deadline);
+            return withdrawalRecoveryTokens.issue(account, 1, NOW, deadline).value();
         }
 
         private String lockTokenOfSession() {
