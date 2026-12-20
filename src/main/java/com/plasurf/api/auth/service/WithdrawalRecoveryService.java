@@ -32,10 +32,9 @@ public class WithdrawalRecoveryService {
     /** 바꾸는 것이 없어 잠그지 않는다. 확인 직후 상태가 바뀌어도 철회가 다시 확인한다. */
     @Transactional(readOnly = true)
     public WithdrawalStatusResponse findStatus(String token) {
-        Instant now = clock.instant();
-        WithdrawalRecoveryTokens.Verified verified = verify(token, now);
+        WithdrawalRecoveryTokens.Verified verified = verify(token, clock.instant());
         Account account = accountRepository.findById(verified.accountId()).orElseThrow(WithdrawalRecoveryService::unavailable);
-        requireRecoverable(account, verified, now);
+        requireRecoverable(account, verified, clock.instant());
         return new WithdrawalStatusResponse(account.getPurgeAfter());
     }
 

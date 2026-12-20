@@ -234,6 +234,36 @@ class WithdrawalRecoveryTest {
             assertThat(snapshot()).isEqualTo(before);
         }
 
+        /** 갱신 토큰 INSERT는 계정 전환과 세션 INSERT 뒤다. 그 쿼리를 취소해 앞의 두 변경도 함께 취소되는지 본다. */
+        @Test
+        @DisplayName("세션 발급이 실패하면 500이고 계정은 예약 상태로 남아 같은 쿠키로 다시 철회할 수 있다")
+        void rollsBackWhenSessionFails() throws Exception {
+            List<String> before = snapshot();
+            Future<HttpResponse<String>> res;
+            try (HeldLock lock = HeldLock.on("LOCK TABLE member_refresh_tokens IN SHARE MODE")) {
+                res = pool.submit(() -> recover(token));
+                lock.awaitWaiters(1);
+                jdbc.queryForList("SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE query ILIKE 'insert into member_refresh_tokens%' AND wait_event_type = 'Lock'");
+                assertThat(res.get().statusCode()).isEqualTo(500);
+            }
+
+            assertThat(snapshot()).isEqualTo(before);
+            assertThat(recover(token).statusCode()).isEqualTo(200);
+        }
+
+        @Test
+        @DisplayName("상태 조회가 계정을 읽는 사이 토큰이 만료되면 401이다")
+        void expiresWhileReading() throws Exception {
+            Future<HttpResponse<String>> res;
+            try (HeldLock lock = HeldLock.on("LOCK TABLE accounts IN ACCESS EXCLUSIVE MODE")) {
+                res = pool.submit(() -> status(token));
+                lock.awaitWaiters(1);
+                clock.set(NOW.plus(Duration.ofMinutes(10)));
+            }
+
+            assertUnavailable(res.get());
+        }
+
         @Test
         @DisplayName("파기 작업이 먼저 계정을 잠그고 PURGING으로 바꾸면 기다렸다가 401이다")
         void purgeFirst() throws Exception {
