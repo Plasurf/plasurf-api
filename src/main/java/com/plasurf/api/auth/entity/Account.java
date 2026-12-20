@@ -4,6 +4,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
@@ -23,6 +24,9 @@ import org.hibernate.annotations.UuidGenerator;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Account {
+
+    /** 근거: design/data-lifecycle.md "계정 탈퇴와 복구" (예약 후 30일 이내에는 탈퇴를 철회할 수 있다) */
+    public static final Duration RECOVERY_PERIOD = Duration.ofDays(30);
 
     private static final String ACTIVE = "ACTIVE";
     private static final String WITHDRAWAL_PENDING = "WITHDRAWAL_PENDING";
@@ -73,6 +77,17 @@ public class Account {
      */
     public boolean isRecoverableAt(Instant now) {
         return WITHDRAWAL_PENDING.equals(status) && now.isBefore(purgeAfter);
+    }
+
+    /**
+     * 탈퇴를 예약한다. 부르기 전에 계정 행을 잠그고 활성 계정인지 확인한다. 세션, 갱신 토큰, Access JWT 폐기는 AccountAccessRevoker가 함께 한다.
+     * 프로필 상태와 사용자명은 그대로 둔다(design/data-lifecycle.md "계정 탈퇴와 복구").
+     */
+    public void scheduleWithdrawal(Instant now) {
+        status = WITHDRAWAL_PENDING;
+        withdrawalRequestedAt = now.truncatedTo(ChronoUnit.MICROS);
+        purgeAfter = withdrawalRequestedAt.plus(RECOVERY_PERIOD);
+        updatedAt = withdrawalRequestedAt;
     }
 
     /**

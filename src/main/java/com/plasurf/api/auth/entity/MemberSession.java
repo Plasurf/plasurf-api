@@ -15,7 +15,7 @@ import org.hibernate.annotations.UuidGenerator;
 
 /**
  * 회원의 로그인 한 번. id가 Access JWT의 sid다. 근거: plasurf-docs design/data-model.md member_sessions
- * 폐기는 로그아웃과 비밀번호 재설정이 한다.
+ * 폐기는 로그아웃, 비밀번호 재설정, 탈퇴 예약이 한다.
  */
 @Entity
 @Table(name = "member_sessions")
@@ -29,9 +29,10 @@ public class MemberSession {
 
     /**
      * 폐기 사유 코드(revoke_reason).
-     * 근거: plasurf-docs f668bc8 design/data-model.md member_sessions (일반 로그아웃은 LOGOUT, 비밀번호 재설정으로 폐기한 세션은 PASSWORD_RESET)
+     * 근거: plasurf-docs 92358c8 design/data-model.md member_sessions (일반 로그아웃은 LOGOUT, 비밀번호 재설정으로 폐기한 세션은 PASSWORD_RESET,
+     *   탈퇴 예약으로 폐기한 세션은 WITHDRAWAL)
      */
-    public enum RevokeReason { LOGOUT, PASSWORD_RESET }
+    public enum RevokeReason { LOGOUT, PASSWORD_RESET, WITHDRAWAL }
 
     @Id
     @UuidGenerator(style = UuidGenerator.Style.VERSION_7)
@@ -52,7 +53,7 @@ public class MemberSession {
     @Column(nullable = false, updatable = false)
     private Instant absoluteExpiresAt;
 
-    /** 로그아웃과 비밀번호 재설정이 채운다. 열 때는 비어 있다. */
+    /** 로그아웃, 비밀번호 재설정, 탈퇴 예약이 채운다. 열 때는 비어 있다. */
     @Column(insertable = false)
     private Instant revokedAt;
 

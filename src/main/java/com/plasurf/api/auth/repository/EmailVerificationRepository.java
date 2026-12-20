@@ -116,6 +116,12 @@ public interface EmailVerificationRepository extends JpaRepository<EmailVerifica
     @Query("select v from EmailVerification v where v.id = :id and v.purpose = 'PROFILE_DELETE' and v.targetId = :profileId and v.sessionId = :sessionId")
     Optional<EmailVerification> lockForProfileDeletion(UUID id, UUID profileId, UUID sessionId);
 
+    /** 이 계정과 시작 세션의 탈퇴 코드 행만 FOR UPDATE로 잠근다. 다른 용도, 계정, 세션의 코드는 없는 코드와 같다(lockForSignup과 같은 이유). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select v from EmailVerification v where v.id = :id and v.purpose = 'WITHDRAWAL_REQUEST' and v.targetId = :accountId "
+            + "and v.sessionId = :sessionId")
+    Optional<EmailVerification> lockForWithdrawal(UUID id, UUID accountId, UUID sessionId);
+
     /**
      * 비밀번호 재설정 링크의 대상 계정 ID와 검증값. 계정 행을 먼저 잠그려고 링크 행을 잠그기 전에 읽는다(잠금 순서 계정 → 링크).
      * 엔티티를 불러오지 않는 이유: 불러오면 뒤의 잠금 조회가 영속성 컨텍스트의 옛 상태를 돌려준다(MemberRefreshTokenRepository.findSessionIdByTokenHash와 같다).

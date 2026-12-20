@@ -34,6 +34,19 @@ class MemberSessionGuard {
      */
     LockedSession lock(MemberPrincipal member) {
         memberLocks.lockAccount(member.accountId());
+        return lockSession(member);
+    }
+
+    /**
+     * lock과 같은 확인을 하되, 진행 중인 로그인도 커밋까지 기다리게 하는 잠금으로 계정 행을 잠근다. 계정의 세션을 모두 폐기하는 쓰기가 쓴다.
+     * lock을 먼저 부른 뒤 잠금을 올리지 말고 처음부터 이 메서드를 부른다. 올리면 그 사이 들어온 로그인을 세션 행을 쥔 채 기다리게 된다.
+     */
+    LockedSession lockAgainstLogin(MemberPrincipal member) {
+        memberLocks.lockAccountAgainstLogin(member.accountId());
+        return lockSession(member);
+    }
+
+    private LockedSession lockSession(MemberPrincipal member) {
         MemberSession session = memberSessionRepository.findByIdForUpdate(member.sessionId())
                 .filter(found -> found.getAccountId().equals(member.accountId()))
                 .orElseThrow(() -> new ApiException(ErrorCode.SESSION_UNAVAILABLE));
