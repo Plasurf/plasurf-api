@@ -10,6 +10,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.stream.IntStream;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
 import com.plasurf.api.auth.controller.MemberSessionControllerTest.MovableClock;
 import com.plasurf.api.auth.entity.LinkToken;
@@ -340,7 +341,34 @@ class MemberLoginTest {
     }
 
     /**
-     * 비밀번호 재설정과 겹친 로그인. 재설정은 계정 행을 FOR NO KEY UPDATE로 잠그고 계정의 열린 세션을 폐기한다(PasswordResetService).
+     * 가설: 로그인이 계정 행을 FOR SHARE로 잡으면 게시글 작성 같은 쓰기(MemberLocks.lockAccount)를 기다리는 동안 로그인 자리 4개를 모두 쥐어,
+     * 다른 출처의 다른 계정까지 429를 받는다.
+     * 확인: FOR SHARE에서 X는 5초 안에 하나도 끝나지 않고 Y는 2초 뒤 429 (2026-12-20)
+     */
+    @Test
+    @DisplayName("계정을 잠근 다른 쓰기가 끝나지 않아도 그 계정의 로그인 4개가 끝나고, 다른 출처의 다른 계정도 로그인된다")
+    void doesNotWaitForOtherWrites() throws Exception {
+        UUID x = insertMember(EMAIL, "ACTIVE", PASSWORD);
+        insertProfile(x);
+        insertProfile(insertMember("other@example.com", "ACTIVE", PASSWORD));
+        try (HeldLock lock = HeldLock.on("SELECT id FROM accounts WHERE id = '" + x + "' FOR NO KEY UPDATE")) {
+            List<CompletableFuture<Integer>> logins = IntStream.range(0, 4)
+                    .mapToObj(i -> http.sendAsync(loginRequest(body(EMAIL, PASSWORD)), HttpResponse.BodyHandlers.ofString())
+                            .thenApply(HttpResponse::statusCode)
+                            .completeOnTimeout(-1, 5, TimeUnit.SECONDS))
+                    .toList();
+            List<Integer> xStatuses = logins.stream().map(CompletableFuture::join).toList();
+            int yStatus = login(body("other@example.com", PASSWORD), "203.0.113.9, 10.0.0.1").statusCode();
+
+            assertSoftly(softly -> {
+                softly.assertThat(xStatuses).as("잠긴 계정 X의 로그인(-1은 5초 안에 끝나지 않음)").containsExactly(200, 200, 200, 200);
+                softly.assertThat(yStatus).as("다른 출처의 계정 Y 로그인").isEqualTo(200);
+            });
+        }
+    }
+
+    /**
+     * 비밀번호 재설정과 겹친 로그인. 재설정은 계정 행을 FOR UPDATE로 잠그고 계정의 열린 세션을 폐기한다(PasswordResetService).
      * 로그인이 계정 행을 잠그지 않으면, 옛 비밀번호 검증과 세션 INSERT 사이에 재설정이 커밋될 때 그 세션이 폐기 대상에서 빠져 살아남는다
      * (PR #91 자동 리뷰 1회차). 근거: plasurf-docs design/authentication.md "비밀번호 설정과 재설정"(모든 기존 회원 세션 폐기)
      */
