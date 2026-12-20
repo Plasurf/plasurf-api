@@ -43,7 +43,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
 
 /**
- * 탈퇴 복구 상태 조회와 탈퇴 철회를 실제 서버와 DB로 확인한다. 예약 API가 아직 없어 예약 상태는 직접 넣는다.
+ * 탈퇴 복구 상태 조회와 탈퇴 철회를 실제 서버와 DB로 확인한다. 예약 상태는 직접 넣는다. 예약 API부터 이어지는 흐름은 WithdrawalTest가 본다.
  * 예약 때 인증 버전이 2로 올라간 계정이다. 토큰 자체의 검증은 WithdrawalRecoveryTokensTest, 쿠키 발급은 MemberLoginTest,
  * 비밀번호 재설정과 겹치는 경우는 PasswordResetTest가 본다.
  * 주의: 토큰과 오류 본문이 실패 출력에 나오지 않게 고정 설명을 쓴다.
