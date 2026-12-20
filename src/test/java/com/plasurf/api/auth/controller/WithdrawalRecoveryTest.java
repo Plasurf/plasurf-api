@@ -23,6 +23,7 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -243,8 +244,9 @@ class WithdrawalRecoveryTest {
             try (HeldLock lock = HeldLock.on("LOCK TABLE member_refresh_tokens IN SHARE MODE")) {
                 res = pool.submit(() -> recover(token));
                 lock.awaitWaiters(1);
-                jdbc.queryForList("SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE query ILIKE 'insert into member_refresh_tokens%' AND wait_event_type = 'Lock'");
-                assertThat(res.get().statusCode()).isEqualTo(500);
+                assertThat(jdbc.queryForList("SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE query ILIKE 'insert into member_refresh_tokens%' "
+                        + "AND wait_event_type = 'Lock'", Boolean.class)).as("취소한 쿼리").containsExactly(true);
+                assertThat(res.get(10, TimeUnit.SECONDS).statusCode()).isEqualTo(500);
             }
 
             assertThat(snapshot()).isEqualTo(before);
