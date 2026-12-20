@@ -127,7 +127,10 @@ class WithdrawalChallengeTest {
                 .containsEntry("issued_at", ts(NOW)).containsEntry("expires_at", ts(NOW.plus(Duration.ofMinutes(10))))
                 .containsEntry("consumed_at", null);
         // 6자리 숫자는 다른 숫자 안에 우연히 있을 수 있어 앞뒤가 숫자가 아닌 것만 찾는다.
-        assertThat(output.getAll().substring(logStart)).doesNotContainPattern("(?<![0-9])" + sent.code() + "(?![0-9])").doesNotContain(email);
+        // 포함 여부만 단언한다. 문자열로 단언하면 실패할 때 로그와 코드, 이메일이 테스트 출력에 그대로 나온다.
+        String logs = output.getAll().substring(logStart);
+        assertThat(logs.matches("(?s).*(?<![0-9])" + sent.code() + "(?![0-9]).*")).as("로그에 코드").isFalse();
+        assertThat(logs.contains(email)).as("로그에 이메일").isFalse();
     }
 
     @Test
