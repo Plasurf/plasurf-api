@@ -3,23 +3,20 @@ package com.plasurf.api.profile.controller;
 import static com.plasurf.api.social.controller.SocialFixture.NOW;
 import static com.plasurf.api.social.controller.SocialFixture.username;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.plasurf.api.common.token.AccessTokenIssuer;
 import com.plasurf.api.record.controller.PlaceFixture;
 import com.plasurf.api.social.controller.SocialFixture;
 import com.plasurf.api.support.FixedTestClock;
+import com.plasurf.api.support.HeldLock;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.net.http.HttpResponse;
-import java.sql.Connection;
-import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
@@ -27,7 +24,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
@@ -619,7 +615,7 @@ class ProfileWriteControllerTest {
             List<String> before = snapshot();
 
             HttpResponse<String> res = whileHolding(take("brief", other), () -> patch(rename("brief")),
-                    held -> held.executeUpdate("WITH r AS (INSERT INTO profile_username_reservations VALUES ('brief', '2027-01-10T00:00:00Z')) "
+                    held -> held.update("WITH r AS (INSERT INTO profile_username_reservations VALUES ('brief', '2027-01-10T00:00:00Z')) "
                             + take(username(other), other)));
 
             f.assertError(res, 409, "USERNAME_UNAVAILABLE");
@@ -647,7 +643,7 @@ class ProfileWriteControllerTest {
             UUID requester = f.member();
 
             expect(whileHolding("SELECT id FROM profiles WHERE id = '" + me + "' FOR NO KEY UPDATE", () -> open(),
-                    held -> held.executeUpdate("INSERT INTO follow_requests (id, requester_profile_id, target_profile_id, status, created_at) VALUES (uuidv7(), '" + requester
+                    held -> held.update("INSERT INTO follow_requests (id, requester_profile_id, target_profile_id, status, created_at) VALUES (uuidv7(), '" + requester
                             + "', '" + me + "', 'PENDING', now())")), 200);
 
             assertThat(f.requests(requester, me, "APPROVED")).isEqualTo(1);
@@ -660,18 +656,18 @@ class ProfileWriteControllerTest {
             f.setVisibility(me, "PRIVATE");
             UUID pending = f.request(f.member(), me, "PENDING");
             UUID follower = f.member();
-            ExecutorService pool = Executors.newSingleThreadExecutor();
-            try {
-                List<Future<HttpResponse<String>>> opening = new ArrayList<>();
-                // 요청 행을 잡아 공개 전환을 승인 단계에서 멈춰 세운다. 이때 공개 전환은 프로필 행을 잠그고 있다.
-                HttpResponse<String> followed = whileHolding("SELECT id FROM follow_requests WHERE id = '" + pending + "' FOR UPDATE", () -> {
-                    opening.add(pool.submit(() -> open()));
-                    Thread.sleep(700);
-                    return follow(follower, me);
-                }, held -> { });
+            ExecutorService pool = Executors.newFixedThreadPool(2);
+            // 요청 행을 잡아 공개 전환을 승인 단계에서 멈춰 세운다. 이때 공개 전환은 프로필 행을 잠그고 있다.
+            try (HeldLock held = HeldLock.on("SELECT id FROM follow_requests WHERE id = '" + pending + "' FOR UPDATE")) {
+                Future<HttpResponse<String>> opening = pool.submit(() -> open());
+                held.awaitWaiters(1);
+                Future<HttpResponse<String>> followed = pool.submit(() -> follow(follower, me));
+                // 팔로우가 공개 전환이 쥔 프로필 행을 기다리는 것까지 본 뒤 놓는다.
+                held.awaitWaiters(2);
+                held.commit();
 
-                expect(opening.getFirst().get(30, TimeUnit.SECONDS), 200);
-                expect(followed, 200);
+                expect(opening.get(30, TimeUnit.SECONDS), 200);
+                expect(followed.get(30, TimeUnit.SECONDS), 200);
             } finally {
                 pool.shutdownNow();
             }
@@ -732,7 +728,7 @@ class ProfileWriteControllerTest {
             for (Callable<HttpResponse<String>> call : List.<Callable<HttpResponse<String>>>of(() -> patch(rename("never")),
                     () -> create(me, rename("never")), () -> changeDefault(second))) {
                 HttpResponse<String> res = whileHolding("SELECT id FROM accounts WHERE id = '" + account + "' FOR UPDATE", call,
-                        held -> held.executeUpdate("UPDATE accounts SET status = 'PURGING', withdrawal_requested_at = now(), purge_after = now() "
+                        held -> held.update("UPDATE accounts SET status = 'PURGING', withdrawal_requested_at = now(), purge_after = now() "
                                 + "WHERE id = '" + account + "'"));
 
                 unchanged(res, 401, "SESSION_UNAVAILABLE", before);
@@ -757,20 +753,20 @@ class ProfileWriteControllerTest {
         }
 
         private interface Change {
-            void apply(Statement held) throws Exception;
+            void apply(HeldLock held) throws Exception;
         }
 
-        /** 다른 트랜잭션에서 sql을 실행한 채 요청을 보내 기다리게 하고, 같은 트랜잭션에서 change를 하고 커밋한 뒤 응답을 돌려준다. */
+        /**
+         * 다른 트랜잭션에서 sql을 실행한 채 요청을 보내고, 요청이 그 잠금을 기다리는 것을 DB에서 확인한 뒤, 같은 트랜잭션에서 change를 하고
+         * 커밋해 응답을 돌려준다.
+         */
         private HttpResponse<String> whileHolding(String sql, Callable<HttpResponse<String>> call, Change change) throws Exception {
             ExecutorService pool = Executors.newSingleThreadExecutor();
-            try (Connection other = Objects.requireNonNull(PostgresTestDatabase.migrateJdbc().getDataSource()).getConnection();
-                    Statement statement = other.createStatement()) {
-                other.setAutoCommit(false);
-                statement.execute(sql);
+            try (HeldLock held = HeldLock.on(sql)) {
                 Future<HttpResponse<String>> waiting = pool.submit(call);
-                assertThatThrownBy(() -> waiting.get(2, TimeUnit.SECONDS)).as("잠금을 기다려야 한다").isInstanceOf(TimeoutException.class);
-                change.apply(statement);
-                other.commit();
+                held.awaitWaiters(1);
+                change.apply(held);
+                held.commit();
                 return waiting.get(30, TimeUnit.SECONDS);
             } finally {
                 pool.shutdownNow();

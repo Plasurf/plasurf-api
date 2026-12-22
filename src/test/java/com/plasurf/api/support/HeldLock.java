@@ -56,6 +56,13 @@ public final class HeldLock implements AutoCloseable {
         }
     }
 
+    /** 잠금을 쥔 같은 트랜잭션에서 문장을 실행하고 바뀐 행 수를 돌려준다. */
+    public int update(String sql) throws SQLException {
+        try (Statement statement = connection.createStatement()) {
+            return statement.executeUpdate(sql);
+        }
+    }
+
     /** 이 연결에 막힌 요청이 count개가 될 때까지 기다린다. 5초 안에 안 되면 실패한다. */
     public void awaitWaiters(int count) throws InterruptedException {
         for (int i = 0; i < 100; i++) {
@@ -69,6 +76,11 @@ public final class HeldLock implements AutoCloseable {
 
     public void commit() throws SQLException {
         connection.commit();
+    }
+
+    /** 기다리던 요청이 커밋 없이 잠금이 풀린 경우를 만들 때 쓴다. */
+    public void rollback() throws SQLException {
+        connection.rollback();
     }
 
     /** 커밋하지 않았으면 되돌린다. */
