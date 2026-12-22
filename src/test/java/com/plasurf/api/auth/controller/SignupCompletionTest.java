@@ -193,6 +193,30 @@ class SignupCompletionTest {
         assertThat(complete(token, body("surfer", PASSWORD)).statusCode()).isEqualTo(201);
     }
 
+    /** 가설: 닉네임의 짝 없는 서로게이트를 거르지 않으면 가입이 통과해 다른 값으로 저장되거나 500이 된다. 근거: policies/product-policy.md "공통 입력 기준" */
+    @Test
+    @DisplayName("닉네임에 짝 없는 서로게이트가 있으면 400 VALIDATION_FAILED이고 아무것도 저장하지 않으며 같은 쿠키로 다시 완료할 수 있다")
+    void nicknameWithLoneSurrogate() throws Exception {
+        String token = insertVerifiedSession();
+
+        for (String nickname : List.of("a\\ud800b", "\\udc00", "\\ud83c")) {
+            assertError(complete(token, withNickname(nickname)), 400, "VALIDATION_FAILED");
+        }
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM accounts", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM profiles", Integer.class)).isZero();
+        assertThat(complete(token, body("surfer", PASSWORD)).statusCode()).isEqualTo(201);
+    }
+
+    @Test
+    @DisplayName("닉네임의 이모지(짝이 맞는 서로게이트 쌍)는 그대로 저장한다")
+    void nicknameWithEmoji() throws Exception {
+        HttpResponse<String> res = complete(insertVerifiedSession(), withNickname("서퍼\\ud83c\\udf0a"));
+
+        assertThat(res.statusCode()).isEqualTo(201);
+        assertThat(jdbc.queryForObject("SELECT nickname FROM profiles", String.class)).isEqualTo("서퍼\uD83C\uDF0A");
+    }
+
     @Nested
     @DisplayName("요청 거절")
     class Rejections {
@@ -259,6 +283,12 @@ class SignupCompletionTest {
         body.put("password", password);
         body.put("consents", List.of(Map.of("code", "TERMS", "version", "2026-12")));
         return json.writeValueAsString(body);
+    }
+
+    /** 닉네임을 JSON 이스케이프 그대로 넣은 본문. 짝 없는 서로게이트는 Java 문자열로 만들면 직렬화가 바꿀 수 있어 이스케이프로 보낸다. */
+    private String withNickname(String escapedNickname) {
+        return "{\"username\":\"surfer\",\"nickname\":\"" + escapedNickname + "\",\"password\":\"" + PASSWORD
+                + "\",\"consents\":[{\"code\":\"TERMS\",\"version\":\"2026-12\"}]}";
     }
 
     private void assertError(HttpResponse<String> res, int status, String code) {

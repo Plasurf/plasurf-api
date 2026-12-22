@@ -1,14 +1,12 @@
 package com.plasurf.api.profile.entity;
 
-import com.plasurf.api.common.error.ApiException;
-import com.plasurf.api.common.error.ErrorCode;
+import com.plasurf.api.common.text.InputText;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-import java.text.Normalizer;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
@@ -80,20 +78,12 @@ public class Profile {
     }
 
     /**
-     * 앞뒤 공백(탭, 줄바꿈 포함) 제거 → NFC → 코드 포인트 수 검사. 비면 null이다. 20자를 넘으면 공통 400 VALIDATION_FAILED.
+     * 앞뒤 공백(탭, 줄바꿈 포함) 제거 → NFC → 코드 포인트 수 검사. 비면 null이다. 20자를 넘거나 저장할 수 없는 문자(NUL, 짝 없는 서로게이트)가 있으면 공통 400 VALIDATION_FAILED.
      * 근거: plasurf-docs design/data-model.md profiles (닉네임은 비어 있으면 NULL), policies/product-policy.md "닉네임·소개 입력 처리".
      *   닉네임 전용 오류 코드가 없어 공통 형식 오류로 응답한다(openapi/member/signup.yaml completeSignup 400 목록).
      */
     public static String normalizeNickname(String raw) {
-        if (raw == null) {
-            return null;
-        }
-        String normalized = Normalizer.normalize(raw.strip(), Normalizer.Form.NFC);
-        // NUL(U+0000)만 거른다. PostgreSQL text는 NUL을 저장하지 못해 그대로 두면 500이 된다(PR #29 리뷰, R-06).
-        // 다른 제어문자 제한은 문서에 범위가 없어 넣지 않았다(총괄 결정 2026-12-10).
-        if (normalized.codePointCount(0, normalized.length()) > NICKNAME_MAX_LENGTH || normalized.indexOf('\u0000') >= 0) {
-            throw new ApiException(ErrorCode.VALIDATION_FAILED);
-        }
-        return normalized.isEmpty() ? null : normalized;
+        // 프로필 수정(ProfileWriteRequest)과 같은 규칙을 쓴다. NUL과 짝 없는 서로게이트는 DB에 저장할 수 없어 400으로 거절한다(InputText.optional).
+        return InputText.optional(raw, NICKNAME_MAX_LENGTH);
     }
 }
