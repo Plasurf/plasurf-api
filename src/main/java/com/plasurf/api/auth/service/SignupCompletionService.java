@@ -37,6 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 근거: plasurf-docs design/api/authentication.md "가입 완료", "가입 완료 조건", design/authentication.md "회원 가입과 동의"
  * 확인 순서는 문서에 없어 정했다(2026-12-10): 세션(401) → 입력 형식(400: 사용자명, 닉네임, 비밀번호) → 확인 결과, 동의, 사용자명, 이메일(409).
  *   입력을 고치면 되는 오류를 상태 충돌보다 먼저 알린다.
+ * 사용자명의 재사용 제한은 프로필을 저장한 뒤에 한 번 더 확인한다(2026-12-22). 이유는 complete의 주석.
  * 주의: 사용자명, 이메일, 비밀번호는 로그와 예외 메시지에 넣지 않는다(docs/code-guide.md "9. 로그").
  */
 @Service
@@ -102,6 +103,13 @@ public class SignupCompletionService {
             profile = profileRepository.saveAndFlush(Profile.createDefault(account.getId(), username, nickname, now));
         } catch (DataIntegrityViolationException e) {
             throw conflictFor(e);
+        }
+        // 저장 뒤에 재사용 제한을 다시 확인한다. 저장 전 확인(isFree) 뒤에 다른 프로필이 이 이름을 쓰고 있었다면 위 저장은 그 커밋을 고유 인덱스에서
+        // 기다린다. 그 프로필이 이름을 돌려주며 예약을 남기고 커밋하면 저장이 성공하므로, 쓴 뒤에 읽어야 예약이 반드시 보인다.
+        // 근거: design/data-model.md profile_username_reservations (같은 이름의 확인, 사용, 반환을 직렬화한다). 프로필 수정의 ProfileWriteService.takingUsername과 같은 이유다.
+        // 비밀번호 해시는 느려서 거절될 요청에 쓰지 않도록 이 확인 뒤에 둔다. 거절하면 이 트랜잭션이 통째로 되돌아간다.
+        if (usernameAvailabilityService.isReserved(username)) {
+            throw new ApiException(ErrorCode.USERNAME_UNAVAILABLE);
         }
         required.forEach(document -> accountConsentRepository.save(new AccountConsent(account.getId(), document, now)));
         passwordCredentialRepository.save(new PasswordCredential(account.getId(), passwordHasher.hash(password), now));

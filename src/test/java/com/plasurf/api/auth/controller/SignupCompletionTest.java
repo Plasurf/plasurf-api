@@ -6,6 +6,7 @@ import com.nimbusds.jose.crypto.MACVerifier;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import com.plasurf.api.common.token.RandomToken;
+import com.plasurf.api.support.HeldLock;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -22,6 +23,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -156,6 +161,38 @@ class SignupCompletionTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM member_sessions", Integer.class)).isZero();
     }
 
+    /**
+     * 가설: 쓰기 전에만 확인하면, 확인한 뒤 다른 프로필이 이름을 썼다가 예약을 남기고 돌려준 경우 가입이 제한 중인 이름을 얻는다.
+     * 근거: design/data-model.md profile_username_reservations (같은 이름의 확인, 사용, 반환을 직렬화한다)
+     */
+    @Test
+    @DisplayName("고유 인덱스를 기다리는 사이 다른 프로필이 그 이름을 예약하고 돌려주면 409이고 아무것도 남지 않으며 같은 쿠키로 다른 이름은 된다")
+    void usernameReservedWhileWaiting() throws Exception {
+        String token = insertVerifiedSession();
+        UUID other = insertProfile("other@example.com", "old_name");
+        HttpResponse<String> res;
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try (HeldLock held = HeldLock.on("UPDATE profiles SET username = 'brief' WHERE id = '" + other + "'")) {
+            Future<HttpResponse<String>> waiting = pool.submit(() -> complete(token, body("brief", PASSWORD)));
+            held.awaitWaiters(1);
+            held.execute("INSERT INTO profile_username_reservations VALUES ('brief', '" + NOW.plus(Duration.ofDays(30)) + "')");
+            held.execute("UPDATE profiles SET username = 'old_name' WHERE id = '" + other + "'");
+            held.commit();
+            res = waiting.get(30, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertError(res, 409, "USERNAME_UNAVAILABLE");
+        assertThat(res.headers().allValues("Set-Cookie")).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM accounts", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM profiles", Integer.class)).isEqualTo(1);
+        for (String table : List.of("account_consents", "password_credentials", "member_sessions", "member_refresh_tokens")) {
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM " + table, Integer.class)).as(table).isZero();
+        }
+        assertThat(complete(token, body("surfer", PASSWORD)).statusCode()).isEqualTo(201);
+    }
+
     @Nested
     @DisplayName("요청 거절")
     class Rejections {
@@ -208,6 +245,7 @@ class SignupCompletionTest {
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + COMPLETE))
                 .header("Origin", origin)
                 .header("Content-Type", "application/json")
+                .timeout(Duration.ofSeconds(30))
                 .POST(HttpRequest.BodyPublishers.ofString(body));
         if (token != null) {
             builder.header("Cookie", "plasurf_signup=" + token);
@@ -252,8 +290,21 @@ class SignupCompletionTest {
     }
 
     private void insertAccount(String email) {
+        insertAccount(UUID.randomUUID(), email);
+    }
+
+    private void insertAccount(UUID id, String email) {
         jdbc.update("INSERT INTO accounts (id, email, email_verified_at, status, created_at, updated_at) VALUES (?, ?, ?, 'ACTIVE', ?, ?)",
-                UUID.randomUUID(), email, ts(NOW), ts(NOW), ts(NOW));
+                id, email, ts(NOW), ts(NOW), ts(NOW));
+    }
+
+    private UUID insertProfile(String email, String username) {
+        UUID accountId = UUID.randomUUID();
+        UUID profileId = UUID.randomUUID();
+        insertAccount(accountId, email);
+        jdbc.update("INSERT INTO profiles (id, account_id, status, is_default, username, visibility, created_at, updated_at) "
+                + "VALUES (?, ?, 'ACTIVE', true, ?, 'PUBLIC', ?, ?)", profileId, accountId, username, ts(NOW), ts(NOW));
+        return profileId;
     }
 
     private static Timestamp ts(Instant instant) {
@@ -266,6 +317,7 @@ class SignupCompletionTest {
         jdbc.update("DELETE FROM password_credentials");
         jdbc.update("DELETE FROM account_consents");
         jdbc.update("DELETE FROM profiles");
+        jdbc.update("DELETE FROM profile_username_reservations");
         jdbc.update("DELETE FROM accounts");
         jdbc.update("DELETE FROM email_verifications");
         jdbc.update("DELETE FROM signup_sessions");
