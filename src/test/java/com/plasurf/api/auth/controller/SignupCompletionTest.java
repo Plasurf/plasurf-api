@@ -291,8 +291,9 @@ class SignupCompletionTest {
                 + "\",\"consents\":[{\"code\":\"TERMS\",\"version\":\"2026-12\"}]}";
     }
 
+    /** 실패 메시지에 본문을 넣지 않는다. 거절해야 할 가입이 201이면 본문에 액세스 토큰이 있다. */
     private void assertError(HttpResponse<String> res, int status, String code) {
-        assertThat(res.statusCode()).as(res.body()).isEqualTo(status);
+        assertThat(res.statusCode()).as("상태 코드").isEqualTo(status);
         assertThat(json.readTree(res.body()).get("code").asString()).isEqualTo(code);
         assertThat(res.headers().firstValue("Cache-Control")).contains("private, no-store");
     }
