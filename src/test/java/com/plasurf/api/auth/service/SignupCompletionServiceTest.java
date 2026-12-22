@@ -164,7 +164,10 @@ class SignupCompletionServiceTest {
         assertThat(count("accounts")).isZero();
     }
 
-    /** 가설: 닉네임의 짝 없는 서로게이트를 거르지 않으면 DB 변환에서 ?로 바뀐 채 저장된다. 이모지(짝이 맞는 쌍)는 계속 받는다. */
+    /**
+     * 가설: 닉네임의 짝 없는 서로게이트를 거르지 않으면 DB 변환에서 ?로 바뀐 채 저장된다. 이모지(짝이 맞는 쌍)는 계속 받는다.
+     * 근거: policies/product-policy.md "공통 입력 기준"
+     */
     @Test
     @DisplayName("닉네임의 짝 없는 서로게이트는 VALIDATION_FAILED이고 이모지는 그대로 저장한다")
     void nicknameSurrogates() {

@@ -1,6 +1,7 @@
 package com.plasurf.api.support;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -24,12 +25,12 @@ public final class HeldLock implements AutoCloseable {
     private final Connection connection;
     private final int pid;
 
-    private HeldLock(String sql) throws SQLException {
+    private HeldLock(String sql, Object... args) throws SQLException {
         connection = PostgresTestDatabase.migrateJdbc().getDataSource().getConnection();
         try {
             connection.setAutoCommit(false);
             execute(PREPARE);
-            execute(sql);
+            execute(sql, args);
             try (Statement statement = connection.createStatement(); var rs = statement.executeQuery("SELECT pg_backend_pid()")) {
                 rs.next();
                 pid = rs.getInt(1);
@@ -40,27 +41,39 @@ public final class HeldLock implements AutoCloseable {
         }
     }
 
-    /** 5초 안에 잠그지 못하면 바로 실패한다. 그냥 넘어가면 잠금 없이 이어진 요청이 우연히 통과할 수 있다. */
-    public static HeldLock on(String sql) {
+    /**
+     * 5초 안에 잠그지 못하면 바로 실패한다. 그냥 넘어가면 잠금 없이 이어진 요청이 우연히 통과할 수 있다.
+     *
+     * @param args sql의 ?에 순서대로 넣을 값
+     */
+    public static HeldLock on(String sql, Object... args) {
         try {
-            return new HeldLock(sql);
+            return new HeldLock(sql, args);
         } catch (SQLException e) {
             throw new AssertionError("잠금을 얻지 못했다", e);
         }
     }
 
     /** 잠금을 쥔 같은 트랜잭션에서 이어서 실행한다. */
-    public void execute(String sql) throws SQLException {
-        try (Statement statement = connection.createStatement()) {
-            statement.execute(sql);
+    public void execute(String sql, Object... args) throws SQLException {
+        try (PreparedStatement statement = prepare(sql, args)) {
+            statement.execute();
         }
     }
 
     /** 잠금을 쥔 같은 트랜잭션에서 문장을 실행하고 바뀐 행 수를 돌려준다. */
-    public int update(String sql) throws SQLException {
-        try (Statement statement = connection.createStatement()) {
-            return statement.executeUpdate(sql);
+    public int update(String sql, Object... args) throws SQLException {
+        try (PreparedStatement statement = prepare(sql, args)) {
+            return statement.executeUpdate();
         }
+    }
+
+    private PreparedStatement prepare(String sql, Object... args) throws SQLException {
+        PreparedStatement statement = connection.prepareStatement(sql);
+        for (int i = 0; i < args.length; i++) {
+            statement.setObject(i + 1, args[i]);
+        }
+        return statement;
     }
 
     /** 이 연결에 막힌 요청이 count개가 될 때까지 기다린다. 5초 안에 안 되면 실패한다. */

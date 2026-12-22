@@ -208,6 +208,7 @@ class SignupCompletionTest {
         assertThat(complete(token, body("surfer", PASSWORD)).statusCode()).isEqualTo(201);
     }
 
+    /** 근거: policies/product-policy.md "공통 입력 기준" (이모지 같은 보충 평면 문자는 허용한다) */
     @Test
     @DisplayName("닉네임의 이모지(짝이 맞는 서로게이트 쌍)는 그대로 저장한다")
     void nicknameWithEmoji() throws Exception {

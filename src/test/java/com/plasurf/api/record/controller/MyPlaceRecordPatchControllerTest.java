@@ -822,7 +822,7 @@ class MyPlaceRecordPatchControllerTest {
             UUID review = existingReview(List.of());
             String token = f.bearer(me);
             ExecutorService pool = Executors.newSingleThreadExecutor();
-            try (HeldLock purge = HeldLock.on(locking(ACCOUNT_LOCK, me))) {
+            try (HeldLock purge = HeldLock.on(ACCOUNT_LOCK, me)) {
                 assertThat(patch("{\"memo\":\"잠금과 무관\"}").statusCode()).isEqualTo(200);
                 Future<HttpResponse<String>> waiting = pool.submit(() -> patch(token, place.toString(),
                         review(expected(review, 3), "{\"text\":\"잠금 뒤\"}")));
@@ -909,7 +909,7 @@ class MyPlaceRecordPatchControllerTest {
             String token = f.bearer(me);
             ExecutorService pool = Executors.newSingleThreadExecutor();
             try (HeldLock other = HeldLock.on("SELECT 1")) {
-                assertThat(other.update(locking(sql, me))).isEqualTo(1);
+                assertThat(other.update(sql, me)).isEqualTo(1);
                 Future<HttpResponse<String>> waiting = pool.submit(() -> patch(token, place.toString(), body));
                 other.awaitWaiters(1);
                 other.commit();
@@ -931,12 +931,12 @@ class MyPlaceRecordPatchControllerTest {
             String token = f.bearer(me);
             ExecutorService pool = Executors.newSingleThreadExecutor();
             HttpResponse<String> res;
-            try (HeldLock other = HeldLock.on(locking(RECORD_LOCK, me))) {
+            try (HeldLock other = HeldLock.on(RECORD_LOCK, me)) {
                 Future<HttpResponse<String>> waiting = pool.submit(() -> patch(token, place.toString(), "{\"saved\":true,\"memo\":\"나중\"}"));
                 other.awaitWaiters(1);
                 clock.set(NOW.plusSeconds(10));
-                assertThat(other.update("UPDATE profile_places SET memo = '먼저', updated_at = '" + NOW.plusSeconds(5).atOffset(java.time.ZoneOffset.UTC)
-                        + "'::timestamptz WHERE profile_id = '" + me + "'")).isEqualTo(1);
+                assertThat(other.update("UPDATE profile_places SET memo = '먼저', updated_at = ? WHERE profile_id = ?",
+                        NOW.plusSeconds(5).atOffset(java.time.ZoneOffset.UTC), me)).isEqualTo(1);
                 other.commit();
                 res = waiting.get(30, TimeUnit.SECONDS);
             } finally {
@@ -950,11 +950,6 @@ class MyPlaceRecordPatchControllerTest {
             assertThat(row().get("memo")).isEqualTo("나중");
         }
 
-        /** HeldLock은 SQL 문자열만 받아서, ?를 id의 리터럴로 바꾼다. */
-        private static String locking(String sql, UUID id) {
-            return sql.replace("?", "'" + id + "'");
-        }
-
         private static final String ACCOUNT_LOCK = "SELECT a.id FROM accounts a JOIN profiles p ON p.account_id = a.id WHERE p.id = ? FOR UPDATE OF a";
         private static final String RECORD_LOCK = "SELECT id FROM profile_places WHERE profile_id = ? FOR UPDATE";
 
@@ -965,10 +960,10 @@ class MyPlaceRecordPatchControllerTest {
         private HttpResponse<String> whileHolding(String lockSql, UUID profile, String body, String change) throws Exception {
             String token = f.bearer(me);
             ExecutorService pool = Executors.newSingleThreadExecutor();
-            try (HeldLock other = HeldLock.on(locking(lockSql, profile))) {
+            try (HeldLock other = HeldLock.on(lockSql, profile)) {
                 Future<HttpResponse<String>> waiting = pool.submit(() -> patch(token, place.toString(), body));
                 other.awaitWaiters(1);
-                assertThat(other.update(locking(change, profile))).isEqualTo(1);
+                assertThat(other.update(change, profile)).isEqualTo(1);
                 other.commit();
                 return waiting.get(30, TimeUnit.SECONDS);
             } finally {
@@ -987,7 +982,7 @@ class MyPlaceRecordPatchControllerTest {
             String token = f.bearer(me);
             ExecutorService pool = Executors.newSingleThreadExecutor();
             HttpResponse<String> res;
-            try (HeldLock other = HeldLock.on(locking("SELECT id FROM media WHERE id = ? FOR UPDATE", media))) {
+            try (HeldLock other = HeldLock.on("SELECT id FROM media WHERE id = ? FOR UPDATE", media)) {
                 Future<HttpResponse<String>> waiting = pool.submit(() -> patch(token, place.toString(),
                         review("null", "{\"photoIds\":[\"" + media + "\"]}")));
                 other.awaitWaiters(1);

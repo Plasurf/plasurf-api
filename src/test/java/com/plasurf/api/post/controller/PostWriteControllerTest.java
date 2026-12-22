@@ -17,10 +17,8 @@ import java.net.http.HttpResponse;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -743,33 +741,18 @@ class PostWriteControllerTest {
         private HttpResponse<String> whileHolding(String sql, List<Object> args, Callable<HttpResponse<String>> call, String change, Runnable meanwhile)
                 throws Exception {
             ExecutorService pool = Executors.newSingleThreadExecutor();
-            try (HeldLock held = HeldLock.on(literal(sql, args))) {
+            try (HeldLock held = HeldLock.on(sql, args.toArray())) {
                 Future<HttpResponse<String>> waiting = pool.submit(call);
                 held.awaitWaiters(1);
                 meanwhile.run();
                 if (change != null) {
-                    assertThat(held.update(literal(change, List.of(me)))).isEqualTo(1);
+                    assertThat(held.update(change, me)).isEqualTo(1);
                 }
                 held.commit();
                 return waiting.get(30, TimeUnit.SECONDS);
             } finally {
                 pool.shutdownNow();
             }
-        }
-
-        /** HeldLock은 SQL 문자열만 받아서, ?를 인자의 SQL 리터럴로 바꾼다. 인자는 테스트가 만든 UUID, 바이트열, 시각뿐이다. */
-        private static String literal(String sql, List<Object> args) {
-            String result = sql;
-            for (Object arg : args) {
-                String value = switch (arg) {
-                    case UUID id -> "'" + id + "'";
-                    case byte[] bytes -> "'\\x" + HexFormat.of().formatHex(bytes) + "'::bytea";
-                    case OffsetDateTime time -> "'" + time + "'::timestamptz";
-                    default -> throw new IllegalArgumentException(arg.getClass().getName());
-                };
-                result = result.replaceFirst("\\?", java.util.regex.Matcher.quoteReplacement(value));
-            }
-            return result;
         }
 
         private List<HttpResponse<String>> concurrently(List<Callable<HttpResponse<String>>> calls) throws Exception {
