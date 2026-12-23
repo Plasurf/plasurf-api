@@ -2,20 +2,18 @@ package com.plasurf.api.post.controller;
 
 import static com.plasurf.api.social.controller.SocialFixture.NOW;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.plasurf.api.common.token.AccessTokenIssuer;
 import com.plasurf.api.post.entity.PostDraft;
 import com.plasurf.api.record.controller.PlaceFixture;
 import com.plasurf.api.social.controller.SocialFixture;
 import com.plasurf.api.support.FixedTestClock;
+import com.plasurf.api.support.HeldLock;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -23,7 +21,6 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -31,7 +28,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -745,24 +741,14 @@ class PostWriteControllerTest {
         private HttpResponse<String> whileHolding(String sql, List<Object> args, Callable<HttpResponse<String>> call, String change, Runnable meanwhile)
                 throws Exception {
             ExecutorService pool = Executors.newSingleThreadExecutor();
-            try (Connection other = Objects.requireNonNull(PostgresTestDatabase.migrateJdbc().getDataSource()).getConnection()) {
-                other.setAutoCommit(false);
-                try (PreparedStatement hold = other.prepareStatement(sql)) {
-                    for (int i = 0; i < args.size(); i++) {
-                        hold.setObject(i + 1, args.get(i));
-                    }
-                    hold.execute();
-                }
+            try (HeldLock held = HeldLock.on(sql, args.toArray())) {
                 Future<HttpResponse<String>> waiting = pool.submit(call);
-                assertThatThrownBy(() -> waiting.get(2, TimeUnit.SECONDS)).as("잠금을 기다려야 한다").isInstanceOf(TimeoutException.class);
+                held.awaitWaiters(1);
                 meanwhile.run();
                 if (change != null) {
-                    try (PreparedStatement update = other.prepareStatement(change)) {
-                        update.setObject(1, me);
-                        assertThat(update.executeUpdate()).isEqualTo(1);
-                    }
+                    assertThat(held.update(change, me)).isEqualTo(1);
                 }
-                other.commit();
+                held.commit();
                 return waiting.get(30, TimeUnit.SECONDS);
             } finally {
                 pool.shutdownNow();

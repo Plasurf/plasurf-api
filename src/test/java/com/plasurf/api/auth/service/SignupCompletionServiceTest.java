@@ -164,6 +164,23 @@ class SignupCompletionServiceTest {
         assertThat(count("accounts")).isZero();
     }
 
+    /**
+     * 가설: 닉네임의 짝 없는 서로게이트를 거르지 않으면 DB 변환에서 ?로 바뀐 채 저장된다. 이모지(짝이 맞는 쌍)는 계속 받는다.
+     * 근거: policies/product-policy.md "공통 입력 기준"
+     */
+    @Test
+    @DisplayName("닉네임의 짝 없는 서로게이트는 VALIDATION_FAILED이고 이모지는 그대로 저장한다")
+    void nicknameSurrogates() {
+        String token = insertVerifiedSession(EMAIL);
+
+        assertRejected(() -> service.complete(token, "surfer", "a\ud800b", PASSWORD, CURRENT), "VALIDATION_FAILED");
+        assertThat(count("accounts")).isZero();
+
+        service.complete(token, "surfer", "서퍼\uD83C\uDF0A", PASSWORD, CURRENT);
+
+        assertThat(jdbc.queryForObject("SELECT nickname FROM profiles", String.class)).isEqualTo("서퍼\uD83C\uDF0A");
+    }
+
     @Test
     @DisplayName("소비된 가입 세션으로 다시 완료하면 SIGNUP_SESSION_UNAVAILABLE이다")
     void cannotCompleteTwice() {

@@ -8,14 +8,13 @@ import com.plasurf.api.common.token.AccessTokenIssuer;
 import com.plasurf.api.media.service.MediaAttachmentService;
 import com.plasurf.api.social.controller.SocialFixture;
 import com.plasurf.api.support.FixedTestClock;
+import com.plasurf.api.support.HeldLock;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -23,7 +22,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -31,7 +29,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -825,18 +822,11 @@ class MyPlaceRecordPatchControllerTest {
             UUID review = existingReview(List.of());
             String token = f.bearer(me);
             ExecutorService pool = Executors.newSingleThreadExecutor();
-            try (Connection purge = Objects.requireNonNull(PostgresTestDatabase.migrateJdbc().getDataSource()).getConnection()) {
-                purge.setAutoCommit(false);
-                try (PreparedStatement lock = purge.prepareStatement(
-                        "SELECT a.id FROM accounts a JOIN profiles p ON p.account_id = a.id WHERE p.id = ? FOR UPDATE OF a")) {
-                    lock.setObject(1, me);
-                    lock.executeQuery().close();
-                }
-
+            try (HeldLock purge = HeldLock.on(ACCOUNT_LOCK, me)) {
                 assertThat(patch("{\"memo\":\"잠금과 무관\"}").statusCode()).isEqualTo(200);
                 Future<HttpResponse<String>> waiting = pool.submit(() -> patch(token, place.toString(),
                         review(expected(review, 3), "{\"text\":\"잠금 뒤\"}")));
-                assertThatThrownBy(() -> waiting.get(2, TimeUnit.SECONDS)).isInstanceOf(TimeoutException.class);
+                purge.awaitWaiters(1);
 
                 purge.rollback();
                 assertThat(waiting.get(30, TimeUnit.SECONDS).statusCode()).isEqualTo(200);
@@ -918,14 +908,10 @@ class MyPlaceRecordPatchControllerTest {
         private HttpResponse<String> afterUncommitted(String sql, String body) throws Exception {
             String token = f.bearer(me);
             ExecutorService pool = Executors.newSingleThreadExecutor();
-            try (Connection other = Objects.requireNonNull(PostgresTestDatabase.migrateJdbc().getDataSource()).getConnection()) {
-                other.setAutoCommit(false);
-                try (PreparedStatement change = other.prepareStatement(sql)) {
-                    change.setObject(1, me);
-                    assertThat(change.executeUpdate()).isEqualTo(1);
-                }
+            try (HeldLock other = HeldLock.on("SELECT 1")) {
+                assertThat(other.update(sql, me)).isEqualTo(1);
                 Future<HttpResponse<String>> waiting = pool.submit(() -> patch(token, place.toString(), body));
-                assertThatThrownBy(() -> waiting.get(2, TimeUnit.SECONDS)).as("프로필 행을 기다려야 한다").isInstanceOf(TimeoutException.class);
+                other.awaitWaiters(1);
                 other.commit();
                 return waiting.get(30, TimeUnit.SECONDS);
             } finally {
@@ -945,20 +931,12 @@ class MyPlaceRecordPatchControllerTest {
             String token = f.bearer(me);
             ExecutorService pool = Executors.newSingleThreadExecutor();
             HttpResponse<String> res;
-            try (Connection other = Objects.requireNonNull(PostgresTestDatabase.migrateJdbc().getDataSource()).getConnection()) {
-                other.setAutoCommit(false);
-                try (PreparedStatement lock = other.prepareStatement(RECORD_LOCK)) {
-                    lock.setObject(1, me);
-                    lock.executeQuery().close();
-                }
+            try (HeldLock other = HeldLock.on(RECORD_LOCK, me)) {
                 Future<HttpResponse<String>> waiting = pool.submit(() -> patch(token, place.toString(), "{\"saved\":true,\"memo\":\"나중\"}"));
-                assertThatThrownBy(() -> waiting.get(2, TimeUnit.SECONDS)).as("기록 잠금을 기다려야 한다").isInstanceOf(TimeoutException.class);
+                other.awaitWaiters(1);
                 clock.set(NOW.plusSeconds(10));
-                try (PreparedStatement first = other.prepareStatement("UPDATE profile_places SET memo = '먼저', updated_at = ? WHERE profile_id = ?")) {
-                    first.setObject(1, NOW.plusSeconds(5).atOffset(java.time.ZoneOffset.UTC));
-                    first.setObject(2, me);
-                    assertThat(first.executeUpdate()).isEqualTo(1);
-                }
+                assertThat(other.update("UPDATE profile_places SET memo = '먼저', updated_at = ? WHERE profile_id = ?",
+                        NOW.plusSeconds(5).atOffset(java.time.ZoneOffset.UTC), me)).isEqualTo(1);
                 other.commit();
                 res = waiting.get(30, TimeUnit.SECONDS);
             } finally {
@@ -982,18 +960,10 @@ class MyPlaceRecordPatchControllerTest {
         private HttpResponse<String> whileHolding(String lockSql, UUID profile, String body, String change) throws Exception {
             String token = f.bearer(me);
             ExecutorService pool = Executors.newSingleThreadExecutor();
-            try (Connection other = Objects.requireNonNull(PostgresTestDatabase.migrateJdbc().getDataSource()).getConnection()) {
-                other.setAutoCommit(false);
-                try (PreparedStatement lock = other.prepareStatement(lockSql)) {
-                    lock.setObject(1, profile);
-                    lock.executeQuery().close();
-                }
+            try (HeldLock other = HeldLock.on(lockSql, profile)) {
                 Future<HttpResponse<String>> waiting = pool.submit(() -> patch(token, place.toString(), body));
-                assertThatThrownBy(() -> waiting.get(2, TimeUnit.SECONDS)).as("잠금을 기다려야 한다").isInstanceOf(TimeoutException.class);
-                try (PreparedStatement update = other.prepareStatement(change)) {
-                    update.setObject(1, profile);
-                    assertThat(update.executeUpdate()).isEqualTo(1);
-                }
+                other.awaitWaiters(1);
+                assertThat(other.update(change, profile)).isEqualTo(1);
                 other.commit();
                 return waiting.get(30, TimeUnit.SECONDS);
             } finally {
@@ -1012,15 +982,10 @@ class MyPlaceRecordPatchControllerTest {
             String token = f.bearer(me);
             ExecutorService pool = Executors.newSingleThreadExecutor();
             HttpResponse<String> res;
-            try (Connection other = Objects.requireNonNull(PostgresTestDatabase.migrateJdbc().getDataSource()).getConnection()) {
-                other.setAutoCommit(false);
-                try (PreparedStatement lock = other.prepareStatement("SELECT id FROM media WHERE id = ? FOR UPDATE")) {
-                    lock.setObject(1, media);
-                    lock.executeQuery().close();
-                }
+            try (HeldLock other = HeldLock.on("SELECT id FROM media WHERE id = ? FOR UPDATE", media)) {
                 Future<HttpResponse<String>> waiting = pool.submit(() -> patch(token, place.toString(),
                         review("null", "{\"photoIds\":[\"" + media + "\"]}")));
-                assertThatThrownBy(() -> waiting.get(2, TimeUnit.SECONDS)).as("잠금을 기다려야 한다").isInstanceOf(TimeoutException.class);
+                other.awaitWaiters(1);
                 clock.set(NOW.plusSeconds(61));
                 other.rollback();
                 res = waiting.get(30, TimeUnit.SECONDS);
