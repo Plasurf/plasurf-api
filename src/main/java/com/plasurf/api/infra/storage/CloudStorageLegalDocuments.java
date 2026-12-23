@@ -1,0 +1,139 @@
+package com.plasurf.api.infra.storage;
+
+import com.plasurf.api.infra.storage.LegalDocuments.Result.Found;
+import com.plasurf.api.infra.storage.LegalDocuments.Result.Missing;
+import com.plasurf.api.infra.storage.LegalDocuments.Result.Unavailable;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+import org.springframework.web.util.UriUtils;
+
+/**
+ * Cloud Storage JSON API의 alt=media GET으로 legal 버킷을 읽는다.
+ *
+ * 공식 클라이언트(google-cloud-storage) 대신 HTTP로 직접 읽는 이유는 build.gradle의 의존성 주석에 있다.
+ * 다시 시도하지 않고 원문을 보관하지도 않는다. 응답이 공개 캐시라(design/api/authentication.md "동의 문서 원문 조회") 그것으로 충분한지 먼저 본다.
+ */
+@Component
+public class CloudStorageLegalDocuments implements LegalDocuments {
+
+    /** 실제 Cloud Storage 주소. 토큰은 이 주소로만 보낸다. */
+    static final String DEFAULT_BASE_URL = "https://storage.googleapis.com";
+
+    private static final Logger log = LoggerFactory.getLogger(CloudStorageLegalDocuments.class);
+
+    private final String baseUrl;
+    /** 비어 있으면 늘 읽지 못함으로 답한다 */
+    private final String bucket;
+    private final Duration timeout;
+    private final HttpClient http;
+    private final StorageAccessToken accessToken;
+
+    /**
+     * @param baseUrl 비어 있으면 실제 Cloud Storage. 다른 값은 로컬과 테스트의 가짜 저장소용이다
+     * @param timeout 토큰 발급과 본문 받기까지 합친 전체 시간. 문서에 값이 없어 메일 발송과 같은 5초로 정했다(2026-12-23)
+     */
+    @Autowired
+    public CloudStorageLegalDocuments(
+            @Value("${plasurf.storage.base-url:}") String baseUrl,
+            @Value("${plasurf.storage.legal-bucket:}") String bucket,
+            @Value("${plasurf.storage.read-timeout:5s}") Duration timeout) {
+        // HTTP/1.1로 고정한다. HTTP/2는 연결 하나를 같이 써서, 응답 없이 끊긴 연결이 남으면 뒤 요청도 시간 초과가 된다.
+        // 리다이렉트는 따라가지 않는다(기본값). 토큰이 다른 주소로 가지 않게 하려는 것이다.
+        this(baseUrl, bucket, timeout, HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build(),
+                new StorageAccessToken.ApplicationDefault());
+    }
+
+    CloudStorageLegalDocuments(String baseUrl, String bucket, Duration timeout, HttpClient http, StorageAccessToken accessToken) {
+        this.baseUrl = baseUrl.isBlank() ? DEFAULT_BASE_URL : requireOrigin(baseUrl);
+        this.bucket = bucket.strip();
+        this.timeout = timeout;
+        this.http = http;
+        this.accessToken = accessToken;
+        if (this.bucket.isEmpty()) {
+            log.warn("plasurf.storage.legal-bucket이 비어 있다. 동의 문서 원문 조회는 503이다.");
+        }
+    }
+
+    /**
+     * 요청 전체를 따로 띄우고 제한 시간까지만 기다린다. 이유: HttpRequest.timeout은 응답 헤더까지만 재고, 토큰 발급은 라이브러리가 따로 호출해서
+     * 단계마다 제한을 두면 합이 늘어난다. 시간이 지나면 인터럽트로 소켓을 닫는다.
+     */
+    @Override
+    public Result read(String key) {
+        if (bucket.isEmpty()) {
+            return new Unavailable("BUCKET_NOT_CONFIGURED");
+        }
+        FutureTask<Result> task = new FutureTask<>(() -> fetch(key));
+        Thread.ofVirtual().name("legal-document-read").start(task);
+        try {
+            return task.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            task.cancel(true);
+            return new Unavailable("TIMEOUT");
+        } catch (ExecutionException e) {
+            // 예외 메시지에는 주소나 응답 내용이 들어 있을 수 있어 종류만 넘긴다.
+            return new Unavailable(e.getCause().getClass().getSimpleName());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            task.cancel(true);
+            return new Unavailable("INTERRUPTED");
+        }
+    }
+
+    private Result fetch(String key) throws IOException, InterruptedException {
+        HttpRequest.Builder request = HttpRequest.newBuilder(objectUri(key)).GET();
+        if (baseUrl.equals(DEFAULT_BASE_URL)) {
+            String token;
+            try {
+                token = accessToken.get();
+            } catch (IOException | RuntimeException e) {
+                return new Unavailable("TOKEN_" + e.getClass().getSimpleName());
+            }
+            request.header("Authorization", "Bearer " + token);
+        }
+        HttpResponse<byte[]> response = http.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
+        return switch (response.statusCode()) {
+            case 200 -> new Found(response.body());
+            case 404 -> new Missing();
+            default -> new Unavailable("HTTP_" + response.statusCode());
+        };
+    }
+
+    /**
+     * 키를 경로 한 칸으로 인코딩한다('/'는 %2F).
+     * 주의: 실제 Cloud Storage는 '/'를 그대로 보내면 404다. 가짜 저장소(fake-gcs-server)는 200을 줘서 이 실수를 잡지 못한다(2026-12-23 확인).
+     */
+    private URI objectUri(String key) {
+        return URI.create(baseUrl + "/storage/v1/b/" + UriUtils.encode(bucket, StandardCharsets.UTF_8)
+                + "/o/" + UriUtils.encode(key, StandardCharsets.UTF_8) + "?alt=media");
+    }
+
+    /** 값을 적었는데 잘못된 경우는 요청마다 503을 내지 않고 시작할 때 실패한다. */
+    private static String requireOrigin(String value) {
+        URI uri;
+        try {
+            uri = URI.create(value);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("plasurf.storage.base-url이 URI가 아니다");
+        }
+        boolean http = "http".equals(uri.getScheme()) || "https".equals(uri.getScheme());
+        if (!http || uri.getHost() == null || !value.equals(uri.getScheme() + "://" + uri.getRawAuthority()) || uri.getRawUserInfo() != null) {
+            throw new IllegalStateException("plasurf.storage.base-url은 스킴://호스트[:포트]만 적는다(끝에 /를 붙이지 않는다)");
+        }
+        return value;
+    }
+}

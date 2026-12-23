@@ -32,6 +32,9 @@ dependencies {
     implementation 'org.bouncycastle:bcprov-jdk18on:1.87'
     // Access JWT 서명(HS256). 근거: design/authentication.md "회원 세션과 갱신". Boot BOM에 없어 버전을 적는다.
     implementation 'com.nimbusds:nimbus-jose-jwt:10.10'
+    // 실행 환경의 서비스 계정(ADC)으로 Cloud Storage 읽기 토큰을 받는다(infra/storage/CloudStorageLegalDocuments). Boot BOM에 없어 버전을 적는다.
+    // 공식 클라이언트 google-cloud-storage는 넣지 않는다. 파일 하나를 읽는 데 jar 91개 57MB가 든다. 이 라이브러리는 21개 6MB다(2026-12-23 측정).
+    implementation 'com.google.auth:google-auth-library-oauth2-http:1.61.0'
 
     compileOnly 'org.projectlombok:lombok'
     annotationProcessor 'org.projectlombok:lombok'
