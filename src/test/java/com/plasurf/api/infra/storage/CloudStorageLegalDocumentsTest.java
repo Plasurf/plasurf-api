@@ -57,6 +57,9 @@ class CloudStorageLegalDocumentsTest {
     private static final Duration TIMEOUT = Duration.ofSeconds(1);
     /** 시간 제한 뒤에 답이 나왔다고 볼 여유. 느린 CI에서도 넘지 않고, 제한이 없으면 반드시 넘는 값이다. */
     private static final Duration LATE = Duration.ofSeconds(8);
+    /** 설정할 수 있는 가장 긴 시간. 제한 시간에 걸리면 안 되는 테스트가 쓴다. */
+    private static final Duration MAX = Duration.ofSeconds(5);
+
     private static final StorageAccessToken NO_TOKEN_EXPECTED = () -> {
         throw new AssertionError("기본 주소가 아닌데 토큰을 받으려 했다");
     };
@@ -136,7 +139,7 @@ class CloudStorageLegalDocumentsTest {
         });
 
         // 앱이 쓰는 생성자로 만든다. HTTP 클라이언트 설정까지 본다.
-        Result result = new CloudStorageLegalDocuments(server.baseUrl(), "legal", LATE).read("a.md");
+        Result result = new CloudStorageLegalDocuments(server.baseUrl(), "legal", MAX).read("a.md");
 
         assertThat(result).isEqualTo(new Unavailable("HTTP_302"));
         assertThat(followed).isFalse();
@@ -148,13 +151,13 @@ class CloudStorageLegalDocumentsTest {
         for (int status : List.of(400, 401, 403, 429, 500, 503)) {
             server.behave(respond(status, "내부 정보".getBytes(StandardCharsets.UTF_8)));
 
-            assertThat(documents(server.baseUrl(), "legal", LATE).read("a.md")).isEqualTo(new Unavailable("HTTP_" + status));
+            assertThat(documents(server.baseUrl(), "legal", MAX).read("a.md")).isEqualTo(new Unavailable("HTTP_" + status));
         }
         int closedPort;
         try (ServerSocket socket = new ServerSocket(0)) {
             closedPort = socket.getLocalPort();
         }
-        assertThat(documents("http://127.0.0.1:" + closedPort, "legal", LATE).read("a.md")).isEqualTo(new Unavailable("ConnectException"));
+        assertThat(documents("http://127.0.0.1:" + closedPort, "legal", MAX).read("a.md")).isEqualTo(new Unavailable("ConnectException"));
     }
 
     /**
@@ -166,11 +169,11 @@ class CloudStorageLegalDocumentsTest {
     void limitsSize() {
         int limit = 1024 * 1024;
         server.behave(respond(200, new byte[limit]));
-        Result atLimit = documents(server.baseUrl(), "legal", LATE).read("a.md");
+        Result atLimit = documents(server.baseUrl(), "legal", MAX).read("a.md");
         server.behave(respond(200, new byte[limit + 1]));
-        Result over = documents(server.baseUrl(), "legal", LATE).read("a.md");
+        Result over = documents(server.baseUrl(), "legal", MAX).read("a.md");
         server.behave(server.endlessBody());
-        Result endless = documents(server.baseUrl(), "legal", LATE).read("a.md");
+        Result endless = documents(server.baseUrl(), "legal", MAX).read("a.md");
 
         assertThat(atLimit).isInstanceOfSatisfying(Found.class, found -> assertThat(found.content().length).isEqualTo(limit));
         assertThat(over).isEqualTo(new TooLarge());
@@ -182,7 +185,7 @@ class CloudStorageLegalDocumentsTest {
     void ignoresErrorBody() {
         server.behave(server.hangInBody(500, new byte[100]));
 
-        assertThat(documents(server.baseUrl(), "legal", LATE).read("a.md")).isEqualTo(new Unavailable("HTTP_500"));
+        assertThat(documents(server.baseUrl(), "legal", MAX).read("a.md")).isEqualTo(new Unavailable("HTTP_500"));
     }
 
     @Test
@@ -217,7 +220,7 @@ class CloudStorageLegalDocumentsTest {
         HttpClient stub = respondingClient(new AtomicReference<>());
 
         Result hanging = readWithin(LATE, new CloudStorageLegalDocuments("", "legal", TIMEOUT, stub, () -> sleep(Duration.ofMinutes(1))));
-        Result failing = new CloudStorageLegalDocuments("", "legal", LATE, stub, () -> {
+        Result failing = new CloudStorageLegalDocuments("", "legal", MAX, stub, () -> {
             throw new IOException("비밀이 든 메시지");
         }).read("a.md");
 
@@ -261,6 +264,17 @@ class CloudStorageLegalDocumentsTest {
             assertThatThrownBy(() -> new CloudStorageLegalDocuments(base, "legal", TIMEOUT)).as(base).isInstanceOf(IllegalStateException.class);
         }
         assertThatCode(() -> new CloudStorageLegalDocuments("http://storage.test:4443", "legal", TIMEOUT)).doesNotThrowAnyException();
+    }
+
+    /** 기준: plasurf-docs infrastructure/deployment.md "객체 저장소"(합쳐 최대 5초) */
+    @Test
+    @DisplayName("제한 시간은 5초까지만 설정할 수 있고, 넘거나 0 이하면 시작할 때 실패한다")
+    void rejectsBadTimeout() {
+        for (Duration bad : List.of(Duration.ZERO, Duration.ofSeconds(-1), Duration.ofNanos(1), MAX.plusNanos(1), Duration.ofSeconds(30))) {
+            assertThatThrownBy(() -> new CloudStorageLegalDocuments("", "legal", bad)).as(bad.toString()).isInstanceOf(IllegalStateException.class);
+        }
+        assertThatCode(() -> new CloudStorageLegalDocuments("", "legal", MAX)).doesNotThrowAnyException();
+        assertThatCode(() -> new CloudStorageLegalDocuments("", "legal", Duration.ofMillis(1))).doesNotThrowAnyException();
     }
 
     @Test

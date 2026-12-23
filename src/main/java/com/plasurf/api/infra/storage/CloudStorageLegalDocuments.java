@@ -41,6 +41,9 @@ public class CloudStorageLegalDocuments implements LegalDocuments {
      */
     static final int MAX_BYTES = 1024 * 1024;
 
+    /** 토큰 발급부터 본문을 다 받을 때까지의 상한. 설정으로 줄일 수만 있다. 근거: plasurf-docs infrastructure/deployment.md "객체 저장소" */
+    static final Duration MAX_TIMEOUT = Duration.ofSeconds(5);
+
     private static final Logger log = LoggerFactory.getLogger(CloudStorageLegalDocuments.class);
 
     private final String baseUrl;
@@ -68,7 +71,7 @@ public class CloudStorageLegalDocuments implements LegalDocuments {
     CloudStorageLegalDocuments(String baseUrl, String bucket, Duration timeout, HttpClient http, StorageAccessToken accessToken) {
         this.baseUrl = baseUrl.isBlank() ? DEFAULT_BASE_URL : requireOrigin(baseUrl);
         this.bucket = bucket.strip();
-        this.timeout = timeout;
+        this.timeout = requireTimeout(timeout);
         this.http = http;
         this.accessToken = accessToken;
         if (this.bucket.isEmpty()) {
@@ -137,6 +140,13 @@ public class CloudStorageLegalDocuments implements LegalDocuments {
     private URI objectUri(String key) {
         return URI.create(baseUrl + "/storage/v1/b/" + UriUtils.encode(bucket, StandardCharsets.UTF_8)
                 + "/o/" + UriUtils.encode(key, StandardCharsets.UTF_8) + "?alt=media");
+    }
+
+    private static Duration requireTimeout(Duration value) {
+        if (value.toMillis() <= 0 || value.compareTo(MAX_TIMEOUT) > 0) {
+            throw new IllegalStateException("plasurf.storage.read-timeout은 1ms 이상 5s 이하여야 한다");
+        }
+        return value;
     }
 
     /** 값을 적었는데 잘못된 경우는 요청마다 503을 내지 않고 시작할 때 실패한다. */
