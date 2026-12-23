@@ -25,7 +25,13 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
@@ -214,6 +220,70 @@ class CloudStorageLegalDocumentsTest {
         }
     }
 
+    /**
+     * 가설: 제한이 없으면 저장소가 멈춘 동안 요청 스레드가 읽기마다 하나씩 묶인다.
+     * 자리가 다 찬 뒤의 요청은 제한 시간을 기다리지 않아야 하고, 묶였던 자리는 끝나면 돌아와야 한다.
+     */
+    @Test
+    @DisplayName("20개가 읽는 중이면 다음 요청은 기다리지 않고 읽지 못함이고, 끝나면 다시 읽는다")
+    void limitsConcurrentReads() throws Exception {
+        CountDownLatch arrived = new CountDownLatch(20);
+        CountDownLatch open = new CountDownLatch(1);
+        server.behave(exchange -> {
+            arrived.countDown();
+            try {
+                open.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            respond(200, new byte[] {1}).handle(exchange);
+        });
+        LegalDocuments documents = documents(server.baseUrl(), "legal", MAX);
+
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            List<Future<Result>> reading = new ArrayList<>();
+            Result rejected;
+            long waited;
+            try {
+                for (int i = 0; i < 20; i++) {
+                    reading.add(pool.submit(() -> documents.read("a.md")));
+                }
+                assertThat(arrived.await(4, TimeUnit.SECONDS)).as("20개가 모두 저장소에 닿았다").isTrue();
+                long started = System.nanoTime();
+                rejected = documents.read("a.md");
+                waited = System.nanoTime() - started;
+            } finally {
+                open.countDown();
+            }
+
+            assertThat(rejected).isEqualTo(new Unavailable("TOO_MANY_READS"));
+            assertThat(Duration.ofNanos(waited)).isLessThan(Duration.ofSeconds(1));
+            for (Future<Result> result : reading) {
+                assertThat(result.get(10, TimeUnit.SECONDS)).isInstanceOf(Found.class);
+            }
+        }
+        assertThat(documents.read("a.md")).isInstanceOf(Found.class);
+    }
+
+    @Test
+    @DisplayName("제한 시간에 끊긴 읽기도 자리를 돌려준다")
+    void releasesPermitAfterTimeout() throws Exception {
+        LegalDocuments documents = documents(server.baseUrl(), "legal", TIMEOUT);
+        server.behave(server.hang());
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            List<Future<Result>> reading = new ArrayList<>();
+            for (int i = 0; i < 20; i++) {
+                reading.add(pool.submit(() -> documents.read("a.md")));
+            }
+            for (Future<Result> result : reading) {
+                assertThat(result.get(10, TimeUnit.SECONDS)).isEqualTo(new Unavailable("TIMEOUT"));
+            }
+        }
+        server.behave(respond(200, new byte[] {1}));
+
+        assertThat(documents.read("a.md")).isInstanceOf(Found.class);
+    }
+
     @Test
     @DisplayName("토큰 발급이 멈춰도 제한 시간에 끊고, 발급에 실패하면 예외 종류만 알려 준다")
     void cutsHangingToken() throws Exception {
@@ -268,7 +338,7 @@ class CloudStorageLegalDocumentsTest {
 
     /** 기준: plasurf-docs infrastructure/deployment.md "객체 저장소"(합쳐 최대 5초) */
     @Test
-    @DisplayName("제한 시간은 5초까지만 설정할 수 있고, 넘거나 0 이하면 시작할 때 실패한다")
+    @DisplayName("제한 시간은 5초까지만 설정할 수 있고, 넘거나 1ms보다 짧으면 시작할 때 실패한다")
     void rejectsBadTimeout() {
         for (Duration bad : List.of(Duration.ZERO, Duration.ofSeconds(-1), Duration.ofNanos(1), MAX.plusNanos(1), Duration.ofSeconds(30))) {
             assertThatThrownBy(() -> new CloudStorageLegalDocuments("", "legal", bad)).as(bad.toString()).isInstanceOf(IllegalStateException.class);

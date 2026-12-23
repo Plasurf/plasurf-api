@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.slf4j.Logger;
@@ -27,7 +28,7 @@ import org.springframework.web.util.UriUtils;
  * Cloud Storage JSON API의 alt=media GET으로 legal 버킷을 읽는다.
  *
  * 공식 클라이언트(google-cloud-storage) 대신 HTTP로 직접 읽는 이유는 build.gradle의 의존성 주석에 있다.
- * 다시 시도하지 않고 원문을 보관하지도 않는다. 응답이 공개 캐시라(design/api/authentication.md "동의 문서 원문 조회") 그것으로 충분한지 먼저 본다.
+ * 앱에서 다시 시도하지 않고(JDK HttpClient의 연결 재시도는 전체 제한 시간 안에서만 일어난다) 원문을 보관하지도 않는다. 응답이 공개 캐시라(design/api/authentication.md "동의 문서 원문 조회") 그것으로 충분한지 먼저 본다.
  */
 @Component
 public class CloudStorageLegalDocuments implements LegalDocuments {
@@ -44,6 +45,14 @@ public class CloudStorageLegalDocuments implements LegalDocuments {
     /** 토큰 발급부터 본문을 다 받을 때까지의 상한. 설정으로 줄일 수만 있다. 근거: plasurf-docs infrastructure/deployment.md "객체 저장소" */
     static final Duration MAX_TIMEOUT = Duration.ofSeconds(5);
 
+    /**
+     * 한 인스턴스에서 동시에 읽는 수. 넘으면 기다리지 않고 읽지 못함으로 답한다.
+     * 이유: 요청 스레드는 읽기가 끝날 때까지 기다린다. 제한이 없으면 저장소가 멈췄을 때 이 공개 경로가 요청 스레드를 모두 차지해 로그인까지 멈춘다
+     *       (PR #101 리뷰).
+     * 값: 문서에 없어 정했다(2026-12-23). Tomcat 기본 요청 스레드 200개의 10%다. 원문 메모리도 20 MiB 안팎에 머문다. 운영 지표를 보고 조정한다.
+     */
+    static final int MAX_CONCURRENT = 20;
+
     private static final Logger log = LoggerFactory.getLogger(CloudStorageLegalDocuments.class);
 
     private final String baseUrl;
@@ -52,6 +61,7 @@ public class CloudStorageLegalDocuments implements LegalDocuments {
     private final Duration timeout;
     private final HttpClient http;
     private final StorageAccessToken accessToken;
+    private final Semaphore permits = new Semaphore(MAX_CONCURRENT);
 
     /**
      * @param baseUrl 비어 있으면 실제 Cloud Storage. 다른 값은 로컬과 테스트의 가짜 저장소용이다
@@ -88,6 +98,17 @@ public class CloudStorageLegalDocuments implements LegalDocuments {
         if (bucket.isEmpty()) {
             return new Unavailable("BUCKET_NOT_CONFIGURED");
         }
+        if (!permits.tryAcquire()) {
+            return new Unavailable("TOO_MANY_READS");
+        }
+        try {
+            return readWithinTimeout(key);
+        } finally {
+            permits.release();
+        }
+    }
+
+    private Result readWithinTimeout(String key) {
         FutureTask<Result> task = new FutureTask<>(() -> fetch(key));
         Thread.ofVirtual().name("legal-document-read").start(task);
         try {
