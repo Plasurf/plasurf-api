@@ -45,6 +45,8 @@ public enum ErrorCode {
     LINK_INVALID(HttpStatus.NOT_FOUND, "링크를 사용할 수 없습니다. 새 링크를 요청해 주세요."),
     SIGNUP_EMAIL_VERIFICATION_REQUIRED(HttpStatus.CONFLICT, "이메일 확인이 필요합니다."),
     SIGNUP_CONSENTS_CHANGED(HttpStatus.CONFLICT, "필수 동의 문서가 바뀌었습니다. 다시 확인해 주세요."),
+    // 근거: design/api/authentication.md "동의 문서 원문 조회"(일시 장애, 행은 있는데 원문이 없거나 content_hash와 다를 때). 메시지는 문서에 없어 정했다.
+    CONSENT_DOCUMENT_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "문서를 불러올 수 없습니다. 잠시 후 다시 시도해 주세요."),
     // 회원 인증 오류. 근거: design/api/README.md "세션 오류와 재시도"(AUTHENTICATION_REQUIRED와 SESSION_UNAVAILABLE 조건은 plasurf-docs PR #4),
     // design/authentication.md "회원 세션과 갱신" 요청별 확인 표. 메시지는 문서에 없어 정했다. 웹은 code로 처리하므로 원인을 자세히 말하지 않는다.
     AUTHENTICATION_REQUIRED(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다."),
