@@ -28,6 +28,16 @@ plasurf:
   # 그래서 운영 응답의 photo는 null이다. 엄밀히는 "사진 없음"과 뜻이 다르지만 열리지 않는 주소보다 낫다(PR #53 리뷰, 사용자 결정).
   # 로컬 값은 .env(.env.example), 테스트 값은 src/test/resources/config/application.yml에 둔다.
   place-photo-base-url: ${PLASURF_PLACE_PHOTO_BASE_URL:}
+
+  # 동의 문서 원문을 읽는 Cloud Storage. 인증은 실행 환경의 서비스 계정(ADC)이라 키 설정이 없다. 근거: infra/storage/CloudStorageLegalDocuments
+  storage:
+    # 저장소 주소. 기본은 실제 Cloud Storage다. 로컬 가짜 저장소에만 다른 값을 쓴다. 기본 주소가 아니면 토큰을 보내지 않는다.
+    base-url: ${PLASURF_STORAGE_BASE_URL:https://storage.googleapis.com}
+    # legal 버킷 이름. 비어 있으면 앱은 시작하고 원문 조회만 503이다.
+    legal-bucket: ${PLASURF_STORAGE_LEGAL_BUCKET:}
+    # 토큰 발급부터 본문을 다 받을 때까지의 전체 시간. 5초가 상한이라 줄일 수만 있고, 넘거나 1ms보다 짧으면 앱이 시작하지 않는다. 근거: plasurf-docs infrastructure/deployment.md "객체 저장소"
+    read-timeout: ${PLASURF_STORAGE_READ_TIMEOUT:5s}
+
   mail:
     # 쓸 메일 발송기. smtp면 spring.mail의 서버로 보내고(로컬 Mailpit, 운영 발송 서비스는 배포 때 설정한다), fake면 보내지 않고 메모리에만 둔다(테스트).
     # 값이 없으면 발송이 늘 503으로 실패한다. 근거: infra/mail/SmtpEmailCodeSender
@@ -70,3 +80,5 @@ logging:
     # 루트나 상위 패키지의 로그 수준을 올려도 꺼진 채로 둔다. 근거: plasurf-docs infrastructure/operations.md "로그"
     org.eclipse.angus.mail.smtp: "OFF"
     org.eclipse.angus.mail.smtp.protocol: "OFF"
+    # 인증 라이브러리가 쓰는 HTTP 클라이언트는 로그 수준을 올리면 요청 헤더와 토큰 응답 본문을 남긴다.
+    com.google.api.client.http: "OFF"

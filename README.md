@@ -49,6 +49,12 @@ docker compose run --rm migrate
 docker compose up -d mailpit
 ```
 
+동의 문서 원문은 가짜 저장소에서 읽는다. 필요할 때만 켠다. 넣는 방법은 아래 "동의 문서 원문".
+
+```bash
+docker compose up -d storage
+```
+
 ```bash
 set -a; . ./.env; set +a
 ./gradlew bootRun --args='--spring.profiles.active=api'
@@ -73,6 +79,23 @@ PostgreSQL 18. 스키마의 원본은 plasurf-infra 레포의 `migrations/sql`�
 - Spring을 띄우는 테스트는 `@Import(PostgresTestDatabase.class)`를 붙인다. 컨테이너는 테스트 실행 한 번에 하나만 뜬다.
 - PostgreSQL 이미지 digest는 `docker-compose.yml`과 `PostgresTestDatabase`에 같이 적혀 있다. 올릴 때 둘 다 바꾼다.
 
+## 동의 문서 원문
+
+`GET /api/v1/consent-documents/{code}/{version}`은 `consent_document_versions` 행을 찾고, 행의 `content_key`로 저장소의 `legal` 버킷에서 파일을 읽는다. 파일이 없거나 `content_hash`(파일 바이트 그대로의 SHA-256)와 다르거나 1 MiB를 넘으면 503이다. 운영은 Cloud Storage와 실행 환경의 서비스 계정을 쓰고, 로컬은 `docker-compose.yml`의 `storage`를 쓴다.
+
+로컬에서 문서 한 건을 넣고 읽는다. `storage`, DB, 앱이 떠 있어야 한다.
+
+```bash
+printf '# 예시 약관\n\n로컬 확인용이다.\n' > /tmp/example.md
+curl -X POST 'http://127.0.0.1:4443/storage/v1/b?project=local' -H 'Content-Type: application/json' -d '{"name":"legal"}'
+curl -X POST 'http://127.0.0.1:4443/upload/storage/v1/b/legal/o?uploadType=media&name=example%2Fv1.md' -H 'Content-Type: text/markdown' --data-binary @/tmp/example.md
+docker compose exec -T postgres psql -U postgres -d plasurf -c "INSERT INTO consent_document_versions (consent_code, version, title, content_key, content_hash, published_at, effective_at) VALUES ('example', 'v1', '예시 약관', 'example/v1.md', decode('$(shasum -a 256 /tmp/example.md | cut -d' ' -f1)', 'hex'), now(), '2099-01-01')"
+curl -i http://127.0.0.1:8080/api/v1/consent-documents/example/v1
+```
+
+- `effective_at`을 지난 시각으로 넣으면 가입의 필수 동의 문서가 된다. 위 예시는 가입 화면에 영향을 주지 않게 먼 미래로 둔다.
+- 저장소 주소가 실제 Cloud Storage(`https://storage.googleapis.com`)가 아니면 토큰을 보내지 않는다.
+
 ## 레포 구조
 
 ```
@@ -89,7 +112,7 @@ plasurf-api/
 ├── plasurf-docs/                   API 계약, 정책, 설계 문서 (git 서브모듈, 읽기만)
 ├── plasurf-infra/                  DB 마이그레이션 원본 (git 서브모듈, 읽기만)
 ├── docker/postgres/                로컬과 테스트 DB의 계정 생성 스크립트와 회원 계정 권한
-├── docker-compose.yml              로컬 DB
+├── docker-compose.yml              로컬 DB, 메일, 가짜 저장소
 ├── .github/                        CI, PR 리뷰 워크플로, PR 템플릿, 이슈 템플릿, CODEOWNERS
 ├── .claude/skills/                 Claude Code 스킬: pr-write(PR 본문), pr-review(로컬 리뷰)
 ├── REVIEW.md                       PR 리뷰 규칙 (R-01~R-12)
@@ -126,7 +149,7 @@ plasurf-api/
 - 모든 응답에 `X-Request-Id`가 붙는다. 오류 본문의 `requestId`, 로그의 요청 ID와 같은 값이다.
 - 오류 응답은 `{ code, message, requestId }` 형식이다. 기능 코드에서는 `ApiException`을 던진다.
 - 가입, 로그인, OAuth 시작, 쿠키로 인증하는 상태 변경은 `AllowedOrigins.verify()`로 `Origin`을 허용 출처와 정확히 비교한다. 없거나 다르면 403 `FORBIDDEN`. CORS도 같은 허용 출처를 쓰고, 다른 출처의 요청은 같은 403으로 막는다. 근거: plasurf-docs `infrastructure/deployment.md` "쿠키와 요청 출처 검증"
-- 인증 응답과 오류 응답에는 `Cache-Control: private, no-store`(`CacheHeaders`)를 붙인다.
+- 인증 응답과 오류 응답에는 `Cache-Control: private, no-store`(`CacheHeaders`)를 붙인다. 공개 응답인 동의 문서 원문의 성공 응답만 `public, max-age=3600`이다.
 - 브라우저에 주는 무작위 토큰은 `RandomToken`으로 만들고 DB에는 SHA-256만 저장한다. 예외: 이메일 링크 토큰(`LinkToken`)은 같은 `email_verifications.secret_digest`에 저장하는 코드처럼 `EmailCodeDigester`의 HMAC으로 저장한다.
 - 현재 시각은 `Clock` 빈에서 얻는다.
 - 로그에 남기면 안 되는 값은 [docs/code-guide.md](docs/code-guide.md) "로그"를 따른다.
