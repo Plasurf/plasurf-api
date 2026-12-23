@@ -81,7 +81,7 @@ PostgreSQL 18. 스키마의 원본은 plasurf-infra 레포의 `migrations/sql`�
 
 ## 동의 문서 원문
 
-`GET /api/v1/consent-documents/{code}/{version}`은 `consent_document_versions` 행을 찾고, 행의 `content_key`로 저장소의 `legal` 버킷에서 파일을 읽는다. 파일이 없거나 `content_hash`(파일 바이트 그대로의 SHA-256)와 다르면 503이다. 운영은 Cloud Storage와 실행 환경의 서비스 계정을 쓰고, 로컬은 `docker-compose.yml`의 `storage`를 쓴다.
+`GET /api/v1/consent-documents/{code}/{version}`은 `consent_document_versions` 행을 찾고, 행의 `content_key`로 저장소의 `legal` 버킷에서 파일을 읽는다. 파일이 없거나 `content_hash`(파일 바이트 그대로의 SHA-256)와 다르거나 1 MiB를 넘으면 503이다. 운영은 Cloud Storage와 실행 환경의 서비스 계정을 쓰고, 로컬은 `docker-compose.yml`의 `storage`를 쓴다.
 
 로컬에서 문서 한 건을 넣고 읽는다. `storage`, DB, 앱이 떠 있어야 한다.
 

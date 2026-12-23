@@ -62,9 +62,26 @@ public final class FakeStorageServer implements AutoCloseable {
 
     /** 헤더와 본문 앞부분만 보내고 멈춘다. 응답 헤더까지만 재는 시간 제한은 이 경우를 놓친다. */
     public Behavior hangInBody(byte[] body) {
+        return hangInBody(200, body);
+    }
+
+    public Behavior hangInBody(int status, byte[] body) {
         return exchange -> {
-            exchange.sendResponseHeaders(200, body.length);
+            exchange.sendResponseHeaders(status, body.length);
             exchange.getResponseBody().write(body, 0, 1);
+            exchange.getResponseBody().flush();
+            awaitClose();
+        };
+    }
+
+    /** 길이를 알리지 않고 받는 쪽이 끊을 때까지 본문을 보낸다. 상한이 없는 구현도 메모리를 다 쓰지 않게 64 MiB에서 멈춰 붙잡는다. */
+    public Behavior endlessBody() {
+        return exchange -> {
+            exchange.sendResponseHeaders(200, 0);
+            byte[] chunk = new byte[64 * 1024];
+            for (int i = 0; i < 1024; i++) {
+                exchange.getResponseBody().write(chunk);
+            }
             exchange.getResponseBody().flush();
             awaitClose();
         };

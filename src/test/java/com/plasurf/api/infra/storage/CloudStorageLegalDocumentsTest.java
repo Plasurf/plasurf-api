@@ -8,11 +8,14 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.google.auth.oauth2.ComputeEngineCredentials;
 import com.plasurf.api.infra.storage.LegalDocuments.Result;
 import com.plasurf.api.infra.storage.LegalDocuments.Result.Found;
 import com.plasurf.api.infra.storage.LegalDocuments.Result.Missing;
+import com.plasurf.api.infra.storage.LegalDocuments.Result.TooLarge;
 import com.plasurf.api.infra.storage.LegalDocuments.Result.Unavailable;
 import com.plasurf.api.support.FakeStorageServer;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.URI;
@@ -40,7 +43,7 @@ import org.testcontainers.utility.DockerImageName;
 
 /**
  * 기준: plasurf-docs design/api/authentication.md "동의 문서 원문 조회", infrastructure/deployment.md "객체 저장소".
- * 전체 제한 시간 5초와 토큰을 기본 주소로만 보내는 것은 문서에 없어 정한 값이다(이슈 #100).
+ * 토큰을 기본 주소로만 보내는 것은 문서에 없어 정했다(이슈 #100).
  * 실제 Cloud Storage와 실행 환경의 서비스 계정으로 읽는 것은 여기서 확인하지 못한다.
  */
 @ExtendWith(OutputCaptureExtension.class)
@@ -154,6 +157,46 @@ class CloudStorageLegalDocumentsTest {
         assertThat(documents("http://127.0.0.1:" + closedPort, "legal", LATE).read("a.md")).isEqualTo(new Unavailable("ConnectException"));
     }
 
+    /**
+     * 기준: plasurf-docs infrastructure/deployment.md "객체 저장소"(파일 하나에 최대 1 MiB).
+     * 끝나지 않는 본문을 보내, 다 받은 뒤가 아니라 받는 도중에 끊는지 본다. 다 받으려 하면 TIMEOUT이 된다.
+     */
+    @Test
+    @DisplayName("1 MiB까지는 읽고, 한 바이트라도 넘으면 다 받지 않고 크기 초과로 끊는다")
+    void limitsSize() {
+        int limit = 1024 * 1024;
+        server.behave(respond(200, new byte[limit]));
+        Result atLimit = documents(server.baseUrl(), "legal", LATE).read("a.md");
+        server.behave(respond(200, new byte[limit + 1]));
+        Result over = documents(server.baseUrl(), "legal", LATE).read("a.md");
+        server.behave(server.endlessBody());
+        Result endless = documents(server.baseUrl(), "legal", LATE).read("a.md");
+
+        assertThat(atLimit).isInstanceOfSatisfying(Found.class, found -> assertThat(found.content().length).isEqualTo(limit));
+        assertThat(over).isEqualTo(new TooLarge());
+        assertThat(endless).isEqualTo(new TooLarge());
+    }
+
+    @Test
+    @DisplayName("오류 응답의 본문이 끝나지 않아도 본문을 기다리지 않는다")
+    void ignoresErrorBody() {
+        server.behave(server.hangInBody(500, new byte[100]));
+
+        assertThat(documents(server.baseUrl(), "legal", LATE).read("a.md")).isEqualTo(new Unavailable("HTTP_500"));
+    }
+
+    @Test
+    @DisplayName("자격 증명 파일을 지정했는데 읽지 못하면 다른 계정으로 바꾸지 않고 실패한다. 지정하지 않았으면 실행 환경의 서비스 계정을 쓴다")
+    void fallsBackOnlyWithoutExplicitCredentials() throws Exception {
+        StorageAccessToken.ApplicationDefault.Lookup failing = () -> {
+            throw new IOException("읽지 못함");
+        };
+
+        assertThatThrownBy(() -> StorageAccessToken.ApplicationDefault.find("/none/key.json", failing)).isInstanceOf(IOException.class);
+        assertThat(StorageAccessToken.ApplicationDefault.find(null, failing)).isInstanceOf(ComputeEngineCredentials.class);
+        assertThat(StorageAccessToken.ApplicationDefault.find("", failing)).isInstanceOf(ComputeEngineCredentials.class);
+    }
+
     @Test
     @DisplayName("응답을 시작하지 않거나 본문 도중에 멈추면 제한 시간에 끊는다")
     void cutsHangingResponse() {
@@ -257,7 +300,7 @@ class CloudStorageLegalDocumentsTest {
     private static HttpResponse<Object> okResponse() {
         HttpResponse<Object> response = mock(HttpResponse.class);
         when(response.statusCode()).thenReturn(200);
-        when(response.body()).thenReturn(new byte[] {1});
+        when(response.body()).thenAnswer(call -> new ByteArrayInputStream(new byte[] {1}));
         return response;
     }
 

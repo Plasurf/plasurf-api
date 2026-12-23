@@ -195,13 +195,14 @@ class ConsentDocumentControllerTest {
     }
 
     @Test
-    @DisplayName("원문이 없거나, 해시가 다르거나, UTF-8이 아니면 503이고 코드와 버전, 종류만 ERROR로 남긴다")
+    @DisplayName("원문이 없거나, 해시가 다르거나, UTF-8이 아니거나, 너무 크면 503이고 코드와 버전, 종류만 ERROR로 남긴다")
     void unusableContent(CapturedOutput output) throws Exception {
         byte[] notUtf8 = {'#', (byte) 0xFF, (byte) 0xFE};
         // 같은 문서의 적용 시각은 서로 달라야 한다(스키마의 UNIQUE).
         insert("terms", "missing", NOW, NOW);
         insert("terms", "changed", NOW, NOW.minusSeconds(1));
         insert("terms", "binary", NOW, NOW.minusSeconds(2), sha256(notUtf8));
+        insert("terms", "large", NOW, NOW.minusSeconds(3));
 
         STORAGE.behave(respond(404, "No such object: legal/secret".getBytes(StandardCharsets.UTF_8)));
         assertError(get("terms/missing"), 503, "CONSENT_DOCUMENT_UNAVAILABLE");
@@ -209,10 +210,13 @@ class ConsentDocumentControllerTest {
         assertError(get("terms/changed"), 503, "CONSENT_DOCUMENT_UNAVAILABLE");
         STORAGE.behave(respond(200, notUtf8));
         assertError(get("terms/binary"), 503, "CONSENT_DOCUMENT_UNAVAILABLE");
+        STORAGE.behave(respond(200, new byte[1024 * 1024 + 1]));
+        assertError(get("terms/large"), 503, "CONSENT_DOCUMENT_UNAVAILABLE");
 
         assertLogged(output, "ERROR", "code=terms, version=missing, reason=MISSING");
         assertLogged(output, "ERROR", "code=terms, version=changed, reason=HASH_MISMATCH");
         assertLogged(output, "ERROR", "code=terms, version=binary, reason=NOT_UTF8");
+        assertLogged(output, "ERROR", "code=terms, version=large, reason=TOO_LARGE");
         assertNotLogged(output, "이용약관");
         assertNotLogged(output, "No such object");
     }

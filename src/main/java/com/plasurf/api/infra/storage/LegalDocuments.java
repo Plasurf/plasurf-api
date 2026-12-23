@@ -21,6 +21,10 @@ public interface LegalDocuments {
         record Missing() implements Result {
         }
 
+        /** 파일이 크기 상한을 넘는다. 끝까지 읽지 않았다. */
+        record TooLarge() implements Result {
+        }
+
         /** @param reason 로그에 그대로 남겨도 되는 실패 종류. 예외 메시지나 응답 본문을 넣지 않는다 */
         record Unavailable(String reason) implements Result {
         }

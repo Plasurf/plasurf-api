@@ -35,7 +35,7 @@ plasurf:
     base-url: ${PLASURF_STORAGE_BASE_URL:https://storage.googleapis.com}
     # legal 버킷 이름. 비어 있으면 앱은 시작하고 원문 조회만 503이다.
     legal-bucket: ${PLASURF_STORAGE_LEGAL_BUCKET:}
-    # 토큰 발급부터 본문을 다 받을 때까지의 전체 시간. 문서에 값이 없어 메일 발송과 같게 정했다(2026-12-23).
+    # 토큰 발급부터 본문을 다 받을 때까지의 전체 시간. 근거: plasurf-docs infrastructure/deployment.md "객체 저장소"
     read-timeout: ${PLASURF_STORAGE_READ_TIMEOUT:5s}
 
   mail:

@@ -8,6 +8,7 @@ import com.plasurf.api.common.error.ErrorCode;
 import com.plasurf.api.infra.storage.LegalDocuments;
 import com.plasurf.api.infra.storage.LegalDocuments.Result.Found;
 import com.plasurf.api.infra.storage.LegalDocuments.Result.Missing;
+import com.plasurf.api.infra.storage.LegalDocuments.Result.TooLarge;
 import com.plasurf.api.infra.storage.LegalDocuments.Result.Unavailable;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
@@ -43,6 +44,7 @@ public class ConsentDocumentService {
         return switch (legalDocuments.read(document.getContentKey())) {
             case Found(byte[] content) -> ConsentDocumentContentResponse.of(document, verifiedText(document, content));
             case Missing() -> throw corrupted(document, "MISSING");
+            case TooLarge() -> throw corrupted(document, "TOO_LARGE");
             case Unavailable(String reason) -> {
                 log.warn("동의 문서 원문을 읽지 못했다: code={}, version={}, reason={}", code, version, reason);
                 throw unavailable();

@@ -2,8 +2,10 @@ package com.plasurf.api.infra.storage;
 
 import com.plasurf.api.infra.storage.LegalDocuments.Result.Found;
 import com.plasurf.api.infra.storage.LegalDocuments.Result.Missing;
+import com.plasurf.api.infra.storage.LegalDocuments.Result.TooLarge;
 import com.plasurf.api.infra.storage.LegalDocuments.Result.Unavailable;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -33,6 +35,12 @@ public class CloudStorageLegalDocuments implements LegalDocuments {
     /** 실제 Cloud Storage 주소. 토큰은 이 주소로만 보낸다. */
     static final String DEFAULT_BASE_URL = "https://storage.googleapis.com";
 
+    /**
+     * 파일 하나의 최대 크기. 근거: plasurf-docs infrastructure/deployment.md "객체 저장소".
+     * 이유: 공개 경로라 누구나 동시에 부른다. 큰 파일이 잘못 등록되면 해시를 확인하기도 전에 메모리를 다 써 다른 API까지 멈춘다.
+     */
+    static final int MAX_BYTES = 1024 * 1024;
+
     private static final Logger log = LoggerFactory.getLogger(CloudStorageLegalDocuments.class);
 
     private final String baseUrl;
@@ -44,7 +52,7 @@ public class CloudStorageLegalDocuments implements LegalDocuments {
 
     /**
      * @param baseUrl 비어 있으면 실제 Cloud Storage. 다른 값은 로컬과 테스트의 가짜 저장소용이다
-     * @param timeout 토큰 발급과 본문 받기까지 합친 전체 시간. 문서에 값이 없어 메일 발송과 같은 5초로 정했다(2026-12-23)
+     * @param timeout 토큰 발급과 본문 받기까지 합친 전체 시간. 근거: plasurf-docs infrastructure/deployment.md "객체 저장소"(5초)
      */
     @Autowired
     public CloudStorageLegalDocuments(
@@ -105,12 +113,21 @@ public class CloudStorageLegalDocuments implements LegalDocuments {
             }
             request.header("Authorization", "Bearer " + token);
         }
-        HttpResponse<byte[]> response = http.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
-        return switch (response.statusCode()) {
-            case 200 -> new Found(response.body());
-            case 404 -> new Missing();
-            default -> new Unavailable("HTTP_" + response.statusCode());
-        };
+        HttpResponse<InputStream> response = http.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
+        // 본문을 다 읽지 않고 닫으면 연결이 끊긴다. 오류 본문과 상한을 넘는 나머지는 받지 않는다.
+        try (InputStream body = response.body()) {
+            return switch (response.statusCode()) {
+                case 200 -> readLimited(body);
+                case 404 -> new Missing();
+                default -> new Unavailable("HTTP_" + response.statusCode());
+            };
+        }
+    }
+
+    /** 상한보다 한 바이트 더 읽어 넘는지 본다. Content-Length는 없거나 틀릴 수 있어 믿지 않는다. */
+    private static Result readLimited(InputStream body) throws IOException {
+        byte[] content = body.readNBytes(MAX_BYTES + 1);
+        return content.length > MAX_BYTES ? new TooLarge() : new Found(content);
     }
 
     /**
