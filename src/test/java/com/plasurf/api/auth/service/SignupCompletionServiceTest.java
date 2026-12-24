@@ -8,6 +8,7 @@ import com.plasurf.api.auth.entity.ConsentDocumentVersion.Key;
 import com.plasurf.api.common.error.ApiException;
 import com.plasurf.api.common.error.ErrorResponse.FieldError;
 import com.plasurf.api.common.token.RandomToken;
+import com.plasurf.api.support.LogCheck;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -95,7 +96,7 @@ class SignupCompletionServiceTest {
     @DisplayName("계정, 기본 프로필, 동의, 비밀번호를 만들고 가입 세션과 확인 결과를 소비한다")
     void completes(CapturedOutput output) {
         String token = insertVerifiedSession(EMAIL);
-        int logStart = output.getAll().length();
+        LogCheck logs = LogCheck.fromNow(output);
 
         CreatedAccount created = service.complete(token, "Surfer_01", "  café 서퍼 ", PASSWORD, CURRENT);
 
@@ -112,8 +113,9 @@ class SignupCompletionServiceTest {
                 created.accountId())).startsWith("$argon2id$v=19$m=19456,t=2,p=1$");
         assertThat(jdbc.queryForObject("SELECT consumed_at FROM signup_sessions", Timestamp.class)).isEqualTo(ts(NOW));
         assertThat(jdbc.queryForObject("SELECT consumed_at FROM email_verifications", Timestamp.class)).isEqualTo(ts(NOW));
-        assertThat(output.getAll().substring(logStart)).doesNotContain(EMAIL, "surfer_01", "Surfer_01", PASSWORD,
-                created.login().refreshToken(), created.login().accessToken());
+        logs.lacks("이메일", EMAIL).lacks("정규화한 사용자명", "surfer_01").lacks("입력한 사용자명", "Surfer_01")
+                .lacks("비밀번호", PASSWORD).lacks("갱신 토큰", created.login().refreshToken())
+                .lacks("Access JWT", created.login().accessToken());
     }
 
     /** 근거: design/data-model.md member_sessions, member_refresh_tokens, design/authentication.md "회원 세션과 갱신" (유휴 7일, 최대 30일) */

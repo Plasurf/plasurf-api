@@ -19,6 +19,7 @@ import com.plasurf.api.common.token.WithdrawalRecoveryTokens;
 import com.plasurf.api.social.controller.SocialFixture;
 import com.plasurf.api.support.FixedTestClock;
 import com.plasurf.api.support.HeldLock;
+import com.plasurf.api.support.LogCheck;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.net.http.HttpResponse;
 import java.time.Duration;
@@ -283,15 +284,15 @@ class PasswordResetTest {
         @Test
         @DisplayName("토큰, 비밀번호, 이메일을 로그에 남기지 않는다")
         void keepsSecretsOutOfLogs(CapturedOutput output) throws Exception {
-            int logStart = output.getAll().length();
+            LogCheck logs = LogCheck.fromNow(output);
 
             reset(link.value(), "short");
             reset("x".repeat(64), NEW_PASSWORD);
             validate(body(link.value()));
             reset(link.value(), NEW_PASSWORD);
 
-            assertThat(output.getAll().substring(logStart)).doesNotContain(link.value()).doesNotContain(NEW_PASSWORD)
-                    .doesNotContain("short\"").doesNotContain(account + "@example.com");
+            logs.lacks("재설정 토큰", link.value()).lacks("새 비밀번호", NEW_PASSWORD)
+                    .lacks("짧은 비밀번호", "short\"").lacks("이메일", account + "@example.com");
         }
     }
 

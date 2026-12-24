@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.plasurf.api.common.web.RequestIdFilter;
 import com.plasurf.api.support.FakeStorageServer;
 import com.plasurf.api.support.FixedTestClock;
+import com.plasurf.api.support.LogCheck;
 import com.plasurf.api.support.PostgresTestDatabase;
 import com.zaxxer.hikari.HikariDataSource;
 import java.net.URI;
@@ -213,12 +214,12 @@ class ConsentDocumentControllerTest {
         STORAGE.behave(respond(200, new byte[1024 * 1024 + 1]));
         assertError(get("terms/large"), 503, "CONSENT_DOCUMENT_UNAVAILABLE");
 
-        assertLogged(output, "ERROR", "code=terms, version=missing, reason=MISSING");
-        assertLogged(output, "ERROR", "code=terms, version=changed, reason=HASH_MISMATCH");
-        assertLogged(output, "ERROR", "code=terms, version=binary, reason=NOT_UTF8");
-        assertLogged(output, "ERROR", "code=terms, version=large, reason=TOO_LARGE");
-        assertNotLogged(output, "이용약관");
-        assertNotLogged(output, "No such object");
+        LogCheck.all(output).hasLine("ERROR", "code=terms, version=missing, reason=MISSING");
+        LogCheck.all(output).hasLine("ERROR", "code=terms, version=changed, reason=HASH_MISMATCH");
+        LogCheck.all(output).hasLine("ERROR", "code=terms, version=binary, reason=NOT_UTF8");
+        LogCheck.all(output).hasLine("ERROR", "code=terms, version=large, reason=TOO_LARGE");
+        LogCheck.all(output).lacks("문서 원문", "이용약관");
+        LogCheck.all(output).lacks("저장소 응답", "No such object");
     }
 
     @Test
@@ -229,9 +230,9 @@ class ConsentDocumentControllerTest {
 
         assertError(get("terms/v1", "Authorization", "Bearer secret-header"), 503, "CONSENT_DOCUMENT_UNAVAILABLE");
 
-        assertLogged(output, "WARN", "code=terms, version=v1, reason=HTTP_500");
-        assertNotLogged(output, "backend-detail");
-        assertNotLogged(output, "secret-header");
+        LogCheck.all(output).hasLine("WARN", "code=terms, version=v1, reason=HTTP_500");
+        LogCheck.all(output).lacks("저장소 응답", "backend-detail");
+        LogCheck.all(output).lacks("요청 헤더", "secret-header");
     }
 
     @Test
@@ -274,8 +275,8 @@ class ConsentDocumentControllerTest {
             owner.execute("GRANT SELECT ON consent_document_versions TO " + PostgresTestDatabase.MEMBER_USER);
         }
 
-        assertLogged(output, "WARN", "동의 문서 버전을 조회하지 못했다");
-        assertNotLogged(output, "requested-value");
+        LogCheck.all(output).hasLine("WARN", "동의 문서 버전을 조회하지 못했다");
+        LogCheck.all(output).lacks("요청 값", "requested-value");
     }
 
     private void assertError(HttpResponse<String> res, int status, String code) {
@@ -285,15 +286,6 @@ class ConsentDocumentControllerTest {
         assertThat(body.get("message").asString().isBlank()).isFalse();
         assertThat(body.get("requestId").asString()).isEqualTo(res.headers().firstValue(RequestIdFilter.HEADER).orElseThrow());
         assertThat(res.headers().allValues("Cache-Control")).containsExactly("private, no-store");
-    }
-
-    /** 실패해도 로그 원문이 테스트 결과에 찍히지 않게 참과 거짓만 비교한다. */
-    private static void assertLogged(CapturedOutput output, String level, String text) {
-        assertThat(output.getAll().lines().anyMatch(line -> line.contains(level) && line.contains(text))).as(level + " " + text).isTrue();
-    }
-
-    private static void assertNotLogged(CapturedOutput output, String text) {
-        assertThat(output.getAll().contains(text)).as("로그에 없어야 한다: " + text).isFalse();
     }
 
     /** 요청마다 달라지는 값을 뺀 응답 헤더 */

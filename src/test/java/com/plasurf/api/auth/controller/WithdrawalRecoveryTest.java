@@ -10,6 +10,7 @@ import com.plasurf.api.common.token.WithdrawalRecoveryTokens;
 import com.plasurf.api.social.controller.SocialFixture;
 import com.plasurf.api.support.FixedTestClock;
 import com.plasurf.api.support.HeldLock;
+import com.plasurf.api.support.LogCheck;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -148,7 +149,7 @@ class WithdrawalRecoveryTest {
     @Test
     @DisplayName("로그인이 준 쿠키로 조회와 철회가 되고, 같은 쿠키를 다시 쓰면 둘 다 401이다. 토큰, 비밀번호, 이메일은 로그에 남지 않는다")
     void worksWithCookieFromLogin(CapturedOutput output) throws Exception {
-        int logStart = output.getAll().length();
+        LogCheck logs = LogCheck.fromNow(output);
         jdbc.update("INSERT INTO password_credentials (account_id, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?)",
                 account, passwordHasher.hash(PASSWORD), ts(NOW), ts(NOW));
 
@@ -162,8 +163,7 @@ class WithdrawalRecoveryTest {
         assertUnavailable(recover(issued));
         assertThat(openSessions()).isEqualTo(1);
         assertThat(login().statusCode()).as("철회 뒤 로그인").isEqualTo(200);
-        String logs = output.getAll().substring(logStart);
-        assertThat(Stream.of(issued, PASSWORD, account + "@example.com").anyMatch(logs::contains)).as("로그에 비밀값").isFalse();
+        logs.lacks("복구 토큰", issued).lacks("비밀번호", PASSWORD).lacks("이메일", account + "@example.com");
     }
 
     @ParameterizedTest(name = "{0}")

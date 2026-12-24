@@ -9,6 +9,7 @@ import com.plasurf.api.record.controller.PlaceFixture;
 import com.plasurf.api.social.controller.SocialFixture;
 import com.plasurf.api.support.FixedTestClock;
 import com.plasurf.api.support.HeldLock;
+import com.plasurf.api.support.LogCheck;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.math.BigDecimal;
 import java.net.URI;
@@ -328,16 +329,14 @@ class ReportControllerTest {
         @DisplayName("설명 원문과 스냅샷 내용을 로그에 남기지 않는다")
         void keepsEvidenceOutOfLogs(CapturedOutput output) throws Exception {
             UUID review = target(Type.REVIEW);
-            int logStart = output.getAll().length();
+            LogCheck logs = LogCheck.fromNow(output);
 
             expect(send("POST", "/reports", reporter, json("review", review, "3", ",\"description\":\"설명 원문\"")), 201);
             f.assertError(send("POST", "/reports", reporter, json("review", review, "9", ",\"description\":\"설명 원문\"")), 409,
                     "REPORT_CONTENT_CHANGED");
             f.assertError(send("POST", "/reports", reporter, json("review", review, "x", ",\"description\":\"설명 원문\"")), 400, "VALIDATION_FAILED");
 
-            String logs = output.getAll().substring(logStart);
-            assertThat(logs.contains("설명 원문")).as("로그에 설명").isFalse();
-            assertThat(logs.contains("리뷰 원문")).as("로그에 스냅샷 내용").isFalse();
+            logs.lacks("설명", "설명 원문").lacks("스냅샷 내용", "리뷰 원문");
         }
     }
 

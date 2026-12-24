@@ -7,6 +7,7 @@ import static org.mockito.Mockito.doThrow;
 import com.plasurf.api.common.token.RandomToken;
 import com.plasurf.api.infra.mail.EmailCodeSender;
 import com.plasurf.api.infra.mail.EmailSendResult;
+import com.plasurf.api.support.LogCheck;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -184,7 +185,7 @@ class SignupEmailChallengeTest {
     @DisplayName("201과 challengeId, 10분 뒤 만료 시각, 캐시 금지를 응답하고 접수된 활성 행을 남긴다")
     void sendsCode(CapturedOutput output) throws Exception {
         String token = insertSession(NOW.plus(Duration.ofMinutes(20)), null);
-        int logStart = output.getAll().length();
+        LogCheck logs = LogCheck.fromNow(output);
 
         HttpResponse<String> res = send(token, EMAIL);
 
@@ -209,9 +210,8 @@ class SignupEmailChallengeTest {
         assertThat(sender.sent.getLast()[0]).isEqualTo(NORMALIZED);
         assertThat((byte[]) row.get("secret_digest")).isEqualTo(hmac(code)).isNotEqualTo(code.getBytes(StandardCharsets.UTF_8));
         // 로그에 코드와 이메일 원문이 없다 (docs/code-guide.md "9. 로그").
-        // 이 요청 동안의 로그만 본다. 6자리 숫자는 시각 같은 다른 숫자 안에 우연히 있을 수 있어 앞뒤가 숫자가 아닌 것만 찾는다.
-        String log = output.getAll().substring(logStart);
-        assertThat(log).doesNotContainPattern("(?<![0-9])" + code + "(?![0-9])").doesNotContainIgnoringCase(NORMALIZED);
+        // 이 요청 동안의 로그만 본다.
+        logs.lacksCode("코드", code).lacksIgnoringCase("이메일", NORMALIZED);
     }
 
     /** 기준: design/authentication.md "이메일 확인과 발송" 4 (새 코드 활성화와 이전 코드 무효화를 함께 커밋한다) */

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.plasurf.api.common.token.RandomToken;
 import com.plasurf.api.infra.mail.InMemoryEmailCodeSender;
+import com.plasurf.api.support.LogCheck;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.net.URI;
 import java.nio.ByteBuffer;
@@ -133,7 +134,7 @@ class SignupEmailVerificationTest {
     void verifies(CapturedOutput output) throws Exception {
         String token = insertSession();
         UUID id = insertIssued(token, EMAIL, CODE);
-        int logStart = output.getAll().length();
+        LogCheck logs = LogCheck.fromNow(output);
 
         HttpResponse<String> res = verify(token, id, CODE);
 
@@ -147,8 +148,7 @@ class SignupEmailVerificationTest {
         assertThat(row.get("failed_attempts")).isEqualTo(0);
         assertThat(row.get("invalidated_at")).isNull();
         // 로그에 코드와 이메일 원문이 없다 (docs/code-guide.md "9. 로그").
-        String log = output.getAll().substring(logStart);
-        assertThat(log).doesNotContainPattern("(?<![0-9])" + CODE + "(?![0-9])").doesNotContainIgnoringCase(EMAIL);
+        logs.lacksCode("코드", CODE).lacksIgnoringCase("이메일", EMAIL);
     }
 
     @Test
