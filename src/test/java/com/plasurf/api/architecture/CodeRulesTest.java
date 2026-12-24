@@ -79,7 +79,9 @@ class CodeRulesTest {
             // now()와 now(ZoneId)는 둘 다 시스템 시계를 읽는다. now(Clock)만 허용한다.
             return access.getTarget().getRawParameterTypes().stream().noneMatch(type -> type.isEquivalentTo(Clock.class));
         }
-        return owner.equals("java.time.Clock") && name.startsWith("system")
+        // tick(clock, duration)은 받은 시계를 쓰므로 허용한다. tickSeconds(zone) 등은 시스템 시계를 새로 만든다.
+        return owner.equals("java.time.Clock") && name.matches("system.*|tick(Millis|Seconds|Minutes)")
+                || owner.equals("java.time.InstantSource") && name.equals("system")
                 || owner.equals("java.lang.System") && name.equals("currentTimeMillis");
     }
 }
