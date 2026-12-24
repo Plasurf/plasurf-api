@@ -1,6 +1,6 @@
 # REVIEW.md
 
-이 저장소의 PR을 리뷰할 때 지킬 규칙이다. PR Review Lite의 Codex 리뷰는 기본 브랜치(dev)의 이 파일을 읽고, 규칙을 쓴 지적에 `[R-01]`처럼 ID를 붙인다. 사람 리뷰와 Claude Code의 `pr-review` 스킬도 같은 규칙을 쓴다.
+이 저장소의 PR을 리뷰할 때 지킬 규칙이다. 코드래빗은 이 파일을 리뷰 기준으로 읽는다. 사람 리뷰와 Claude Code의 `pr-review` 스킬도 같은 규칙을 쓰고, 규칙을 쓴 지적에는 `[R-01]`처럼 ID를 붙인다.
 
 규칙은 이미 문서로 정한 것만 적는다. 새 규칙이 필요하면 근거 문서를 먼저 고치고 여기에 옮긴다.
 
@@ -23,11 +23,10 @@
 
 ### 알려진 예외 / Known exceptions
 
-이미 정한 임시 결정이다. 아래 범위 안의 변경은 🔴로 지적하지 않는다. 범위를 넘거나 "지울 때"가 된 경우만 지적한다.
+이미 정한 임시 결정이다. 아래 범위 안의 변경은 머지를 막는 지적(🔴, Critical, Major)으로 올리지 않는다. 범위를 넘거나 "지울 때"가 된 경우만 지적한다.
 
 - **E-01** · `docker/postgres/flyway-callbacks/afterMigrate__member_grants.sql` · 로컬과 테스트의 회원 계정 권한은 회원 백엔드 권한을 흉내 낸 임시 정의다. `login_throttles`는 행 제한(MEMBER 행만) 없이 테이블 전체 쓰기, 문서에 세부가 없는 읽기 권한은 관리자 테이블만 막는다. 운영 권한이 아니다. 관리자 테이블 차단과 쓰기 거부는 `DatabaseConnectionTest`가 확인한다. · 지울 때: plasurf-infra에 회원 역할 정의가 생기면 · 근거: PR #7, plasurf-docs `infrastructure/postgresql.md` "접근과 권한"
 - **E-02** · `.github/workflows/ci.yml` · 포크에서 온 PR은 plasurf-infra 배포 키를 받지 못해 "빌드와 테스트"가 실패한다. 쓰기 권한이 있는 사람만 기여하는 동안 알려진 한계로 둔다. · 지울 때: 외부 기여를 받을 때 (DB 검증을 별도 경로로 나눈다) · 근거: PR #7
-- **E-03** · `.github/workflows/pr-review-lite.yml` · `pull_request` 이벤트에서는 이 워크플로 파일이 기준 브랜치가 아니라 PR 쪽 버전으로 돈다. 예외는 이 실행 방식에만 해당한다. 토큰 권한(`permissions`)을 넓히거나, 시크릿을 쓰는 곳을 늘리거나, 리뷰 스크립트를 기준 커밋이 아닌 곳에서 가져오는 변경은 계속 지적한다. · 지울 때: 쓰기 권한자가 늘거나 외부 기여를 받을 때 · 근거: PR #8
 - **E-04** · 게시글, 대표 리뷰, 프로필의 영구 삭제 · 지운 대상의 진행 중인 노출 제한(`moderation_actions`)을 같은 트랜잭션에서 종료하지 않는다. 회원 DB 계정은 이 테이블을 읽기만 할 수 있고, 종료하는 DB 함수가 plasurf-infra에 아직 없다. 예외는 이 종료가 빠진 것에만 해당한다. 삭제가 다른 데이터를 남기거나 지운 대상이 회원에게 보이면 지적한다. · 지울 때: plasurf-infra 이슈 3의 함수가 생겨 이슈 #73을 끝낼 때 · 근거: 이슈 #73, PR #72 리뷰, plasurf-docs `design/data-model.md` `moderation_actions`
 
 ## 검사 / Checks
@@ -44,7 +43,7 @@
 - `auth`, `security`, `config`: 인증과 보안 설정
 - `entity`: worker가 정리하는 테이블 (R-04)
 - `plasurf-docs`: 계약 기준 커밋
-- `workflows`, `codeowners`, `pr-review-lite`, `REVIEW.md`: CI와 리뷰 설정
+- `workflows`, `codeowners`, `pr-review-lite`, `.coderabbit.yaml`, `REVIEW.md`: CI와 리뷰 설정
 - `gradle`, `dockerfile`: 빌드 재료 (R-12)
 - 원본 키트에 있던 `payments`, `permissions`, `migrations`, `deploy`, `secrets` 등
 
