@@ -5,11 +5,11 @@ import org.springframework.http.HttpStatus;
 /**
  * 공통 오류 코드. 기능별 코드는 해당 기능을 만들 때 문서에 정의된 이름으로 추가한다.
  *
- * VALIDATION_FAILED: plasurf-docs design/api/README.md "오류와 재시도"
+ * VALIDATION_FAILED와 HTTP 상태 이름을 쓰는 코드(FORBIDDEN, NOT_FOUND 등): plasurf-docs design/api/README.md "오류와 재시도"
  * SIGNUP_SESSION_UNAVAILABLE: plasurf-docs design/api/authentication.md "회원 가입"
  * EMAIL_CHALLENGE_*, EMAIL_CODE_INVALID: plasurf-docs design/api/README.md "이메일 코드 오류"
  * SIGNUP_EMAIL_IN_USE: plasurf-docs design/api/authentication.md "가입 인증 코드 확인"
- * 나머지: 문서에 코드가 없어 HTTP 상태 이름으로 정했다 (2026-12-09 결정, FORBIDDEN은 2026-12-10).
+ * 나머지: 코드 위의 주석
  */
 public enum ErrorCode {
 
@@ -17,7 +17,7 @@ public enum ErrorCode {
     // 근거: design/api/README.md "페이지 조회", design/api/openapi/common.yaml InvalidPage. 웹은 커서를 버리고 첫 페이지부터 다시 읽는다.
     // 메시지는 문서에 없어 정했다. 다른 메시지처럼 "~습니다"로 쓰고, 어느 대조에서 실패했는지는 말하지 않는다.
     INVALID_CURSOR(HttpStatus.BAD_REQUEST, "목록 위치 정보가 올바르지 않습니다. 처음부터 다시 불러와 주세요."),
-    // 요청 출처 거절 등. 근거: plasurf-docs design/api/openapi/common.yaml Forbidden (코드 목록 없음). 거절 이유는 로그에만 남긴다.
+    // 요청 출처 거절 등. 근거: plasurf-docs design/api/README.md "오류와 재시도"(403). 거절 이유는 로그에만 남긴다.
     FORBIDDEN(HttpStatus.FORBIDDEN, "요청을 처리할 수 없습니다."),
     // 가입 쿠키가 없거나, 세션이 없거나 만료, 소비됐을 때. 근거: design/api/authentication.md "회원 가입". 메시지는 문서에 없어 정했다. 다른 메시지처럼 "~습니다"로 쓰고, 쿠키가 없을 때도 맞도록 원인을 말하지 않는다.
     SIGNUP_SESSION_UNAVAILABLE(HttpStatus.UNAUTHORIZED, "가입 정보를 확인할 수 없습니다. 처음부터 다시 시작해 주세요."),
@@ -39,10 +39,12 @@ public enum ErrorCode {
     PROFILE_LIMIT_REACHED(HttpStatus.CONFLICT, "프로필은 최대 5개까지 만들 수 있습니다."),
     // 근거: design/api/profiles.md "프로필 삭제". 메시지는 문서에 없어 정했다. 웹은 이 코드에서 계정 탈퇴 경로를 안내한다(문서).
     LAST_PROFILE(HttpStatus.CONFLICT, "마지막 프로필은 삭제할 수 없습니다."),
+    // 근거: design/api/README.md "비밀번호와 사용자명 오류". 메시지는 문서에 없어 정했다.
     PASSWORD_INVALID(HttpStatus.BAD_REQUEST, "비밀번호 조건을 확인해 주세요."),
     // 근거: design/api/authentication.md "회원 비밀번호 설정 링크 사전 확인", "새 비밀번호 설정", openapi common.yaml LinkInvalid.
     // 메시지는 문서에 없어 정했다. 웹은 이 코드에서 새 링크 요청을 안내한다(문서). 없는 링크와 만료, 소비를 구분하지 않는다.
     LINK_INVALID(HttpStatus.NOT_FOUND, "링크를 사용할 수 없습니다. 새 링크를 요청해 주세요."),
+    // 근거: design/api/authentication.md "가입 완료 조건", openapi member/signup.yaml completeSignup. 메시지는 문서에 없어 정했다.
     SIGNUP_EMAIL_VERIFICATION_REQUIRED(HttpStatus.CONFLICT, "이메일 확인이 필요합니다."),
     SIGNUP_CONSENTS_CHANGED(HttpStatus.CONFLICT, "필수 동의 문서가 바뀌었습니다. 다시 확인해 주세요."),
     // 근거: design/api/authentication.md "동의 문서 원문 조회"(일시 장애, 행은 있는데 원문이 없거나 content_hash와 다를 때). 메시지는 문서에 없어 정했다.
