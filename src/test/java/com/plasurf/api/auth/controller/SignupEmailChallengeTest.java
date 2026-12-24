@@ -24,12 +24,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.AfterEach;
@@ -65,8 +67,8 @@ import tools.jackson.databind.json.JsonMapper;
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
             "plasurf.allowed-origins=" + SignupEmailChallengeTest.ORIGIN,
-            // 시간 초과 경우를 빨리 보려고 줄인다. 기본값은 5초다.
-            "plasurf.mail.send-timeout=300ms"
+            // 시간 초과 경우를 빨리 보려고 줄인다. 기본값은 5초다. 발송 중에 다른 요청을 끝내는 테스트(lateResult)가 있어 더 줄이지 않는다.
+            "plasurf.mail.send-timeout=1s"
         })
 @Import({PostgresTestDatabase.class, SignupEmailChallengeTest.TestBeans.class})
 @ExtendWith(OutputCaptureExtension.class)
@@ -229,6 +231,35 @@ class SignupEmailChallengeTest {
         JsonNode status = json.readTree(status(token).body());
         assertThat(status.get("email").asString()).isEqualTo("other@example.com");
         assertThat(status.get("challenge").get("challengeId").asString()).isEqualTo(second);
+    }
+
+    /**
+     * 기준: design/authentication.md "이메일 확인과 발송" 4 (늦게 도착한 발급 결과가 더 최근의 활성 코드를 덮어쓰지 않게 한다)
+     * 이메일이 다르면 두 요청의 이메일 잠금이 겹치지 않아, 순서는 요청 순서 비교만으로 지켜야 한다(#21).
+     */
+    @Test
+    @DisplayName("같은 세션에서 다른 이메일로 다시 요청한 사이에 먼저 요청한 발송이 늦게 끝나면 503이고 나중에 요청한 코드가 유효하다")
+    void lateResult() throws Exception {
+        String token = insertSession(NOW.plus(Duration.ofMinutes(20)), null);
+        // 나중 요청은 먼저 요청의 발송 제한 시간(1초) 안에 끝나야 한다. 처음 실행하는 경로가 느려 넘기지 않게 한 번 보내 둔다.
+        challengeId(send(token, EMAIL));
+        AtomicReference<String> later = new AtomicReference<>();
+        sender.duringSend = () -> {
+            // 나중 요청의 발송에서는 다시 실행하지 않는다.
+            sender.duringSend = () -> { };
+            later.set(challengeId(call(() -> send(token, "other@example.com"))));
+        };
+
+        HttpResponse<String> late = send(token, EMAIL);
+
+        assertThat(late.statusCode()).isEqualTo(503);
+        assertThat(json.readTree(late.body()).get("code").asString()).isEqualTo("EMAIL_CHALLENGE_DELIVERY_UNAVAILABLE");
+        assertThat(invalidatedAt(later.get())).isNull();
+        assertThat(jdbc.queryForObject("SELECT issued_at IS NOT NULL FROM email_verifications WHERE id = ?", Boolean.class,
+                UUID.fromString(later.get()))).isTrue();
+        // 발송 시간 초과로 난 503이 아니라, 접수됐지만 활성화하지 않은 것이다.
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM email_verifications WHERE issued_at IS NULL AND accepted_at IS NOT NULL",
+                Integer.class)).isEqualTo(1);
     }
 
     /**
@@ -613,6 +644,14 @@ class SignupEmailChallengeTest {
             }
             clock.now = movedTo;
             connection.commit();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static <T> T call(Callable<T> call) {
+        try {
+            return call.call();
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
