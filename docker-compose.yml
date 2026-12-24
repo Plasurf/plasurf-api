@@ -42,11 +42,12 @@ services:
       FLYWAY_URL: jdbc:postgresql://postgres:5432/plasurf
       FLYWAY_USER: plasurf_migrate
       FLYWAY_PASSWORD: ${PLASURF_MIGRATE_PASSWORD:?.env에 PLASURF_MIGRATE_PASSWORD를 채운다}
-      # 두 번째 위치는 회원 계정 권한을 주는 afterMigrate 콜백이다.
-      FLYWAY_LOCATIONS: filesystem:/flyway/migrations,filesystem:/flyway/callbacks
+      # 두 번째 위치는 회원 계정 권한을 주는 afterMigrate 콜백이고, 세 번째는 로컬 확인용 예시 동의 문서를 넣는 콜백이다.
+      FLYWAY_LOCATIONS: filesystem:/flyway/migrations,filesystem:/flyway/callbacks,filesystem:/flyway/local-consents
     volumes:
       - ./plasurf-infra/migrations/sql:/flyway/migrations:ro
       - ./docker/postgres/flyway-callbacks:/flyway/callbacks:ro
+      - ./docker/local-consents/sql:/flyway/local-consents:ro
 
   # 로컬에서 인증 코드 메일을 받아 보는 SMTP 서버. 밖으로 보내지 않는다. 받은 메일은 http://localhost:8025
   mailpit:
@@ -55,12 +56,15 @@ services:
       - "127.0.0.1:1025:1025"
       - "127.0.0.1:8025:8025"
 
-  # Cloud Storage JSON API를 흉내 내는 가짜 저장소. 인증이 없다. 넣은 파일은 컨테이너를 지우면(docker compose down) 사라진다.
+  # Cloud Storage JSON API를 흉내 내는 가짜 저장소. 인증이 없다. 시작할 때 /data/<버킷>/<객체 키>의 예시 동의 문서를 읽는다.
+  # API로 넣은 파일은 컨테이너를 지우면(docker compose down) 사라진다.
   storage:
     image: fsouza/fake-gcs-server:1.56.1@sha256:797ce226d62f947c009dc40246b30cfb456b8473d8241407f9d6f2c04e4d69ef
     command: ["-scheme", "http", "-port", "4443"]
     ports:
       - "127.0.0.1:4443:4443"
+    volumes:
+      - ./docker/local-consents/storage:/data:ro
 
 volumes:
   postgres-data:
