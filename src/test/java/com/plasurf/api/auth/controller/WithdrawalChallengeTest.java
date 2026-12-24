@@ -15,6 +15,7 @@ import com.plasurf.api.infra.mail.EmailSendResult;
 import com.plasurf.api.social.controller.SocialFixture;
 import com.plasurf.api.support.FixedTestClock;
 import com.plasurf.api.support.HeldLock;
+import com.plasurf.api.support.LogCheck;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.net.http.HttpResponse;
 import java.time.Duration;
@@ -108,7 +109,7 @@ class WithdrawalChallengeTest {
     @Test
     @DisplayName("201 { challengeId, expiresAt }이고, 등록 이메일로 보낸 코드가 계정과 현재 세션에 묶인다. 코드와 이메일은 로그에 남지 않는다")
     void sendsCode(CapturedOutput output) throws Exception {
-        int logStart = output.getAll().length();
+        LogCheck logs = LogCheck.fromNow(output);
 
         HttpResponse<String> res = send(session);
 
@@ -127,11 +128,7 @@ class WithdrawalChallengeTest {
                 .containsEntry("session_id", session).containsEntry("email", email).containsEntry("send_status", "ACCEPTED")
                 .containsEntry("issued_at", ts(NOW)).containsEntry("expires_at", ts(NOW.plus(Duration.ofMinutes(10))))
                 .containsEntry("consumed_at", null);
-        // 6자리 숫자는 다른 숫자 안에 우연히 있을 수 있어 앞뒤가 숫자가 아닌 것만 찾는다.
-        // 포함 여부만 단언한다. 문자열로 단언하면 실패할 때 로그와 코드, 이메일이 테스트 출력에 그대로 나온다.
-        String logs = output.getAll().substring(logStart);
-        assertThat(logs.matches("(?s).*(?<![0-9])" + sent.code() + "(?![0-9]).*")).as("로그에 코드").isFalse();
-        assertThat(logs.contains(email)).as("로그에 이메일").isFalse();
+        logs.lacksCode("코드", sent.code()).lacks("이메일", email);
     }
 
     @Test

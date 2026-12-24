@@ -14,6 +14,7 @@ import com.plasurf.api.common.error.ApiException;
 import com.plasurf.api.common.token.AccessTokenIssuer;
 import com.plasurf.api.common.token.RandomToken;
 import com.plasurf.api.profile.service.UsernameAvailabilityService;
+import com.plasurf.api.support.LogCheck;
 import com.plasurf.api.support.PostgresTestDatabase;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -110,13 +111,13 @@ class SignupCompletionConstraintTest {
     void emailConstraint(CapturedOutput output) {
         insertAccountWithProfile(EMAIL, "first");
         String token = insertVerifiedSession(EMAIL);
-        int logStart = output.getAll().length();
+        LogCheck logs = LogCheck.fromNow(output);
 
         ApiException e = catchThrowableOfType(ApiException.class,
                 () -> service.complete(token, USERNAME, null, "correct horse battery", CURRENT));
 
         assertThat(e.code()).isEqualTo("SIGNUP_EMAIL_IN_USE");
-        assertThat(output.getAll().substring(logStart)).doesNotContain(EMAIL);
+        logs.lacks("이메일", EMAIL);
         assertNothingConsumedAndOneAccount();
     }
 
@@ -125,13 +126,13 @@ class SignupCompletionConstraintTest {
     void usernameConstraint(CapturedOutput output) {
         insertAccountWithProfile("first@example.com", USERNAME);
         String token = insertVerifiedSession(EMAIL);
-        int logStart = output.getAll().length();
+        LogCheck logs = LogCheck.fromNow(output);
 
         ApiException e = catchThrowableOfType(ApiException.class,
                 () -> service.complete(token, USERNAME, null, "correct horse battery", CURRENT));
 
         assertThat(e.code()).isEqualTo("USERNAME_UNAVAILABLE");
-        assertThat(output.getAll().substring(logStart)).doesNotContain("=(" + USERNAME + ")");
+        logs.lacks("사용자명", "=(" + USERNAME + ")");
         assertNothingConsumedAndOneAccount();
     }
 

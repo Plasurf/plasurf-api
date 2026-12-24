@@ -3,6 +3,7 @@ package com.plasurf.api.auth.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.plasurf.api.common.token.RandomToken;
+import com.plasurf.api.support.LogCheck;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -87,7 +88,7 @@ class ProfileUsernameCheckControllerTest {
     @DisplayName("쓸 수 있는 이름이면 200과 정규화한 이름, available true, 캐시 금지를 응답하고 이름을 선점하지 않는다")
     void available(CapturedOutput output) throws Exception {
         String token = insertSession(NOW.plus(Duration.ofMinutes(25)));
-        int logStart = output.getAll().length();
+        LogCheck logs = LogCheck.fromNow(output);
 
         HttpResponse<String> res = check(token, "Wave_Rider.07");
 
@@ -97,7 +98,7 @@ class ProfileUsernameCheckControllerTest {
         assertThat(body(res)).isEqualTo(Map.of("normalizedUsername", "wave_rider.07", "available", true));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM profile_username_reservations", Long.class)).isZero();
         // 로그에 사용자명 원문이 없다
-        assertThat(output.getAll().substring(logStart)).doesNotContainIgnoringCase("wave_rider.07");
+        logs.lacksIgnoringCase("사용자명", "wave_rider.07");
     }
 
     @Nested

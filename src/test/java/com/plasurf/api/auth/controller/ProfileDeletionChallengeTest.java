@@ -17,6 +17,7 @@ import com.plasurf.api.infra.mail.EmailSendResult;
 import com.plasurf.api.social.controller.SocialFixture;
 import com.plasurf.api.support.FixedTestClock;
 import com.plasurf.api.support.HeldLock;
+import com.plasurf.api.support.LogCheck;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -173,7 +174,7 @@ class ProfileDeletionChallengeTest {
     @Test
     @DisplayName("201과 challengeId, 10분 뒤 만료 시각을 응답하고, 대상 프로필과 시작 세션에 묶인 활성 행을 남긴다")
     void sendsCode(CapturedOutput output) throws Exception {
-        int logStart = output.getAll().length();
+        LogCheck logs = LogCheck.fromNow(output);
 
         HttpResponse<String> res = send(session, target);
 
@@ -203,8 +204,8 @@ class ProfileDeletionChallengeTest {
                 .containsEntry("invalidated_at", null)
                 .containsEntry("consumed_at", null);
         assertThat((byte[]) row.get("secret_digest")).isEqualTo(hmac(sent.code()));
-        // 로그에 코드와 이메일 원문이 없다(docs/code-guide.md "9. 로그"). 6자리 숫자는 다른 숫자 안에 우연히 있을 수 있어 앞뒤가 숫자가 아닌 것만 찾는다.
-        assertThat(output.getAll().substring(logStart)).doesNotContainPattern("(?<![0-9])" + sent.code() + "(?![0-9])").doesNotContain(email);
+        // 로그에 코드와 이메일 원문이 없다(docs/code-guide.md "9. 로그").
+        logs.lacksCode("코드", sent.code()).lacks("이메일", email);
     }
 
     /** 삭제 테스트는 코드 행을 직접 넣으므로, 발송이 만든 행을 삭제가 찾는지는 여기서 이어서 본다(PR #84 리뷰). */

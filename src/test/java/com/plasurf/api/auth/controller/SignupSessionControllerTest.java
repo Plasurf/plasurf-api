@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.plasurf.api.common.token.RandomToken;
 import com.plasurf.api.common.web.RequestIdFilter;
+import com.plasurf.api.support.LogCheck;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -208,10 +209,10 @@ class SignupSessionControllerTest {
         assertThat(send(preflight("http://evil.example/p?email=leak@example.com")).statusCode()).isEqualTo(403);
         assertThat(send(preflight("http://a b@leak@example.com")).statusCode()).isEqualTo(403);
 
-        assertThat(output.getAll())
-                .doesNotContain("leak@example.com")
-                .doesNotContain("secret-pw")
-                .contains("형식이 아닌 Origin");
+        LogCheck.all(output)
+                .lacks("이메일", "leak@example.com")
+                .lacks("비밀번호", "secret-pw")
+                .has("형식이 아닌 Origin");
     }
 
     /** 기준: plasurf-docs infrastructure/deployment.md "회원 API의 CORS와 쿠키". 허용 메서드는 더 열려도 실패하도록 전체를 비교한다. */

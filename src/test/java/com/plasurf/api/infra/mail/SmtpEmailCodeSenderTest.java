@@ -3,6 +3,7 @@ package com.plasurf.api.infra.mail;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.plasurf.api.infra.mail.FakeSmtpServer.Behavior;
+import com.plasurf.api.support.LogCheck;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.URI;
@@ -254,10 +255,10 @@ class SmtpEmailCodeSenderTest {
             logging.setLogLevel("org.eclipse", null);
         }
 
-        assertThat(output.getAll())
-                .contains("probe-line")
-                .doesNotContain("secret-address@example.com")
-                .doesNotContain("987654");
+        LogCheck.all(output)
+                .has("probe-line")
+                .lacks("이메일", "secret-address@example.com")
+                .lacks("코드", "987654");
     }
 
     private EmailSendResult deliverTo(Behavior behavior) throws IOException {

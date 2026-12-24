@@ -17,6 +17,7 @@ import com.plasurf.api.infra.mail.InMemoryEmailCodeSender;
 import com.plasurf.api.social.controller.SocialFixture;
 import com.plasurf.api.support.FixedTestClock;
 import com.plasurf.api.support.HeldLock;
+import com.plasurf.api.support.LogCheck;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -264,7 +265,7 @@ class WithdrawalTest {
     @Test
     @DisplayName("코드 발송 → 예약 → 로그인 409 → 철회로 이어지고, 예약 동안 다른 회원에게 보이지 않으며, 예약 전 토큰은 철회 뒤에도 401이다")
     void wholeFlow(CapturedOutput output) throws Exception {
-        int logStart = output.getAll().length();
+        LogCheck logs = LogCheck.fromNow(output);
         String viewer = f.bearer(f.member());
         String before = "Bearer " + f.body(login()).get("accessToken").asString();
         assertThat(visibleTo(viewer)).as("예약 전").isEqualTo(200);
@@ -289,9 +290,7 @@ class WithdrawalTest {
         assertThat(me("Bearer " + f.body(recovered).get("accessToken").asString())).as("새 세션").isEqualTo(200);
         assertThat(me(before)).as("철회 뒤 이전 토큰").isEqualTo(401);
         assertThat(visibleTo(viewer)).as("철회 뒤").isEqualTo(200);
-        String logs = output.getAll().substring(logStart);
-        assertThat(logs.contains(account + "@example.com")).as("로그에 이메일").isFalse();
-        assertThat(logs.matches("(?s).*(?<![0-9])" + mail.code() + "(?![0-9]).*")).as("로그에 코드").isFalse();
+        logs.lacks("이메일", account + "@example.com").lacksCode("코드", mail.code());
     }
 
     /** 다른 트랜잭션이 잠금을 쥔 자리에 요청을 세웠다가 푼다. */

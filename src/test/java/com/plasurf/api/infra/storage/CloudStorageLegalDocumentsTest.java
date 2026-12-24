@@ -15,6 +15,7 @@ import com.plasurf.api.infra.storage.LegalDocuments.Result.Missing;
 import com.plasurf.api.infra.storage.LegalDocuments.Result.TooLarge;
 import com.plasurf.api.infra.storage.LegalDocuments.Result.Unavailable;
 import com.plasurf.api.support.FakeStorageServer;
+import com.plasurf.api.support.LogCheck;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.ServerSocket;
@@ -322,8 +323,7 @@ class CloudStorageLegalDocumentsTest {
 
         assertThat(documents.read("a.md")).isEqualTo(new Unavailable("BUCKET_NOT_CONFIGURED"));
         assertThat(documents.read("a.md")).isEqualTo(new Unavailable("BUCKET_NOT_CONFIGURED"));
-        long warnings = output.getAll().lines().filter(line -> line.contains("WARN") && line.contains("plasurf.storage.legal-bucket")).count();
-        assertThat(warnings).isEqualTo(1);
+        LogCheck.all(output).hasLines(1, "WARN", "plasurf.storage.legal-bucket");
     }
 
     @Test

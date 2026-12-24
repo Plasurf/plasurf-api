@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.plasurf.api.common.error.ApiException;
+import com.plasurf.api.support.LogCheck;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -48,10 +49,10 @@ class AllowedOriginsTest {
         assertThatThrownBy(() -> origins.verify("https://evil.example")).isInstanceOf(ApiException.class);
         assertThatThrownBy(() -> origins.verify("https://evil.example/?email=leak@example.com")).isInstanceOf(ApiException.class);
 
-        assertThat(output.getAll())
-                .contains("origin=https://evil.example")
-                .doesNotContain("leak@example.com")
-                .contains("형식이 아닌 Origin(길이 44)");
+        LogCheck.all(output)
+                .has("origin=https://evil.example")
+                .lacks("이메일", "leak@example.com")
+                .has("형식이 아닌 Origin(길이 44)");
     }
 
     @Test
