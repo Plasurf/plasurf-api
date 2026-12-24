@@ -19,8 +19,8 @@ final class MemberCookies {
 
     /**
      * 속성 근거: infrastructure/deployment.md "쿠키와 요청 출처 검증" (Secure, HttpOnly, SameSite=Lax,
-     * Path=/api/v1, Domain 생략. 지울 때도 발급 때와 같은 경로). 가입 쿠키의 Max-Age는 문서에 없어 세션 유효기간(30분)과 같게 둔다.
-     * 만료된 세션의 쿠키를 브라우저가 계속 보내지 않게 한다. 지울 때는 0이다.
+     * Path=/api/v1, Domain 생략. 지울 때도 발급 때와 같은 경로). 가입 쿠키의 Max-Age는 세션 유효기간과 같은 1800초(30분)다
+     * (design/api/authentication.md "가입 세션 시작"). 만료된 세션의 쿠키를 브라우저가 계속 보내지 않게 한다. 지울 때는 0이다.
      */
     static ResponseCookie of(String name, String token, Duration maxAge) {
         return of(name, token, ApiPaths.V1, maxAge);

@@ -12,7 +12,7 @@ import java.util.Base64;
  * 값: SecureRandom 32바이트를 패딩 없는 base64url(43자)로. 저장: 그 문자열의 SHA-256(32바이트). 원문은 저장하지 않는다.
  * 이유: 256비트 무작위 값은 해시를 거꾸로 찾을 수 없어 HMAC 키나 느린 해시가 주는 이득이 없고,
  *       같은 입력이 늘 같은 해시라 고유 인덱스로 찾을 수 있다.
- * 근거: 문서에 방식이 없어 정했다(2026-12-10). plasurf-docs design/authentication.md "회원 가입과 동의"("가입용 무작위 토큰"),
+ * 근거: plasurf-docs design/authentication.md "회원 가입과 동의"(가입 세션 토큰), "회원 세션과 갱신"(갱신 토큰),
  *       design/data-model.md signup_sessions.session_token_hash
  */
 public record RandomToken(String value, byte[] hash) {

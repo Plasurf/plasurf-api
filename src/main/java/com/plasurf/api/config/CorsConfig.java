@@ -40,7 +40,7 @@ import org.springframework.web.servlet.handler.AbstractHandlerMapping;
 class CorsConfig implements WebMvcConfigurer {
 
     /**
-     * preflight 결과를 브라우저가 보관하는 시간(초). 문서는 캐시하라고만 한다.
+     * preflight 결과를 브라우저가 보관하는 시간(초). 근거: plasurf-docs infrastructure/deployment.md "회원 API의 CORS와 쿠키"
      * 10분: 허용 출처를 바꾸면 늦어도 10분 뒤 반영되고, 화면 하나에서 같은 preflight를 되풀이하지 않는다.
      */
     static final long PREFLIGHT_MAX_AGE_SECONDS = 600;
