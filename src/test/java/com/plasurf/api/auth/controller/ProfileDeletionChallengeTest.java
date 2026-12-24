@@ -19,6 +19,7 @@ import com.plasurf.api.support.FixedTestClock;
 import com.plasurf.api.support.HeldLock;
 import com.plasurf.api.support.LogCheck;
 import com.plasurf.api.support.PostgresTestDatabase;
+import java.lang.reflect.Field;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
@@ -40,6 +41,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import org.hibernate.id.uuid.UuidVersion7Strategy;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -327,6 +329,37 @@ class ProfileDeletionChallengeTest {
             assertThat(active(later.get())).isTrue();
             assertThat(jdbc.queryForObject("SELECT count(*) FROM email_verifications WHERE issued_at IS NULL AND accepted_at IS NOT NULL",
                     Integer.class)).isEqualTo(1);
+        }
+
+        /**
+         * 기준: design/authentication.md "이메일 확인과 발송" 4
+         * 가설: 요청 순서를 앱 서버가 만든 ID로 비교하면, 먼저 요청을 받은 서버의 시계가 빠를 때 늦게 끝난 발송이 나중 코드를 덮어쓴다.
+         * 확인: 앱이 ID를 만들 때 먼저 요청이 201이고 나중에 요청한 코드는 무효였다. DB가 만들면 503이고 유효하다(2026-12-24, #21).
+         */
+        @Test
+        @DisplayName("먼저 요청을 받은 서버의 시계가 5초 빨라도, 늦게 끝난 먼저 요청은 503이고 나중에 요청한 코드가 유효하다")
+        void lateResultFromServerWithFastClock() throws Exception {
+            AtomicReference<UuidVersion7Strategy.State> serverClock = uuidClock();
+            UuidVersion7Strategy.State original = serverClock.get();
+            try {
+                AtomicReference<UUID> later = new AtomicReference<>();
+                sender.duringNextSend.set(() -> {
+                    serverClock.set(stateAt(Instant.now()));
+                    later.set(challengeId(call(() -> send(session, target))));
+                });
+                serverClock.set(stateAt(Instant.now().plusSeconds(5)));
+
+                HttpResponse<String> late = send(session, target);
+
+                f.assertError(late, 503, "EMAIL_CHALLENGE_DELIVERY_UNAVAILABLE");
+                assertThat(active(later.get())).isTrue();
+                // 발송 시간 초과로 난 503이 아니라, 접수됐지만 활성화하지 않은 것이다.
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM email_verifications WHERE issued_at IS NULL AND accepted_at IS NOT NULL",
+                        Integer.class)).isEqualTo(1);
+            } finally {
+                // 되돌리지 않으면 같은 JVM의 다른 테스트가 5초 앞선 ID를 받는다.
+                serverClock.set(original);
+            }
         }
 
         @Test
@@ -625,6 +658,21 @@ class ProfileDeletionChallengeTest {
     private String bearer(UUID session) {
         Instant now = clock.instant();
         return "Bearer " + issuer.issue(account, session, me, 1, now, now.plus(Duration.ofDays(1))).value();
+    }
+
+    /**
+     * 앱 서버가 UUIDv7을 만들 때 쓰는 시계 상태. 서버마다 시계가 다른 상황을 흉내 낸다.
+     * Hibernate는 마지막 시각이 지금보다 앞서 있으면 그 시각으로 ID를 만든다. 공개된 방법이 없어 내부 필드를 연다.
+     */
+    @SuppressWarnings("unchecked")
+    private static AtomicReference<UuidVersion7Strategy.State> uuidClock() throws ReflectiveOperationException {
+        Field field = UuidVersion7Strategy.class.getDeclaredField("lastState");
+        field.setAccessible(true);
+        return (AtomicReference<UuidVersion7Strategy.State>) field.get(UuidVersion7Strategy.INSTANCE);
+    }
+
+    private static UuidVersion7Strategy.State stateAt(Instant time) {
+        return new UuidVersion7Strategy.State(time, 1L, 0L);
     }
 
     private static <T> T call(Callable<T> call) {

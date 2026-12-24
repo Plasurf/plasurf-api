@@ -19,7 +19,7 @@ import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
-import org.hibernate.annotations.UuidGenerator;
+import org.hibernate.annotations.Generated;
 
 /**
  * 이메일 인증 코드 하나의 발송과 활성 상태. 가입(SIGNUP), 프로필 삭제(PROFILE_DELETE), 탈퇴 예약(WITHDRAWAL_REQUEST) 용도를 만든다.
@@ -49,8 +49,12 @@ public class EmailVerification {
     private static final String WITHDRAWAL_REQUEST = "WITHDRAWAL_REQUEST";
     private static final String ACCOUNT = "ACCOUNT";
 
+    /**
+     * 앱이 아니라 DB가 INSERT 때 만든다. 이 값의 크기가 요청 순서다(isRequestedAfter).
+     * 이유: 앱 서버가 만들면 서버마다 시계가 달라, 먼저 요청을 받은 서버의 시계가 빠를 때 순서가 뒤집힌다(#21).
+     */
     @Id
-    @UuidGenerator(style = UuidGenerator.Style.VERSION_7)
+    @Generated(sql = "uuidv7()")
     private UUID id;
 
     @Column(nullable = false, updatable = false)
@@ -199,8 +203,10 @@ public class EmailVerification {
     }
 
     /**
-     * 이 행이 other보다 나중에 요청됐는가. id가 UUIDv7이라 앞부분이 생성 시각이다.
+     * 이 행이 other보다 나중에 요청됐는가. id가 UUIDv7이라 앞부분이 생성 시각이고, DB 시계 하나로 만들어 앱 서버가 여럿이어도 비교할 수 있다(#21).
      * 이유: 늦게 도착한 발송 결과가 더 최근 요청의 활성 코드를 덮어쓰지 않게 한다(design/authentication.md "이메일 확인과 발송" 4).
+     * 주의: DB 시계가 뒤로 가면(예: DB가 다른 서버로 넘어갈 때) 뒤로 간 시간이 지날 때까지 순서가 뒤집히고,
+     *       그동안 같은 범위의 새 요청은 503이다. 그 뒤에 다시 요청하면 풀린다.
      */
     public boolean isRequestedAfter(EmailVerification other) {
         return id.compareTo(other.id) > 0;

@@ -163,6 +163,22 @@ class WithdrawalChallengeTest {
         assertThat(List.of(second, otherSession, deletion)).allMatch(this::active);
     }
 
+    /** 기준: design/authentication.md "이메일 확인과 발송" 4 (늦게 도착한 발급 결과가 더 최근의 활성 코드를 덮어쓰지 않게 한다) */
+    @Test
+    @DisplayName("먼저 요청한 발송이 늦게 끝나면 503이고 나중에 요청한 코드가 유효하다")
+    void lateResult() throws Exception {
+        FutureTask<HttpResponse<String>> later = new FutureTask<>(() -> send(session));
+        sender.duringNextSend.set(later);
+
+        HttpResponse<String> late = send(session);
+
+        f.assertError(late, 503, "EMAIL_CHALLENGE_DELIVERY_UNAVAILABLE");
+        assertThat(active(challengeId(later.get(10, TimeUnit.SECONDS)))).isTrue();
+        // 발송 시간 초과로 난 503이 아니라, 접수됐지만 활성화하지 않은 것이다.
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM email_verifications WHERE issued_at IS NULL AND accepted_at IS NOT NULL",
+                Integer.class)).isEqualTo(1);
+    }
+
     /** 기준: design/api/README.md "이메일 코드 오류" (사용 중인 코드는 원래 만료 시각까지 유효) */
     @ParameterizedTest(name = "{0}")
     @CsvSource({"발송 실패, FAILED", "접수 미확인, UNKNOWN", "활성화 실패, ACCEPTED"})
