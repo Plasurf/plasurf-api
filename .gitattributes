@@ -1,0 +1,2 @@
+# 예시 동의 문서는 파일 바이트의 SHA-256을 DB 행과 비교한다. Windows에서 줄바꿈이 CRLF로 바뀌면 원문 조회가 503이 되므로 그대로 받는다.
+docker/local-consents/storage/** -text
