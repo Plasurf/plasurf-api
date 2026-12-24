@@ -174,6 +174,9 @@ class WithdrawalChallengeTest {
 
         f.assertError(late, 503, "EMAIL_CHALLENGE_DELIVERY_UNAVAILABLE");
         assertThat(active(challengeId(later.get(10, TimeUnit.SECONDS)))).isTrue();
+        // 발송 시간 초과로 난 503이 아니라, 접수됐지만 활성화하지 않은 것이다.
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM email_verifications WHERE issued_at IS NULL AND accepted_at IS NOT NULL",
+                Integer.class)).isEqualTo(1);
     }
 
     /** 기준: design/api/README.md "이메일 코드 오류" (사용 중인 코드는 원래 만료 시각까지 유효) */

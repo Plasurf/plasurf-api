@@ -205,7 +205,8 @@ public class EmailVerification {
     /**
      * 이 행이 other보다 나중에 요청됐는가. id가 UUIDv7이라 앞부분이 생성 시각이고, DB 시계 하나로 만들어 앱 서버가 여럿이어도 비교할 수 있다(#21).
      * 이유: 늦게 도착한 발송 결과가 더 최근 요청의 활성 코드를 덮어쓰지 않게 한다(design/authentication.md "이메일 확인과 발송" 4).
-     * 주의: DB 시계가 뒤로 가면(예: DB가 다른 서버로 넘어갈 때) 순서가 뒤집힐 수 있다. 다시 요청하면 풀린다.
+     * 주의: DB 시계가 뒤로 가면(예: DB가 다른 서버로 넘어갈 때) 뒤로 간 시간이 지날 때까지 순서가 뒤집히고,
+     *       그동안 같은 범위의 새 요청은 503이다. 그 뒤에 다시 요청하면 풀린다.
      */
     public boolean isRequestedAfter(EmailVerification other) {
         return id.compareTo(other.id) > 0;
