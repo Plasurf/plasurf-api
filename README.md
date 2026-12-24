@@ -37,6 +37,7 @@ docker compose run --rm migrate
 - 비밀번호는 영문과 숫자로만 만든다. 예: `openssl rand -hex 16`. `.env`는 docker compose와 셸(`. ./.env`)이 같이 읽는데, `;`, 공백, `$`, 따옴표 같은 문자는 둘이 다르게 읽는다.
 - `docker compose run --rm migrate`는 postgres를 띄워 준비될 때까지 기다린 뒤, 마이그레이션을 적용하고 끝난다. postgres는 계속 떠 있다. 종료 코드가 0이 아니면 마이그레이션이 실패한 것이니 앱을 띄우지 않는다.
 - plasurf-infra 서브모듈을 올린 뒤에도 같은 명령으로 새 마이그레이션을 적용한다.
+- 같은 명령이 로컬 확인용 예시 동의 문서 세 개(이용약관, 개인정보 수집 및 이용, 위치정보 이용약관)도 넣는다. 세 종류가 모두 적용 중이어야 가입이 되고, 하나라도 없으면 503이다. **이미 로컬 DB가 있어도 `docker compose run --rm migrate`를 다시 실행해야 한다.**
 
 앱은 `.env`의 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`로 접속한다.
 
@@ -50,7 +51,7 @@ docker compose run --rm migrate
 docker compose up -d mailpit
 ```
 
-동의 문서 원문은 가짜 저장소에서 읽는다. 필요할 때만 켠다. 넣는 방법은 아래 "동의 문서 원문".
+동의 문서 원문은 가짜 저장소에서 읽는다. 가입 화면에서 문서를 열려면 켠다. 예시 원문은 켤 때 읽는다(아래 "동의 문서 원문").
 
 ```bash
 docker compose up -d storage
@@ -84,17 +85,22 @@ PostgreSQL 18. 스키마의 원본은 plasurf-infra 레포의 `migrations/sql`�
 
 `GET /api/v1/consent-documents/{code}/{version}`은 `consent_document_versions` 행을 찾고, 행의 `content_key`로 저장소의 `legal` 버킷에서 파일을 읽는다. 파일이 없거나 `content_hash`(파일 바이트 그대로의 SHA-256)와 다르거나 1 MiB를 넘으면 503이다. 운영은 Cloud Storage와 실행 환경의 서비스 계정을 쓰고, 로컬은 `docker-compose.yml`의 `storage`를 쓴다.
 
-로컬에서 문서 한 건을 넣고 읽는다. `storage`, DB, 앱이 떠 있어야 한다.
+로컬 확인용 예시 문서 세 개는 [docker/local-consents](docker/local-consents)에 있다. 행은 `migrate`가 넣고 원문은 `storage`가 시작할 때 `legal` 버킷으로 읽는다. 내용은 실제 약관이 아니다. `storage`, DB, 앱이 떠 있으면 바로 읽는다.
+
+```bash
+curl -i http://127.0.0.1:8080/api/v1/consent-documents/termsOfService/2026-01-01
+```
+
+다른 문서 한 건을 더 넣어 읽으려면 다음과 같이 한다.
 
 ```bash
 printf '# 예시 약관\n\n로컬 확인용이다.\n' > /tmp/example.md
-curl -X POST 'http://127.0.0.1:4443/storage/v1/b?project=local' -H 'Content-Type: application/json' -d '{"name":"legal"}'
 curl -X POST 'http://127.0.0.1:4443/upload/storage/v1/b/legal/o?uploadType=media&name=example%2Fv1.md' -H 'Content-Type: text/markdown' --data-binary @/tmp/example.md
 docker compose exec -T postgres psql -U postgres -d plasurf -c "INSERT INTO consent_document_versions (consent_code, version, title, content_key, content_hash, published_at, effective_at) VALUES ('example', 'v1', '예시 약관', 'example/v1.md', decode('$(shasum -a 256 /tmp/example.md | cut -d' ' -f1)', 'hex'), now(), '2099-01-01')"
 curl -i http://127.0.0.1:8080/api/v1/consent-documents/example/v1
 ```
 
-- `effective_at`을 지난 시각으로 넣으면 가입의 필수 동의 문서가 된다. 위 예시는 가입 화면에 영향을 주지 않게 먼 미래로 둔다.
+- 가입의 필수 동의는 `termsOfService`, `privacy`, `locationInformation` 세 코드만이다. 종류마다 `effective_at`이 지난 버전 중 가장 늦은 것을 쓴다. 다른 코드의 문서는 가입에 영향을 주지 않는다. 근거: plasurf-docs `design/data-model.md` "동의 문서 종류"
 - 저장소 주소가 실제 Cloud Storage(`https://storage.googleapis.com`)가 아니면 토큰을 보내지 않는다.
 
 ## 레포 구조
@@ -113,6 +119,7 @@ plasurf-api/
 ├── plasurf-docs/                   API 계약, 정책, 설계 문서 (git 서브모듈, 읽기만)
 ├── plasurf-infra/                  DB 마이그레이션 원본 (git 서브모듈, 읽기만)
 ├── docker/postgres/                로컬과 테스트 DB의 계정 생성 스크립트와 회원 계정 권한
+├── docker/local-consents/          로컬 확인용 예시 동의 문서(원문과 행을 넣는 SQL)
 ├── docker-compose.yml              로컬 DB, 메일, 가짜 저장소
 ├── .github/                        CI, PR 리뷰 워크플로, PR 템플릿, 이슈 템플릿, CODEOWNERS
 ├── .claude/skills/                 Claude Code 스킬: pr-write(PR 본문), pr-review(로컬 리뷰)

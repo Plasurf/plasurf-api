@@ -14,6 +14,7 @@ import com.plasurf.api.common.error.ApiException;
 import com.plasurf.api.common.token.AccessTokenIssuer;
 import com.plasurf.api.common.token.RandomToken;
 import com.plasurf.api.profile.service.UsernameAvailabilityService;
+import com.plasurf.api.support.ConsentDocumentFixtures;
 import com.plasurf.api.support.LogCheck;
 import com.plasurf.api.support.PostgresTestDatabase;
 import jakarta.persistence.EntityManager;
@@ -60,7 +61,7 @@ class SignupCompletionConstraintTest {
     static final Instant NOW = Instant.parse("2026-12-10T03:00:00Z");
     private static final String EMAIL = "surfer@example.com";
     private static final String USERNAME = "surfer";
-    private static final Set<Key> CURRENT = Set.of(new Key("TERMS", "2026-12"));
+    private static final Set<Key> CURRENT = ConsentDocumentFixtures.REQUIRED_KEYS;
 
     @Autowired
     SignupCompletionService service;
@@ -94,8 +95,7 @@ class SignupCompletionConstraintTest {
     @BeforeEach
     void setUp() {
         clear();
-        owner.update("INSERT INTO consent_document_versions (consent_code, version, title, content_key, content_hash, published_at, effective_at) "
-                + "VALUES ('TERMS', '2026-12', '이용약관', 'terms/2026-12', '\\x00', ?, ?)", ts(NOW.minusSeconds(60)), ts(NOW.minusSeconds(60)));
+        ConsentDocumentFixtures.insertRequired(owner, NOW.minusSeconds(60));
         // 사전 확인은 늘 "비어 있음"으로 답한다. 그 사이 다른 가입이 커밋했다고 보는 것이다.
         doReturn(false).when(emailVerificationRepository).existsAccountWithEmail(any());
         doReturn(true).when(usernameAvailabilityService).isFree(any());
@@ -153,7 +153,8 @@ class SignupCompletionConstraintTest {
         assertThatThrownBy(() -> service.complete(token, USERNAME, null, "correct horse battery", CURRENT))
                 .isInstanceOf(IllegalStateException.class);
 
-        assertThat(writtenBeforeFailure).containsOnlyKeys(WRITTEN_TABLES).allSatisfy((table, count) -> assertThat(count).as(table).isEqualTo(1));
+        assertThat(writtenBeforeFailure).containsOnlyKeys(WRITTEN_TABLES).allSatisfy((table, count) -> assertThat(count).as(table)
+                .isEqualTo(table.equals("account_consents") ? CURRENT.size() : 1));
         for (String table : WRITTEN_TABLES) {
             assertThat(jdbc.queryForObject("SELECT count(*) FROM " + table, Integer.class)).as(table).isZero();
         }

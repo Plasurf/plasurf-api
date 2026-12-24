@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.plasurf.api.common.token.RandomToken;
 import com.plasurf.api.common.web.RequestIdFilter;
+import com.plasurf.api.support.ConsentDocumentFixtures;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -19,6 +20,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -50,7 +53,7 @@ class SignupSessionStatusTest {
     @Autowired
     JdbcTemplate jdbc;
 
-    // 회원 계정은 동의 문서를 읽기만 한다. 동의 문서 종류 코드는 미정이라(#5) 테스트 값으로 넣는다.
+    // 회원 계정은 동의 문서를 읽기만 한다. 준비는 migrate 계정으로 한다.
     private final JdbcTemplate owner = PostgresTestDatabase.migrateJdbc();
     private final HttpClient http = HttpClient.newHttpClient();
     private final JsonMapper json = JsonMapper.builder().build();
@@ -78,6 +81,7 @@ class SignupSessionStatusTest {
     @Test
     @DisplayName("이메일 가입 세션이면 200, 만료 시각, email 방식, 인증 전 시작 값, 요청 ID, 캐시 금지를 응답한다")
     void returnsEmailSession() throws Exception {
+        insertRequired();
         String token = insertSession(null, NOW.plus(Duration.ofMinutes(20)), null);
 
         HttpResponse<String> res = send(token);
@@ -101,6 +105,7 @@ class SignupSessionStatusTest {
     @Test
     @DisplayName("공급자가 있는 세션이면 social 방식이다")
     void returnsSocialMethod() throws Exception {
+        insertRequired();
         String token = insertSession("kakao", NOW.plus(Duration.ofMinutes(20)), null);
 
         HttpResponse<String> res = send(token);
@@ -109,49 +114,55 @@ class SignupSessionStatusTest {
         assertThat(json.readTree(res.body()).get("signupMethod").asString()).isEqualTo("social");
     }
 
-    /** 기준: data-model.md consent_document_versions ("문서 종류별로 현재 시각까지 적용된 버전 중 effective_at이 가장 늦은 버전") */
+    /**
+     * 기준: data-model.md consent_document_versions ("문서 종류별로 현재 시각까지 적용된 버전 중 effective_at이 가장 늦은 버전"),
+     *       "동의 문서 종류" (목록에 있는 코드만 필수), api/authentication.md "가입 진행 상태 조회" (표의 순서로 반환)
+     */
     @Test
-    @DisplayName("필수 동의는 문서 종류별로 지금까지 적용된 가장 늦은 버전 하나이고, 미래 버전과 옛 버전은 빠진다")
+    @DisplayName("필수 동의는 문서 표의 순서로 종류마다 지금까지 적용된 가장 늦은 버전 하나이고, 미래와 옛 버전, 목록에 없는 코드는 빠진다")
     void returnsLatestEffectiveConsents() throws Exception {
-        insertConsent("terms", "2026-01", "이용약관 (1월)", NOW.minus(Duration.ofDays(300)));
-        insertConsent("terms", "2026-11", "이용약관 (11월)", NOW.minus(Duration.ofDays(30)));
-        insertConsent("terms", "2027-01", "이용약관 (내년)", NOW.plus(Duration.ofDays(20)));
+        insertConsent("termsOfService", "2026-01-01", "이용약관 (1월)", NOW.minus(Duration.ofDays(300)));
+        insertConsent("termsOfService", "2026-11-01", "이용약관 (11월)", NOW.minus(Duration.ofDays(30)));
+        insertConsent("termsOfService", "2027-01-01", "이용약관 (내년)", NOW.plus(Duration.ofDays(20)));
         // 경계: 적용 시작이 지금과 같으면 적용 중이다.
-        insertConsent("privacy", "v2", "개인정보 처리방침 v2", NOW);
-        insertConsent("privacy", "v1", "개인정보 처리방침 v1", NOW.minus(Duration.ofDays(100)));
+        insertConsent("privacy", "v2", "개인정보 수집 및 이용 v2", NOW);
+        insertConsent("privacy", "v1", "개인정보 수집 및 이용 v1", NOW.minus(Duration.ofDays(100)));
+        insertConsent("locationInformation", "v1", "위치정보 이용약관", NOW.minus(Duration.ofDays(1)));
         // 경계: 지금보다 1마이크로초 뒤면 아직 아니다.
-        insertConsent("marketing", "v1", "마케팅", NOW.plusNanos(1_000));
+        insertConsent("locationInformation", "v2", "위치정보 이용약관 v2", NOW.plusNanos(1_000));
+        insertConsent("marketing", "v1", "마케팅", NOW.minus(Duration.ofDays(1)));
         String token = insertSession(null, NOW.plus(Duration.ofMinutes(20)), null);
 
         JsonNode consents = json.readTree(send(token).body()).get("requiredConsents");
 
-        assertThat(consents).hasSize(2);
-        assertThat(consents.get(0).get("code").asString()).isEqualTo("privacy");
-        assertThat(consents.get(0).get("version").asString()).isEqualTo("v2");
-        assertThat(consents.get(0).get("title").asString()).isEqualTo("개인정보 처리방침 v2");
-        assertThat(consents.get(0).get("documentUrl").asString()).isEqualTo("/legal/privacy/v2");
-        assertThat(consents.get(1).get("code").asString()).isEqualTo("terms");
-        assertThat(consents.get(1).get("version").asString()).isEqualTo("2026-11");
-        assertThat(consents.get(1).get("documentUrl").asString()).isEqualTo("/legal/terms/2026-11");
+        assertThat(consents.valueStream().map(consent -> consent.get("code").asString()).toList())
+                .containsExactly("termsOfService", "privacy", "locationInformation");
+        assertThat(consents.valueStream().map(consent -> consent.get("version").asString()).toList())
+                .containsExactly("2026-11-01", "v2", "v1");
+        assertThat(consents.get(1).get("title").asString()).isEqualTo("개인정보 수집 및 이용 v2");
+        assertThat(consents.get(0).get("documentUrl").asString()).isEqualTo("/legal/termsOfService/2026-11-01");
+        assertThat(consents.get(1).get("documentUrl").asString()).isEqualTo("/legal/privacy/v2");
     }
 
     /** 기준: ConsentDocument.documentUrl은 format: uri-reference. 경로에 쓸 수 없는 글자는 퍼센트 인코딩한다. */
     @Test
     @DisplayName("문서 주소의 코드와 버전은 경로 조각으로 인코딩한다")
     void encodesDocumentUrl() throws Exception {
-        insertConsent("terms", "2026 12/a", "이용약관", NOW);
+        insertConsent("termsOfService", "2026 12/a", "이용약관", NOW);
+        insertConsent("privacy", "v1", "개인정보 수집 및 이용", NOW);
+        insertConsent("locationInformation", "v1", "위치정보 이용약관", NOW);
         String token = insertSession(null, NOW.plus(Duration.ofMinutes(20)), null);
 
         JsonNode consent = json.readTree(send(token).body()).get("requiredConsents").get(0);
 
         assertThat(consent.get("version").asString()).isEqualTo("2026 12/a");
-        assertThat(consent.get("documentUrl").asString()).isEqualTo("/legal/terms/2026%2012%2Fa");
+        assertThat(consent.get("documentUrl").asString()).isEqualTo("/legal/termsOfService/2026%2012%2Fa");
     }
 
     @Test
     @DisplayName("두 번 불러도 같은 결과를 주고 세션을 바꾸지 않는다")
     void sameResultTwice() throws Exception {
-        insertConsent("terms", "v1", "이용약관", NOW.minus(Duration.ofDays(1)));
+        insertRequired();
         String token = insertSession(null, NOW.plus(Duration.ofMinutes(20)), null);
         var before = jdbc.queryForMap("SELECT expires_at, consumed_at FROM signup_sessions");
 
@@ -162,7 +173,54 @@ class SignupSessionStatusTest {
         assertThat(jdbc.queryForMap("SELECT expires_at, consumed_at FROM signup_sessions")).isEqualTo(before);
     }
 
-    /** 기준: authentication.md "회원 가입" (가입 세션이 없거나 만료·소비된 경우 401 SIGNUP_SESSION_UNAVAILABLE) */
+    /** 기준: api/authentication.md "가입 진행 상태 조회" 오류 응답, design/data-model.md "동의 문서 종류" */
+    @Nested
+    @DisplayName("적용 중인 필수 동의 문서가 빠지면 503 SERVICE_UNAVAILABLE이다")
+    class MissingDocuments {
+
+        @Test
+        @DisplayName("문서가 하나도 없을 때. 문서를 넣으면 같은 쿠키로 200이다")
+        void noDocuments() throws Exception {
+            String token = insertSession(null, NOW.plus(Duration.ofMinutes(20)), null);
+
+            assertServiceUnavailable(send(token));
+
+            insertRequired();
+            assertThat(send(token).statusCode()).isEqualTo(200);
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"termsOfService", "privacy", "locationInformation"})
+        @DisplayName("한 종류가 없을 때")
+        void oneMissing(String code) throws Exception {
+            insertRequired();
+            owner.update("DELETE FROM consent_document_versions WHERE consent_code = ?", code);
+
+            assertServiceUnavailable(send(insertSession(null, NOW.plus(Duration.ofMinutes(20)), null)));
+        }
+
+        @Test
+        @DisplayName("한 종류가 아직 적용 전일 때")
+        void notYetEffective() throws Exception {
+            insertRequired();
+            owner.update("UPDATE consent_document_versions SET effective_at = ? WHERE consent_code = 'privacy'",
+                    Timestamp.from(NOW.plusNanos(1_000)));
+
+            assertServiceUnavailable(send(insertSession(null, NOW.plus(Duration.ofMinutes(20)), null)));
+        }
+
+        private void assertServiceUnavailable(HttpResponse<String> res) {
+            assertThat(res.statusCode()).isEqualTo(503);
+            assertThat(json.readTree(res.body()).get("code").asString()).isEqualTo("SERVICE_UNAVAILABLE");
+            assertThat(res.headers().firstValue("Cache-Control")).hasValue("private, no-store");
+        }
+    }
+
+    /**
+     * 기준: authentication.md "회원 가입" (가입 세션이 없거나 만료·소비된 경우 401 SIGNUP_SESSION_UNAVAILABLE).
+     * 여기서는 동의 문서를 넣지 않는다. 문서가 없어도 세션을 먼저 확인해 401이어야 한다("가입 진행 상태 조회" 오류 응답).
+     * 웹은 로그인하지 않은 방문자의 401만 비회원으로 본다.
+     */
     @Nested
     @DisplayName("쓸 수 있는 가입 세션이 없으면 401 SIGNUP_SESSION_UNAVAILABLE이다")
     class Unavailable {
@@ -223,13 +281,12 @@ class SignupSessionStatusTest {
         return token.value();
     }
 
+    private void insertRequired() {
+        ConsentDocumentFixtures.insertRequired(owner, NOW.minus(Duration.ofDays(1)));
+    }
+
     private void insertConsent(String code, String version, String title, Instant effectiveAt) {
-        owner.update("""
-                INSERT INTO consent_document_versions
-                    (consent_code, version, title, content_key, content_hash, published_at, effective_at)
-                VALUES (?, ?, ?, ?, decode('00', 'hex'), ?, ?)
-                """,
-                code, version, title, "legal/" + code + "/" + version, Timestamp.from(effectiveAt), Timestamp.from(effectiveAt));
+        ConsentDocumentFixtures.insert(owner, code, version, title, effectiveAt);
     }
 
     private void clear() {

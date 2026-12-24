@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.plasurf.api.common.token.AccessTokenIssuer;
 import com.plasurf.api.common.token.RandomToken;
+import com.plasurf.api.support.ConsentDocumentFixtures;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -179,8 +180,7 @@ class MyAccountControllerTest {
 
     /** 가입 완료 API를 거쳐 실제로 발급된 응답. 동의 문서와 이메일 확인을 마친 가입 세션을 미리 넣는다. */
     private JsonNode signUp() throws Exception {
-        owner.update("INSERT INTO consent_document_versions (consent_code, version, title, content_key, content_hash, published_at, effective_at) "
-                + "VALUES ('TERMS', '2026-12', '이용약관', 'terms/2026-12', '\\x00', ?, ?)", ts(NOW.minusSeconds(60)), ts(NOW.minusSeconds(60)));
+        ConsentDocumentFixtures.insertRequired(owner, NOW.minusSeconds(60));
         RandomToken token = RandomToken.generate();
         UUID sessionId = jdbc.queryForObject("INSERT INTO signup_sessions (id, session_token_hash, created_at, expires_at) "
                         + "VALUES (uuidv7(), ?, ?, ?) RETURNING id", UUID.class,
@@ -191,7 +191,9 @@ class MyAccountControllerTest {
                 sessionId, EMAIL, ts(NOW.minus(Duration.ofMinutes(15))), ts(NOW.minus(Duration.ofMinutes(15))),
                 ts(NOW.minus(Duration.ofMinutes(15))), ts(NOW.minus(Duration.ofMinutes(5))), ts(NOW.minus(Duration.ofMinutes(3))));
         String body = json.writeValueAsString(Map.of("username", "surfer", "password", "correct horse battery",
-                "consents", List.of(Map.of("code", "TERMS", "version", "2026-12"))));
+                "consents", ConsentDocumentFixtures.REQUIRED_KEYS.stream()
+                        .map(key -> Map.of("code", key.consentCode(), "version", key.version()))
+                        .toList()));
         HttpResponse<String> res = http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/signup-sessions/current/complete"))
                 .header("Origin", ORIGIN)
                 .header("Content-Type", "application/json")

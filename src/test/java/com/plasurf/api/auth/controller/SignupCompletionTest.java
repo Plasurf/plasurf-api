@@ -6,6 +6,7 @@ import com.nimbusds.jose.crypto.MACVerifier;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import com.plasurf.api.common.token.RandomToken;
+import com.plasurf.api.support.ConsentDocumentFixtures;
 import com.plasurf.api.support.HeldLock;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.net.URI;
@@ -88,8 +89,7 @@ class SignupCompletionTest {
     @BeforeEach
     void setUp() {
         clear();
-        owner.update("INSERT INTO consent_document_versions (consent_code, version, title, content_key, content_hash, published_at, effective_at) "
-                + "VALUES ('TERMS', '2026-12', '이용약관', 'terms/2026-12', '\\x00', ?, ?)", ts(NOW.minusSeconds(60)), ts(NOW.minusSeconds(60)));
+        ConsentDocumentFixtures.insertRequired(owner, NOW.minusSeconds(60));
     }
 
     @AfterEach
@@ -159,6 +159,24 @@ class SignupCompletionTest {
         assertError(res, 409, "SIGNUP_EMAIL_IN_USE");
         assertThat(res.headers().allValues("Set-Cookie")).isEmpty();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM member_sessions", Integer.class)).isZero();
+    }
+
+    /** 기준: design/api/authentication.md "가입 완료 조건" (필수 동의 문서가 빠지면 계정을 만들지 않고 503, 가입 세션과 이메일 확인 유지) */
+    @Test
+    @DisplayName("필수 동의 문서가 없으면 503 SERVICE_UNAVAILABLE이고 계정과 쿠키를 만들지 않으며 문서를 넣으면 같은 쿠키로 가입한다")
+    void missingConsentDocuments() throws Exception {
+        String token = insertVerifiedSession();
+        owner.update("DELETE FROM consent_document_versions");
+
+        // 가입 화면이 받은 필수 동의 목록이 비어 있으면 빈 목록을 제출한다.
+        HttpResponse<String> res = complete(token,
+                "{\"username\":\"surfer\",\"password\":\"" + PASSWORD + "\",\"consents\":[]}");
+
+        assertError(res, 503, "SERVICE_UNAVAILABLE");
+        assertThat(res.headers().allValues("Set-Cookie")).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM accounts", Integer.class)).isZero();
+        ConsentDocumentFixtures.insertRequired(owner, NOW.minusSeconds(60));
+        assertThat(complete(token, body("surfer", PASSWORD)).statusCode()).isEqualTo(201);
     }
 
     /**
@@ -247,7 +265,7 @@ class SignupCompletionTest {
         @DisplayName("사용자명, 비밀번호, 동의가 빠지거나 문자열이 아니면 400 VALIDATION_FAILED")
         void invalidBody() throws Exception {
             String token = insertVerifiedSession();
-            String consents = "[{\"code\":\"TERMS\",\"version\":\"2026-12\"}]";
+            String consents = consentsJson();
 
             for (String raw : List.of(
                     "{\"password\":\"" + PASSWORD + "\",\"consents\":" + consents + "}",
@@ -255,7 +273,7 @@ class SignupCompletionTest {
                     "{\"username\":\"surfer\",\"password\":\"" + PASSWORD + "\"}",
                     "{\"username\":\"surfer\",\"password\":1234567890123,\"consents\":" + consents + "}",
                     "{\"username\":\"surfer\",\"nickname\":7,\"password\":\"" + PASSWORD + "\",\"consents\":" + consents + "}",
-                    "{\"username\":\"surfer\",\"password\":\"" + PASSWORD + "\",\"consents\":[{\"code\":\"TERMS\"}]}")) {
+                    "{\"username\":\"surfer\",\"password\":\"" + PASSWORD + "\",\"consents\":[{\"code\":\"termsOfService\"}]}")) {
                 assertError(complete(token, raw), 400, "VALIDATION_FAILED");
             }
             assertThat(jdbc.queryForObject("SELECT count(*) FROM accounts", Integer.class)).isZero();
@@ -282,14 +300,22 @@ class SignupCompletionTest {
         Map<String, Object> body = new HashMap<>();
         body.put("username", username);
         body.put("password", password);
-        body.put("consents", List.of(Map.of("code", "TERMS", "version", "2026-12")));
+        body.put("consents", ConsentDocumentFixtures.REQUIRED_KEYS.stream()
+                .map(key -> Map.of("code", key.consentCode(), "version", key.version()))
+                .toList());
         return json.writeValueAsString(body);
     }
 
     /** 닉네임을 JSON 이스케이프 그대로 넣은 본문. 짝 없는 서로게이트는 Java 문자열로 만들면 직렬화가 바꿀 수 있어 이스케이프로 보낸다. */
     private String withNickname(String escapedNickname) {
         return "{\"username\":\"surfer\",\"nickname\":\"" + escapedNickname + "\",\"password\":\"" + PASSWORD
-                + "\",\"consents\":[{\"code\":\"TERMS\",\"version\":\"2026-12\"}]}";
+                + "\",\"consents\":" + consentsJson() + "}";
+    }
+
+    private String consentsJson() {
+        return json.writeValueAsString(ConsentDocumentFixtures.REQUIRED_KEYS.stream()
+                .map(key -> Map.of("code", key.consentCode(), "version", key.version()))
+                .toList());
     }
 
     /** 실패 메시지에 본문을 넣지 않는다. 거절해야 할 가입이 201이면 본문에 액세스 토큰이 있다. */
