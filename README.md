@@ -170,7 +170,7 @@ PR과 `main`, `dev` push마다 `.github/workflows/ci.yml`이 돈다. 세 검사�
 - Co-Authored-By 검사: 커밋에 Claude 이름이나 Anthropic 주소가 든 `Co-Authored-By` 줄이 있으면 실패한다.
 - 빌드와 테스트: plasurf-infra 서브모듈을 읽기 전용 배포 키(시크릿 `PLASURF_INFRA_DEPLOY_KEY`)로 받은 뒤 `./gradlew build`. 포크에서 온 PR은 시크릿이 없어 실패한다.
 
-dev로 가는 PR에는 `.github/workflows/pr-review-lite.yml`이 위험 점수와 `risk:*` 라벨, Codex 리뷰(🟢🟠🔴 표)를 남긴다. 규칙은 [REVIEW.md](REVIEW.md), 읽는 법은 [CONTRIBUTING.md](CONTRIBUTING.md) "PR 리뷰"에 있다. 포크에서 온 PR은 리뷰하지 않는다.
+dev로 가는 PR은 코드래빗이 리뷰한다. 설정은 [.coderabbit.yaml](.coderabbit.yaml), 규칙은 [REVIEW.md](REVIEW.md), 읽는 법과 머지 기준은 [CONTRIBUTING.md](CONTRIBUTING.md) "PR 리뷰"에 있다.
 
 ## 아직 없는 것
 

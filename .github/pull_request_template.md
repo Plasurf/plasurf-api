@@ -28,7 +28,7 @@
 - [ ] 엔티티 (`*/entity/`): worker 영향, CODEOWNERS 리뷰 요청됨
 - [ ] 빌드 재료 (`build.gradle`, Gradle wrapper, `Dockerfile`)
 - [ ] plasurf-docs 기준 커밋 변경
-- [ ] CI, CODEOWNERS, PR 리뷰 설정 (`.github/`)
+- [ ] CI, CODEOWNERS, PR 리뷰 설정 (`.github/`, `.coderabbit.yaml`)
 
 ## 확인
 - 기준 plasurf-docs 커밋:
