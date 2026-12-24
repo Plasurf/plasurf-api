@@ -45,14 +45,13 @@ public class MapHighlightQuery {
     private static final String OPEN = "SELECT pl.id, pl.opened_on FROM places pl WHERE " + PLACE
             + " AND pl.opened_on BETWEEN :openedFrom AND :today ORDER BY pl.opened_on DESC, pl.id DESC LIMIT :limit";
     /**
-     * 현재 공개 프로필의 전체 공개 저장 중 열람자가 볼 수 있는 것만 센다. 팔로우 중이어도 비공개 프로필과 친한 친구 공개는 세지 않는다.
-     * visibleTo가 탈퇴 예약, 노출 제한, 차단을 뺀다. 열람자 자신의 저장도 같은 조건으로 센다(노출 제한된 프로필의 저장은 자기 것도 빠진다).
+     * 세는 저장은 PublicSaveSql. 열람자 자신의 저장도 같은 조건으로 센다(노출 제한된 프로필의 저장은 자기 것도 빠진다).
      * (profile_id, place_id)가 고유해 행 수가 곧 프로필 수다.
      */
     private static final String HOT = "SELECT pl.id, count(*) AS weekly_saves FROM places pl "
-            + "JOIN profile_places s ON s.place_id = pl.id AND s.visibility = 'PUBLIC' AND s.saved_at BETWEEN :since AND :now "
-            + "JOIN profiles p ON p.id = s.profile_id AND p.visibility = 'PUBLIC' "
-            + "WHERE " + PLACE + " AND pl.sigungu_code IS NOT NULL AND " + VisibleProfileSql.visibleTo(":viewer", "s.profile_id")
+            + "JOIN profile_places s ON s.place_id = pl.id AND s.saved_at BETWEEN :since AND :now "
+            + "JOIN profiles p ON p.id = s.profile_id "
+            + "WHERE " + PLACE + " AND pl.sigungu_code IS NOT NULL AND " + PublicSaveSql.countableBy(":viewer")
             + " GROUP BY pl.id HAVING count(*) >= :minSaves ORDER BY weekly_saves DESC, pl.id DESC LIMIT :limit";
 
     private final NamedParameterJdbcTemplate jdbc;
