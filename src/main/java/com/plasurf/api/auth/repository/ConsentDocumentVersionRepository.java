@@ -12,7 +12,7 @@ public interface ConsentDocumentVersionRepository extends JpaRepository<ConsentD
      * 문서 종류별로 now까지 적용된 버전 중 effective_at이 가장 늦은 것. 적용 시작이 now와 같으면 포함한다.
      * 근거: plasurf-docs design/data-model.md consent_document_versions
      * 종류별 하나: 스키마의 UNIQUE (consent_code, effective_at)로 같은 시각의 두 버전이 없다.
-     * 순서: 문서에 없어 코드 순으로 정했다. 같은 요청에 늘 같은 순서를 주려는 것이다.
+     * 순서: 코드 순. 가입의 필수 목록과 응답 순서는 RequiredConsentDocuments가 정한다.
      */
     @Query("""
             select c from ConsentDocumentVersion c

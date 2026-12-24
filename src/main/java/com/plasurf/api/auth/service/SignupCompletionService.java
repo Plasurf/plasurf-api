@@ -9,7 +9,6 @@ import com.plasurf.api.auth.entity.PasswordCredential;
 import com.plasurf.api.auth.entity.SignupSession;
 import com.plasurf.api.auth.repository.AccountConsentRepository;
 import com.plasurf.api.auth.repository.AccountRepository;
-import com.plasurf.api.auth.repository.ConsentDocumentVersionRepository;
 import com.plasurf.api.auth.repository.EmailVerificationRepository;
 import com.plasurf.api.auth.repository.PasswordCredentialRepository;
 import com.plasurf.api.auth.repository.SignupSessionRepository;
@@ -37,6 +36,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 근거: plasurf-docs design/api/authentication.md "가입 완료", "가입 완료 조건", design/authentication.md "회원 가입과 동의"
  * 확인 순서는 문서에 없어 정했다(2026-12-10): 세션(401) → 입력 형식(400: 사용자명, 닉네임, 비밀번호) → 확인 결과, 동의, 사용자명, 이메일(409).
  *   입력을 고치면 되는 오류를 상태 충돌보다 먼저 알린다.
+ * 필수 동의 문서가 빠진 503은 동의를 비교하는 자리에서 난다(확인 결과 409 다음, 동의 변경 409 앞).
  * 사용자명의 재사용 제한은 프로필을 저장한 뒤에 한 번 더 확인한다(2026-12-22). 이유는 complete의 주석.
  * 주의: 사용자명, 이메일, 비밀번호는 로그와 예외 메시지에 넣지 않는다(docs/code-guide.md "9. 로그").
  */
@@ -50,7 +50,7 @@ public class SignupCompletionService {
 
     private final SignupSessionRepository signupSessionRepository;
     private final EmailVerificationRepository emailVerificationRepository;
-    private final ConsentDocumentVersionRepository consentDocumentVersionRepository;
+    private final RequiredConsentDocuments requiredConsentDocuments;
     private final AccountRepository accountRepository;
     private final AccountConsentRepository accountConsentRepository;
     private final PasswordCredentialRepository passwordCredentialRepository;
@@ -63,7 +63,7 @@ public class SignupCompletionService {
 
     /**
      * @param token 가입 쿠키 값
-     * @param consents 제출한 동의 문서 버전. 지금 적용 중인 필수 문서 목록과 정확히 같아야 한다
+     * @param consents 제출한 동의 문서 버전. 지금 적용 중인 필수 문서 목록과 정확히 같아야 한다. 필수 문서가 빠져 있으면 503이다
      */
     @Transactional
     public CreatedAccount complete(String token, String rawUsername, String rawNickname, String password,
@@ -81,7 +81,7 @@ public class SignupCompletionService {
                 .filter(EmailVerification::hasUsableVerification)
                 .findFirst()
                 .orElseThrow(() -> new ApiException(ErrorCode.SIGNUP_EMAIL_VERIFICATION_REQUIRED));
-        Set<ConsentDocumentVersion.Key> required = consentDocumentVersionRepository.findInEffectAt(now).stream()
+        Set<ConsentDocumentVersion.Key> required = requiredConsentDocuments.findInEffectAt(now).stream()
                 .map(document -> new ConsentDocumentVersion.Key(document.getConsentCode(), document.getVersion()))
                 .collect(Collectors.toSet());
         if (!required.equals(consents)) {

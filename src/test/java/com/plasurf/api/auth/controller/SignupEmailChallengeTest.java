@@ -7,6 +7,7 @@ import static org.mockito.Mockito.doThrow;
 import com.plasurf.api.common.token.RandomToken;
 import com.plasurf.api.infra.mail.EmailCodeSender;
 import com.plasurf.api.infra.mail.EmailSendResult;
+import com.plasurf.api.support.ConsentDocumentFixtures;
 import com.plasurf.api.support.LogCheck;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.net.URI;
@@ -90,6 +91,8 @@ class SignupEmailChallengeTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    private final JdbcTemplate owner = PostgresTestDatabase.migrateJdbc();
 
     @Autowired
     ScriptedSender sender;
@@ -176,6 +179,8 @@ class SignupEmailChallengeTest {
     @BeforeEach
     void clearBefore() {
         clear();
+        // 가입 진행 상태 조회는 필수 동의 문서가 모두 적용 중이어야 200이다.
+        ConsentDocumentFixtures.insertRequired(owner, NOW.minus(Duration.ofDays(1)));
     }
 
     @AfterEach
@@ -668,6 +673,7 @@ class SignupEmailChallengeTest {
     private void clear() {
         jdbc.update("DELETE FROM email_verifications");
         jdbc.update("DELETE FROM signup_sessions");
+        owner.update("DELETE FROM consent_document_versions");
         sender.reset();
         clock.now = NOW;
     }

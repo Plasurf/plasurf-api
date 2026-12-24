@@ -8,6 +8,7 @@ import com.plasurf.api.auth.entity.ConsentDocumentVersion.Key;
 import com.plasurf.api.common.error.ApiException;
 import com.plasurf.api.common.error.ErrorResponse.FieldError;
 import com.plasurf.api.common.token.RandomToken;
+import com.plasurf.api.support.ConsentDocumentFixtures;
 import com.plasurf.api.support.LogCheck;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.sql.Timestamp;
@@ -24,12 +25,15 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -55,7 +59,8 @@ class SignupCompletionServiceTest {
     static final Instant NOW = Instant.parse("2026-12-10T03:00:00Z");
     private static final String EMAIL = "surfer@example.com";
     private static final String PASSWORD = "correct horse battery";
-    private static final Set<Key> CURRENT = Set.of(new Key("TERMS", "2026-12"), new Key("PRIVACY", "2026-11"));
+    private static final Set<Key> CURRENT = Set.of(new Key("termsOfService", "2026-12-01"),
+            new Key("privacy", "2026-11-01"), new Key("locationInformation", "2026-11-01"));
 
     @Autowired
     SignupCompletionService service;
@@ -77,14 +82,7 @@ class SignupCompletionServiceTest {
     @BeforeEach
     void setUp() {
         clear();
-        // TERMS는 2026-11에서 2026-12로 개정됐다. 지금 필수인 것은 TERMS 2026-12, PRIVACY 2026-11이다.
-        owner.update("INSERT INTO consent_document_versions (consent_code, version, title, content_key, content_hash, published_at, effective_at) "
-                        + "VALUES ('TERMS', '2026-11', '이용약관', 'terms/2026-11', '\\x00', ?, ?), "
-                        + "('TERMS', '2026-12', '이용약관', 'terms/2026-12', '\\x00', ?, ?), "
-                        + "('PRIVACY', '2026-11', '개인정보 처리방침', 'privacy/2026-11', '\\x00', ?, ?)",
-                ts(NOW.minus(Duration.ofDays(40))), ts(NOW.minus(Duration.ofDays(30))),
-                ts(NOW.minus(Duration.ofDays(2))), ts(NOW.minus(Duration.ofDays(1))),
-                ts(NOW.minus(Duration.ofDays(40))), ts(NOW.minus(Duration.ofDays(30))));
+        insertCurrentDocuments();
     }
 
     @AfterEach
@@ -108,7 +106,7 @@ class SignupCompletionServiceTest {
                 .containsEntry("username", "surfer_01").containsEntry("nickname", "café 서퍼")
                 .containsEntry("visibility", "PUBLIC").containsEntry("status", "ACTIVE").containsEntry("content_version", 1L);
         assertThat(jdbc.queryForList("SELECT consent_code || ':' || version FROM account_consents WHERE account_id = ? ORDER BY 1",
-                String.class, created.accountId())).containsExactly("PRIVACY:2026-11", "TERMS:2026-12");
+                String.class, created.accountId())).containsExactly("locationInformation:2026-11-01", "privacy:2026-11-01", "termsOfService:2026-12-01");
         assertThat(jdbc.queryForObject("SELECT password_hash FROM password_credentials WHERE account_id = ?", String.class,
                 created.accountId())).startsWith("$argon2id$v=19$m=19456,t=2,p=1$");
         assertThat(jdbc.queryForObject("SELECT consumed_at FROM signup_sessions", Timestamp.class)).isEqualTo(ts(NOW));
@@ -237,10 +235,95 @@ class SignupCompletionServiceTest {
             String token = insertVerifiedSession(EMAIL);
 
             assertRejected(() -> service.complete(token, "surfer", null, PASSWORD,
-                    Set.of(new Key("TERMS", "2026-11"), new Key("PRIVACY", "2026-11"))), "SIGNUP_CONSENTS_CHANGED");
-            assertRejected(() -> service.complete(token, "surfer", null, PASSWORD, Set.of(new Key("TERMS", "2026-12"))),
+                    Set.of(new Key("termsOfService", "2026-11-01"), new Key("privacy", "2026-11-01"),
+                            new Key("locationInformation", "2026-11-01"))), "SIGNUP_CONSENTS_CHANGED");
+            assertRejected(() -> service.complete(token, "surfer", null, PASSWORD,
+                    Set.of(new Key("termsOfService", "2026-12-01"), new Key("privacy", "2026-11-01"))),
                     "SIGNUP_CONSENTS_CHANGED");
             assertThat(count("accounts")).isZero();
+        }
+    }
+
+    /** 근거: design/api/authentication.md "가입 완료 조건", design/data-model.md "동의 문서 종류" */
+    @Nested
+    @DisplayName("필수 동의 문서")
+    class RequiredDocuments {
+
+        @Test
+        @DisplayName("문서가 하나도 없으면 SERVICE_UNAVAILABLE이고 아무것도 만들거나 소비하지 않으며 문서를 넣으면 같은 가입 세션으로 가입한다")
+        void noDocuments() {
+            String token = insertVerifiedSession(EMAIL);
+            owner.update("DELETE FROM consent_document_versions");
+
+            assertRejected(() -> service.complete(token, "surfer", null, PASSWORD, Set.of()), "SERVICE_UNAVAILABLE");
+
+            assertNothingCreated();
+            insertCurrentDocuments();
+            service.complete(token, "surfer", null, PASSWORD, CURRENT);
+            assertThat(count("accounts")).isEqualTo(1);
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"termsOfService", "privacy", "locationInformation"})
+        @DisplayName("한 종류라도 없으면 SERVICE_UNAVAILABLE이고 빠진 코드를 ERROR로 남긴다")
+        void oneMissing(String code, CapturedOutput output) {
+            String token = insertVerifiedSession(EMAIL);
+            owner.update("DELETE FROM consent_document_versions WHERE consent_code = ?", code);
+            LogCheck logs = LogCheck.fromNow(output);
+
+            assertRejected(() -> service.complete(token, "surfer", null, PASSWORD,
+                    CURRENT.stream().filter(key -> !key.consentCode().equals(code)).collect(Collectors.toSet())),
+                    "SERVICE_UNAVAILABLE");
+
+            assertNothingCreated();
+            logs.hasLine("ERROR", "필수 동의 문서", code).lacks("이메일", EMAIL);
+            owner.update("DELETE FROM consent_document_versions");
+            insertCurrentDocuments();
+            service.complete(token, "surfer", null, PASSWORD, CURRENT);
+            assertThat(count("accounts")).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("한 종류가 아직 적용 전이면 SERVICE_UNAVAILABLE이고 적용 시각이 되면 가입한다")
+        void notYetEffective() {
+            String token = insertVerifiedSession(EMAIL);
+            owner.update("UPDATE consent_document_versions SET effective_at = ? WHERE consent_code = 'privacy'",
+                    ts(NOW.plusNanos(1_000)));
+
+            assertRejected(() -> service.complete(token, "surfer", null, PASSWORD, CURRENT), "SERVICE_UNAVAILABLE");
+
+            assertNothingCreated();
+            owner.update("UPDATE consent_document_versions SET effective_at = ? WHERE consent_code = 'privacy'", ts(NOW));
+            service.complete(token, "surfer", null, PASSWORD, CURRENT);
+            assertThat(count("accounts")).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("목록에 없는 코드의 문서는 동의를 요구하지 않고 가입을 막지 않는다")
+        void unknownCodeIsIgnored() {
+            ConsentDocumentFixtures.insert(owner, "marketing", "2026-11-01", NOW.minus(Duration.ofDays(1)));
+
+            service.complete(insertVerifiedSession(EMAIL), "surfer", null, PASSWORD, CURRENT);
+
+            assertThat(count("account_consents")).isEqualTo(3);
+        }
+
+        @Test
+        @DisplayName("이메일 확인이 없으면 문서가 빠져 있어도 SIGNUP_EMAIL_VERIFICATION_REQUIRED가 먼저다")
+        void verificationComesFirst() {
+            String token = insertVerifiedSession(EMAIL);
+            jdbc.update("UPDATE email_verifications SET verified_at = NULL");
+            owner.update("DELETE FROM consent_document_versions");
+
+            assertRejected(() -> service.complete(token, "surfer", null, PASSWORD, CURRENT), "SIGNUP_EMAIL_VERIFICATION_REQUIRED");
+        }
+
+        private void assertNothingCreated() {
+            for (String table : List.of("accounts", "profiles", "account_consents", "member_sessions")) {
+                assertThat(count(table)).as(table).isZero();
+            }
+            assertThat(jdbc.queryForObject("SELECT consumed_at FROM signup_sessions", Timestamp.class)).isNull();
+            assertThat(jdbc.queryForObject("SELECT consumed_at FROM email_verifications", Timestamp.class)).isNull();
         }
     }
 
@@ -350,6 +433,14 @@ class SignupCompletionServiceTest {
                 return results;
             }
         }
+    }
+
+    /** 이용약관은 2026-11-01에서 2026-12-01로 개정됐다. 지금 필수인 버전은 CURRENT다. */
+    private void insertCurrentDocuments() {
+        ConsentDocumentFixtures.insert(owner, "termsOfService", "2026-11-01", NOW.minus(Duration.ofDays(30)));
+        ConsentDocumentFixtures.insert(owner, "termsOfService", "2026-12-01", NOW.minus(Duration.ofDays(1)));
+        ConsentDocumentFixtures.insert(owner, "privacy", "2026-11-01", NOW.minus(Duration.ofDays(30)));
+        ConsentDocumentFixtures.insert(owner, "locationInformation", "2026-11-01", NOW.minus(Duration.ofDays(30)));
     }
 
     private static ApiException assertRejected(Runnable call, String code) {
