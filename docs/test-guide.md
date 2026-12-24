@@ -55,4 +55,5 @@ class UsernameTest {
 ## 5. 통과 기준
 
 - PR 전에 `./gradlew build`가 통과해야 한다. CI도 같은 명령을 돌린다.
+- 테스트 메서드 하나는 60초를 넘기면 실패한다(`src/test/resources/junit-platform.properties`). `@BeforeAll` 같은 준비 단계에는 걸리지 않는다. CI "빌드와 테스트" 작업은 20분에 끊는다.
 - 버그를 고칠 때는 먼저 그 버그로 실패하는 테스트를 쓰고, 고친 뒤 통과하는 것을 확인한다.

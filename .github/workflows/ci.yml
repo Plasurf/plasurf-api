@@ -45,6 +45,8 @@ jobs:
   build:
     name: 빌드와 테스트
     runs-on: ubuntu-latest
+    # 지금 3~4분 걸린다. 빌드가 멈추면 GitHub 기본값(6시간)까지 기다리지 않고 끊는다.
+    timeout-minutes: 20
     steps:
       # 본 레포만 받는다. checkout의 ssh-key 입력은 본 레포를 받을 때 쓰는 키라서 서브모듈에 쓰지 않는다.
       # 빌드에는 plasurf-docs(비공개 서브모듈)가 필요 없어서 받지 않는다.
