@@ -30,6 +30,9 @@ public class OAuthStartService {
     /** 인증 시도의 유효기간. 브라우저 확인용 쿠키의 Max-Age도 같다(같은 절). */
     public static final Duration LIFETIME = Duration.ofMinutes(10);
 
+    /** DB 오류로 멈춘 OAuth 요청의 로그 문구. 운영 지표가 이 문구를 센다(plasurf-docs infrastructure/operations.md). */
+    static final String DATABASE_FAILURE = "DB 오류로 OAuth 요청을 중단했다: provider={} purpose={} stage={} cause={}";
+
     private final OAuthClients clients;
     private final OAuthAddresses addresses;
     private final MemberOAuthRequestRepository requestRepository;
@@ -66,7 +69,7 @@ public class OAuthStartService {
                     browser.hash(), returnPath, verifier, nonce == null ? null : nonce.hash(), now, now.plus(LIFETIME)));
         } catch (DataAccessException | TransactionException e) {
             // 연결을 얻지 못하면 TransactionException이다. 메시지는 남기지 않고 종류만 남긴다.
-            log.error(OAuthCallbackService.DATABASE_FAILURE, provider.code(), "SIGN_IN", "start", e.getClass().getSimpleName());
+            log.error(DATABASE_FAILURE, provider.code(), "SIGN_IN", "start", e.getClass().getSimpleName());
             throw new ApiException(ErrorCode.OAUTH_START_UNAVAILABLE);
         }
         return new Started(url, browser.value());

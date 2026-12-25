@@ -4,6 +4,7 @@ import com.plasurf.api.common.error.ApiException;
 import com.plasurf.api.common.error.ErrorCode;
 import com.plasurf.api.common.json.JsonBody;
 import java.nio.charset.StandardCharsets;
+import org.springframework.web.util.UriUtils;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -13,7 +14,8 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public record OAuthStartRequest(String returnPath) {
 
-    private static final int MAX_LENGTH = 2048;
+    /** 결과 Location에 인코딩해 담으므로 인코딩한 길이로 잰다. 글자 수로 재면 이모지 2,048자가 24KB가 돼 응답 헤더 한도(8KB)를 넘는다(2026-12-25). */
+    private static final int MAX_ENCODED_LENGTH = 2048;
 
     /**
      * @param body 본문이 비어 있으면 null
@@ -44,8 +46,8 @@ public record OAuthStartRequest(String returnPath) {
                 && !path.startsWith("//")
                 && path.indexOf('\\') < 0
                 && path.codePoints().noneMatch(Character::isISOControl)
-                && path.codePointCount(0, path.length()) <= MAX_LENGTH
-                && StandardCharsets.UTF_8.newEncoder().canEncode(path);
+                && StandardCharsets.UTF_8.newEncoder().canEncode(path)
+                && UriUtils.encode(path, StandardCharsets.UTF_8).length() <= MAX_ENCODED_LENGTH;
     }
 
     @Override
