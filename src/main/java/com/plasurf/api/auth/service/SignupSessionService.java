@@ -38,6 +38,15 @@ public class SignupSessionService {
         return new StartedSignupSession(token.value(), session.getExpiresAt());
     }
 
+    /** 소셜 인증을 마친 사람의 가입 세션. 콜백의 로그인 처리 트랜잭션에 함께 묶인다. */
+    @Transactional
+    public StartedSignupSession startSocial(String provider, String providerSubject) {
+        RandomToken token = RandomToken.generate();
+        SignupSession session = signupSessionRepository.save(
+                SignupSession.startSocial(token.hash(), provider, providerSubject, clock.instant()));
+        return new StartedSignupSession(token.value(), session.getExpiresAt());
+    }
+
     /**
      * 가입 쿠키의 세션과 지금 적용 중인 필수 동의 문서. 쿠키 없음, 모르는 토큰, 만료, 소비는 모두 같은 401이다.
      * 세션을 먼저 확인한다. 웹은 로그인하지 않은 방문자의 401만 비회원으로 보므로, 문서가 빠져도 가입 쿠키가 없으면 401이어야 한다.

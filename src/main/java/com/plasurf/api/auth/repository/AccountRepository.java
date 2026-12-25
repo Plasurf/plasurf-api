@@ -19,6 +19,13 @@ public interface AccountRepository extends JpaRepository<Account, UUID> {
     @Query(value = "SELECT * FROM accounts WHERE email = :email FOR KEY SHARE", nativeQuery = true)
     Optional<Account> findByEmailForKeyShare(String email);
 
+    /**
+     * SELECT ... FOR KEY SHARE. 소셜 로그인은 연결(oauth_identities)에서 계정 ID를 알아 ID로 잠근다.
+     * 잠금 수준과 네이티브 쿼리인 이유는 findByEmailForKeyShare와 같다. 시각과 상태는 이 잠금을 얻은 뒤에 본다.
+     */
+    @Query(value = "SELECT * FROM accounts WHERE id = :id FOR KEY SHARE", nativeQuery = true)
+    Optional<Account> findByIdForKeyShare(UUID id);
+
     /** 계정 기본 프로필은 활성 프로필 중 is_default 하나다(고유 인덱스 uq_profiles_active_default). 근거: design/data-model.md profiles */
     @Query("select p.id from Profile p where p.accountId = :accountId and p.isDefault = true"
             + " and p.status = com.plasurf.api.profile.entity.ProfileStatus.ACTIVE")
