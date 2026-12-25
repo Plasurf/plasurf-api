@@ -14,7 +14,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /**
- * 소셜 인증 설정. 기본값이 적용되는 것은 OAuthStartTest가 콜백 주소로 확인한다.
+ * 소셜 인증 설정. 기본값이 적용되는 것은 OAuthStartTest가 콜백 주소로, OAuthCallbackTest가 Location으로 확인한다.
  * 기준: plasurf-docs design/api/authentication.md "소셜 인증 결과 처리"(주소), "소셜 로그인 시작"(설정되지 않은 공급자). 주소 형식과 WARN은 문서에 없어 정했다.
  */
 @ExtendWith(OutputCaptureExtension.class)
