@@ -536,6 +536,38 @@ class PostWriteControllerTest {
             f.assertError(f.send("GET", "/posts/" + post, f.bearer(me), null), 404, "NOT_FOUND");
             f.assertError(delete(post), 404, "NOT_FOUND");
         }
+
+        @Test
+        @DisplayName("진행 중인 노출 제한을 끝내고 90일 보관한다. 다른 글의 제한은 그대로다")
+        void endsRestriction() throws Exception {
+            UUID post = p.post(UUID.randomUUID(), me, place, T);
+            UUID other = p.post(UUID.randomUUID(), me, place, T);
+            p.restrictPost(post, me, null);
+            p.restrictPost(other, me, null);
+
+            assertThat(delete(post).statusCode()).isEqualTo(204);
+
+            assertThat(f.restrictionStates(post)).containsExactly("ENDED");
+            assertThat(f.restrictionStates(other)).containsExactly("ACTIVE");
+        }
+
+        /** 제한을 끝낸 뒤에 하는 파일 삭제 작업 등록을 제약으로 실패시킨다. */
+        @Test
+        @DisplayName("삭제가 실패해 롤백되면 제한도 진행 중으로 남는다")
+        void keepsRestrictionOnRollback() throws Exception {
+            UUID post = created("key", json("글", p.media(me)));
+            p.restrictPost(post, me, null);
+            JdbcTemplate owner = PostgresTestDatabase.migrateJdbc();
+            owner.execute("ALTER TABLE media_deletion_jobs ADD CONSTRAINT test_failure CHECK (false) NOT VALID");
+            try {
+                assertThat(delete(post).statusCode()).isEqualTo(500);
+            } finally {
+                owner.execute("ALTER TABLE media_deletion_jobs DROP CONSTRAINT test_failure");
+            }
+
+            assertThat(count("posts")).isEqualTo(1);
+            assertThat(f.restrictionStates(post)).containsExactly("ACTIVE");
+        }
     }
 
     /** 기준: feed-and-posts.md "게시글 응답 형식"(못 읽으면 404, 읽지만 작성자가 아니면 403, 작성자는 제한된 자기 글도 수정과 삭제) */

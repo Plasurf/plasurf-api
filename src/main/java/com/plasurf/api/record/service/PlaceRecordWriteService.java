@@ -5,6 +5,8 @@ import com.plasurf.api.common.web.MemberPrincipal;
 import com.plasurf.api.common.web.MemberPrincipalResolver;
 import com.plasurf.api.media.service.MediaAttachmentService;
 import com.plasurf.api.place.service.PlaceDetailPartsService;
+import com.plasurf.api.profile.repository.DeletedTargetRestrictionRepository;
+import com.plasurf.api.profile.repository.VisibleProfileSql;
 import com.plasurf.api.record.dto.PlaceRecordView;
 import com.plasurf.api.record.entity.PlaceRecordState;
 import com.plasurf.api.record.entity.RecordPatch;
@@ -32,6 +34,7 @@ public class PlaceRecordWriteService {
     private final MyPlaceRecordService myPlaceRecordService;
     private final MemberLocks memberLocks;
     private final MemberPrincipalResolver memberPrincipalResolver;
+    private final DeletedTargetRestrictionRepository restrictionRepository;
     private final Clock clock;
 
     /**
@@ -55,6 +58,7 @@ public class PlaceRecordWriteService {
      *
      * 사진 연결에서 빠진 이미지는 연결 행을 바꾼 뒤 프로필 사진, 리뷰, 게시글 어디에도 연결이 없으면 DELETING으로 바꾸고 파일 삭제 작업을 등록한다.
      * 실제로 바뀐 값이 없으면 기록 수정 시각(목록 정렬 기준)을 올리지 않는다.
+     * 대표 리뷰를 지우면 그 리뷰의 진행 중인 노출 제한을 같은 트랜잭션에서 종료한다. 고치면 리뷰 ID가 같아 제한이 유지된다.
      *
      * @return 반영 뒤 현재 프로필의 전체 기록
      * @throws com.plasurf.api.common.error.ApiException 404 NOT_FOUND, 401 SESSION_UNAVAILABLE, 409 PROFILE_UNAVAILABLE, 409 REVIEW_CHANGED, 400 REVIEW_EMPTY, 400 VALIDATION_FAILED,
@@ -89,6 +93,9 @@ public class PlaceRecordWriteService {
         }
         if (!next.equals(current)) {
             placeRecordRepository.save(locked.rowId(), next, now);
+            if (current.review() != null && next.review() == null) {
+                restrictionRepository.end(VisibleProfileSql.Target.REPRESENTATIVE_REVIEW, current.review().id());
+            }
         }
         if (photosChanged) {
             placeRecordRepository.replacePhotos(locked.rowId(), nextPhotos);

@@ -610,6 +610,43 @@ class MyPlaceRecordPatchControllerTest {
 
             assertThat(rev.get("id").asString()).isEqualTo(review.toString());
             assertThat(rev.get("restricted").asBoolean()).isTrue();
+            assertThat(f.restrictionStates(review)).containsExactly("ACTIVE");
+        }
+
+        @Test
+        @DisplayName("노출 제한된 리뷰는 지워야 제한이 끝난다. 저장과 메모만 바꾸거나 다른 리뷰를 지우면 그대로다")
+        void endsRestriction() throws Exception {
+            UUID review = existingReview(List.of());
+            UUID other = UUID.randomUUID();
+            p.record(me, p.place("다른 장소")).review(other, 1, null, "다른 리뷰", List.of()).insert();
+            p.restrictReview(review, me);
+            p.restrictReview(other, me);
+
+            ok("{\"saved\":false,\"memo\":\"바꾼 메모\",\"visitStatus\":null,\"visibility\":\"private\"}");
+            assertThat(f.restrictionStates(review)).containsExactly("ACTIVE");
+
+            ok(review(expected(review, 3), "null"));
+
+            assertThat(f.restrictionStates(review)).containsExactly("ENDED");
+            assertThat(f.restrictionStates(other)).containsExactly("ACTIVE");
+        }
+
+        /** 제한을 끝내기 전이나 뒤의 어디서 실패해도 함께 되돌아가도록, 마지막에 하는 파일 삭제 작업 등록을 제약으로 실패시킨다. */
+        @Test
+        @DisplayName("리뷰 삭제가 실패해 롤백되면 제한도 진행 중으로 남는다")
+        void keepsRestrictionOnRollback() throws Exception {
+            UUID review = existingReview(List.of(p.media(me, "READY", null)));
+            p.restrictReview(review, me);
+            JdbcTemplate owner = PostgresTestDatabase.migrateJdbc();
+            owner.execute("ALTER TABLE media_deletion_jobs ADD CONSTRAINT test_failure CHECK (false) NOT VALID");
+            try {
+                assertThat(patch(review(expected(review, 3), "null")).statusCode()).isEqualTo(500);
+            } finally {
+                owner.execute("ALTER TABLE media_deletion_jobs DROP CONSTRAINT test_failure");
+            }
+
+            assertThat(row().get("review_id")).isEqualTo(review);
+            assertThat(f.restrictionStates(review)).containsExactly("ACTIVE");
         }
     }
 

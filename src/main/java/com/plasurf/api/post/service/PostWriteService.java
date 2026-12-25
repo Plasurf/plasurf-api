@@ -13,6 +13,8 @@ import com.plasurf.api.post.entity.PostCreationKey;
 import com.plasurf.api.post.entity.PostDraft;
 import com.plasurf.api.post.entity.PostPatch;
 import com.plasurf.api.post.repository.PostWriteRepository;
+import com.plasurf.api.profile.repository.DeletedTargetRestrictionRepository;
+import com.plasurf.api.profile.repository.VisibleProfileSql;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -47,6 +49,7 @@ public class PostWriteService {
     private final MediaAttachmentService mediaAttachmentService;
     private final MemberLocks memberLocks;
     private final MemberPrincipalResolver memberPrincipalResolver;
+    private final DeletedTargetRestrictionRepository restrictionRepository;
     private final Clock clock;
 
     /**
@@ -109,10 +112,7 @@ public class PostWriteService {
 
     /**
      * 게시글과 사진 연결을 지우고, 어디에도 연결이 남지 않은 이미지를 삭제 대상으로 확정한다. 작성 키는 만료까지 남긴다.
-     *
-     * TODO(#73): 진행 중인 노출 제한(moderation_actions)은 종료하지 않는다. 문서는 같은 트랜잭션에서 DB 함수로 종료하라고 하지만
-     * (data-model moderation_actions, infrastructure/postgresql.md "접근과 권한") 그 함수가 plasurf-infra에 아직 없고, 회원 계정은 이 테이블을
-     * 읽기만 할 수 있다. 함수가 생기면 글을 지운 뒤 여기서 부른다.
+     * 진행 중인 노출 제한은 같은 트랜잭션에서 종료한다.
      *
      * @throws ApiException 404 NOT_FOUND, 403 FORBIDDEN, 401 SESSION_UNAVAILABLE, 409 PROFILE_UNAVAILABLE
      */
@@ -124,6 +124,7 @@ public class PostWriteService {
         Instant now = clock.instant();
         mediaAttachmentService.lockForRelink(authorId, List.of(), photos);
         postWriteRepository.delete(postId);
+        restrictionRepository.end(VisibleProfileSql.Target.POST, postId);
         mediaAttachmentService.releaseUnreferenced(photos, now);
     }
 
