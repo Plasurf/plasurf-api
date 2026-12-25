@@ -12,12 +12,14 @@ import com.plasurf.api.common.json.JsonBody;
 import com.plasurf.api.common.web.AllowedOrigins;
 import com.plasurf.api.common.web.ApiPaths;
 import com.plasurf.api.common.web.CacheHeaders;
+import com.plasurf.api.common.web.MemberPrincipal;
 import com.plasurf.api.infra.oauth.OAuthProvider;
 import jakarta.servlet.http.HttpServletRequest;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.function.BiFunction;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -34,7 +36,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.util.UriUtils;
 import tools.jackson.databind.json.JsonMapper;
 
-/** 근거: plasurf-docs design/api/openapi/member/authentication.yaml startOAuthLogin, completeOAuthFlow */
+/** 근거: plasurf-docs design/api/openapi/member/authentication.yaml startOAuthLogin, startOAuthLink, completeOAuthFlow */
 @RestController
 @RequestMapping(ApiPaths.V1 + "/auth/oauth/{provider}")
 @RequiredArgsConstructor
@@ -57,10 +59,30 @@ public class OAuthController {
             @RequestHeader(name = HttpHeaders.ORIGIN, required = false) String origin,
             @RequestHeader(name = HttpHeaders.CONTENT_TYPE, required = false) String contentType,
             @RequestBody(required = false) byte[] body) throws HttpMediaTypeNotSupportedException {
+        return start(provider, origin, contentType, body, startService::start);
+    }
+
+    /**
+     * 로그인한 회원만 쓴다. MemberPrincipal 인자가 먼저 풀려 인증 401, 409가 다른 검사보다 앞선다. 그 뒤 순서는 login과 같고,
+     * 저장할 때 세션을 잠그고 다시 확인해 401, 409가 날 수 있다.
+     */
+    @PostMapping("/link")
+    ResponseEntity<OAuthStartResponse> link(
+            MemberPrincipal member,
+            @PathVariable String provider,
+            @RequestHeader(name = HttpHeaders.ORIGIN, required = false) String origin,
+            @RequestHeader(name = HttpHeaders.CONTENT_TYPE, required = false) String contentType,
+            @RequestBody(required = false) byte[] body) throws HttpMediaTypeNotSupportedException {
+        return start(provider, origin, contentType, body,
+                (target, returnPath) -> startService.startLink(target, returnPath, member));
+    }
+
+    private ResponseEntity<OAuthStartResponse> start(String provider, String origin, String contentType, byte[] body,
+            BiFunction<OAuthProvider, String, OAuthStartService.Started> starter) throws HttpMediaTypeNotSupportedException {
         OAuthProvider target = providerOf(provider);
         OAuthStartRequest request = OAuthStartRequest.parse(jsonMapper, JsonBody.absent(body, contentType) ? null : body);
         allowedOrigins.verify(origin);
-        OAuthStartService.Started started = startService.start(target, request.validatedReturnPath());
+        OAuthStartService.Started started = starter.apply(target, request.validatedReturnPath());
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, CacheHeaders.PRIVATE_NO_STORE)
                 .header(HttpHeaders.SET_COOKIE,

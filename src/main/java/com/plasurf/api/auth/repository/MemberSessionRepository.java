@@ -11,6 +11,14 @@ import org.springframework.data.jpa.repository.Query;
 
 public interface MemberSessionRepository extends JpaRepository<MemberSession, UUID> {
 
+    /**
+     * 세션의 계정 ID만 값으로 읽는다. 잠금 순서가 계정 → 세션이라 세션을 잠그기 전에 계정을 알아야 할 때 쓴다.
+     * 주의: 여기서 세션 엔티티를 읽으면 안 된다. 같은 영속성 컨텍스트에서 잠그며 다시 읽어도 처음 읽은 값이 남아,
+     * 기다리는 동안 폐기된 세션이 유효해 보인다.
+     */
+    @Query("select s.accountId from MemberSession s where s.id = :id")
+    Optional<UUID> findAccountId(UUID id);
+
     /** SELECT ... FOR UPDATE. 잠금 순서는 MemberSessionService.refresh 주석을 따른다(세션 → 갱신 토큰). */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from MemberSession s where s.id = :id")
