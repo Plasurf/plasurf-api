@@ -8,6 +8,7 @@ import com.nimbusds.jwt.SignedJWT;
 import com.plasurf.api.common.token.RandomToken;
 import com.plasurf.api.support.ConsentDocumentFixtures;
 import com.plasurf.api.support.HeldLock;
+import com.plasurf.api.support.LogCheck;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -33,10 +34,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
@@ -55,7 +59,8 @@ import tools.jackson.databind.json.JsonMapper;
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "plasurf.allowed-origins=" + SignupCompletionTest.ORIGIN)
 @Import({PostgresTestDatabase.class, SignupCompletionTest.TestBeans.class})
-@DisplayName("이메일 가입 완료 API")
+@ExtendWith(OutputCaptureExtension.class)
+@DisplayName("가입 완료 API")
 class SignupCompletionTest {
 
     static final String ORIGIN = "http://web.test";
@@ -63,6 +68,7 @@ class SignupCompletionTest {
     private static final String COMPLETE = "/api/v1/signup-sessions/current/complete";
     private static final String EMAIL = "surfer@example.com";
     private static final String PASSWORD = "correct horse battery";
+    private static final String SUBJECT = "kakao-subject-7f3a91";
 
     @Value("${local.server.port}")
     int port;
@@ -236,6 +242,73 @@ class SignupCompletionTest {
         assertThat(jdbc.queryForObject("SELECT nickname FROM profiles", String.class)).isEqualTo("서퍼\uD83C\uDF0A");
     }
 
+    /** 기준: design/api/authentication.md "가입 완료", "내 계정 조회", openapi member/signup.yaml completeSignup */
+    @Nested
+    @DisplayName("소셜 가입")
+    class Social {
+
+        @Test
+        @DisplayName("비밀번호를 빼거나 null로 보내면 201이고, 내 계정은 hasPassword=false와 연결한 공급자를 돌려준다")
+        void completesWithoutPassword(CapturedOutput output) throws Exception {
+            String token = insertSocialSession();
+            LogCheck logs = LogCheck.fromNow(output);
+
+            HttpResponse<String> res = complete(token, "{\"username\":\"surfer\",\"password\":null,\"consents\":" + consentsJson() + "}");
+
+            assertThat(res.statusCode()).isEqualTo(201);
+            JsonNode result = json.readTree(res.body());
+            assertThat(result.propertyNames()).containsExactlyInAnyOrder("accountId", "profileId", "accessToken", "expiresAt");
+            assertThat(res.headers().allValues("Set-Cookie")).hasSize(2);
+            HttpResponse<String> me = http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/me/account"))
+                    .header("Authorization", "Bearer " + result.get("accessToken").asString())
+                    .timeout(Duration.ofSeconds(30)).build(), HttpResponse.BodyHandlers.ofString());
+            assertThat(me.statusCode()).isEqualTo(200);
+            JsonNode account = json.readTree(me.body());
+            assertThat(account.get("hasPassword").asBoolean()).isFalse();
+            assertThat(account.get("linkedProviders").valueStream().map(JsonNode::asString).toList()).containsExactly("kakao");
+            logs.lacks("외부 식별자", SUBJECT).lacks("이메일", EMAIL);
+        }
+
+        @Test
+        @DisplayName("소셜 가입에 password가 있으면 400 VALIDATION_FAILED이고 fieldErrors가 없다")
+        void rejectsPassword() throws Exception {
+            String token = insertSocialSession();
+
+            for (String password : List.of(PASSWORD, "")) {
+                HttpResponse<String> res = complete(token, body("surfer", password));
+
+                assertError(res, 400, "VALIDATION_FAILED");
+                assertThat(json.readTree(res.body()).has("fieldErrors")).isFalse();
+                assertThat(res.headers().allValues("Set-Cookie")).isEmpty();
+            }
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM accounts", Integer.class)).isZero();
+        }
+
+        @Test
+        @DisplayName("이미 연결된 식별자면 409 SIGNUP_SOCIAL_IDENTITY_IN_USE이고 쿠키를 바꾸지 않는다")
+        void identityInUse(CapturedOutput output) throws Exception {
+            UUID accountId = UUID.randomUUID();
+            insertAccount(accountId, "other@example.com");
+            jdbc.update("INSERT INTO oauth_identities (id, account_id, provider, provider_subject, linked_at) "
+                    + "VALUES (uuidv7(), ?, 'kakao', ?, ?)", accountId, SUBJECT, ts(NOW));
+            String token = insertSocialSession();
+            LogCheck logs = LogCheck.fromNow(output);
+
+            HttpResponse<String> res = complete(token, "{\"username\":\"surfer\",\"consents\":" + consentsJson() + "}");
+
+            assertError(res, 409, "SIGNUP_SOCIAL_IDENTITY_IN_USE");
+            assertThat(res.headers().allValues("Set-Cookie")).isEmpty();
+            logs.lacks("외부 식별자", SUBJECT).lacks("이메일", EMAIL);
+        }
+
+        private String insertSocialSession() {
+            String token = insertVerifiedSession();
+            jdbc.update("UPDATE signup_sessions SET provider = 'kakao', provider_subject = ? WHERE session_token_hash = ?",
+                    SUBJECT, RandomToken.hashOf(token));
+            return token;
+        }
+    }
+
     @Nested
     @DisplayName("요청 거절")
     class Rejections {
@@ -270,6 +343,7 @@ class SignupCompletionTest {
             for (String raw : List.of(
                     "{\"password\":\"" + PASSWORD + "\",\"consents\":" + consents + "}",
                     "{\"username\":\"surfer\",\"consents\":" + consents + "}",
+                    "{\"username\":\"surfer\",\"password\":null,\"consents\":" + consents + "}",
                     "{\"username\":\"surfer\",\"password\":\"" + PASSWORD + "\"}",
                     "{\"username\":\"surfer\",\"password\":1234567890123,\"consents\":" + consents + "}",
                     "{\"username\":\"surfer\",\"nickname\":7,\"password\":\"" + PASSWORD + "\",\"consents\":" + consents + "}",
@@ -373,6 +447,7 @@ class SignupCompletionTest {
         jdbc.update("DELETE FROM member_refresh_tokens");
         jdbc.update("DELETE FROM member_sessions");
         jdbc.update("DELETE FROM password_credentials");
+        jdbc.update("DELETE FROM oauth_identities");
         jdbc.update("DELETE FROM account_consents");
         jdbc.update("DELETE FROM profiles");
         jdbc.update("DELETE FROM profile_username_reservations");
