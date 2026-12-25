@@ -11,7 +11,7 @@ import org.springframework.stereotype.Repository;
 
 /**
  * 내 계정 조회에 필요한 값을 한 번에 읽는다. 근거: plasurf-docs design/api/authentication.md "내 계정 조회"
- * JPA 대신 SQL로 읽는 이유: oauth_identities는 아직 엔티티가 없고, 값 네 개를 위해 엔티티 넷을 따로 불러올 필요가 없다.
+ * JPA 대신 SQL로 읽는 이유: 값 네 개를 위해 엔티티 넷을 따로 불러올 필요가 없다.
  */
 @Repository
 @RequiredArgsConstructor

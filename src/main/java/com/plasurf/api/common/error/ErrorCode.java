@@ -47,6 +47,8 @@ public enum ErrorCode {
     // 근거: design/api/authentication.md "가입 완료 조건", openapi member/signup.yaml completeSignup. 메시지는 문서에 없어 정했다.
     SIGNUP_EMAIL_VERIFICATION_REQUIRED(HttpStatus.CONFLICT, "이메일 확인이 필요합니다."),
     SIGNUP_CONSENTS_CHANGED(HttpStatus.CONFLICT, "필수 동의 문서가 바뀌었습니다. 다시 확인해 주세요."),
+    // 근거: design/api/authentication.md "가입 완료" (해당 공급자로 로그인하도록 안내한다). 메시지는 문서에 없어 정했다.
+    SIGNUP_SOCIAL_IDENTITY_IN_USE(HttpStatus.CONFLICT, "이미 연결된 소셜 계정입니다. 해당 소셜 로그인을 이용해 주세요."),
     // 근거: design/api/authentication.md "동의 문서 원문 조회"(일시 장애, 행은 있는데 원문이 없거나 content_hash와 다를 때). 메시지는 문서에 없어 정했다.
     CONSENT_DOCUMENT_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "문서를 불러올 수 없습니다. 잠시 후 다시 시도해 주세요."),
     // 회원 인증 오류. 근거: design/api/README.md "세션 오류와 재시도"(AUTHENTICATION_REQUIRED와 SESSION_UNAVAILABLE 조건은 plasurf-docs PR #4),

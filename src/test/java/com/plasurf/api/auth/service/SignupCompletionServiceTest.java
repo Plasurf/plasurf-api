@@ -1,6 +1,7 @@
 package com.plasurf.api.auth.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import com.plasurf.api.auth.dto.CreatedAccount;
@@ -9,6 +10,7 @@ import com.plasurf.api.common.error.ApiException;
 import com.plasurf.api.common.error.ErrorResponse.FieldError;
 import com.plasurf.api.common.token.RandomToken;
 import com.plasurf.api.support.ConsentDocumentFixtures;
+import com.plasurf.api.support.HeldLock;
 import com.plasurf.api.support.LogCheck;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.sql.Timestamp;
@@ -25,6 +27,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -45,20 +48,22 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * 이메일 가입 완료의 계정 생성과 확인 소비를 실제 DB로 확인한다. HTTP(쿠키, 출처, 응답 형식)는 엔드포인트를 연결할 때 확인한다.
+ * 가입 완료(이메일, 소셜)의 계정 생성과 확인 소비를 실제 DB로 확인한다. HTTP(쿠키, 출처, 응답 형식)는 엔드포인트를 연결할 때 확인한다.
  * 기준: plasurf-docs design/api/authentication.md "가입 완료", "가입 완료 조건", design/authentication.md "회원 가입과 동의",
  *       "비밀번호 설정과 재설정", design/api/README.md "비밀번호와 사용자명 오류", design/data-model.md accounts, profiles,
- *       account_consents, password_credentials, policies/product-policy.md "프로필 정보"(새 프로필은 공개, 닉네임 최대 20자)
+ *       account_consents, password_credentials, oauth_identities,
+ *       signup_sessions, policies/product-policy.md "프로필 정보"(새 프로필은 공개, 닉네임 최대 20자)
  */
 @SpringBootTest
 @Import({PostgresTestDatabase.class, SignupCompletionServiceTest.TestBeans.class})
 @ExtendWith(OutputCaptureExtension.class)
-@DisplayName("이메일 가입 완료 서비스")
+@DisplayName("가입 완료 서비스")
 class SignupCompletionServiceTest {
 
     static final Instant NOW = Instant.parse("2026-12-10T03:00:00Z");
     private static final String EMAIL = "surfer@example.com";
     private static final String PASSWORD = "correct horse battery";
+    private static final String SUBJECT = "kakao-subject-7f3a91";
     private static final Set<Key> CURRENT = Set.of(new Key("termsOfService", "2026-12-01"),
             new Key("privacy", "2026-11-01"), new Key("locationInformation", "2026-11-01"));
 
@@ -363,6 +368,181 @@ class SignupCompletionServiceTest {
         }
     }
 
+    /** 근거: design/api/authentication.md "가입 완료", "가입 완료 조건", design/authentication.md "회원 가입과 동의" */
+    @Nested
+    @DisplayName("소셜 가입")
+    class Social {
+
+        @Test
+        @DisplayName("비밀번호 없이 계정을 만들고 외부 식별자를 oauth_identities로 옮기며 세션의 공급자 두 칸을 비운다")
+        void completes(CapturedOutput output) {
+            String token = insertSocialSession(EMAIL, SUBJECT);
+            LogCheck logs = LogCheck.fromNow(output);
+
+            CreatedAccount created = service.complete(token, "surfer", null, null, CURRENT);
+
+            Map<String, Object> identity = jdbc.queryForMap("SELECT * FROM oauth_identities");
+            assertThat(identity).containsEntry("account_id", created.accountId()).containsEntry("provider", "kakao")
+                    .containsEntry("provider_subject", SUBJECT).containsEntry("linked_at", ts(NOW));
+            assertThat(count("password_credentials")).isZero();
+            assertThat(count("account_consents")).isEqualTo(3);
+            assertThat(count("member_sessions")).isEqualTo(1);
+            Map<String, Object> session = jdbc.queryForMap("SELECT * FROM signup_sessions");
+            assertThat(session).containsEntry("consumed_at", ts(NOW)).containsEntry("provider", null)
+                    .containsEntry("provider_subject", null);
+            assertThat(jdbc.queryForObject("SELECT consumed_at FROM email_verifications", Timestamp.class)).isEqualTo(ts(NOW));
+            logs.lacks("외부 식별자", SUBJECT).lacks("이메일", EMAIL);
+        }
+
+        @Test
+        @DisplayName("비밀번호가 빈 문자열이어도 값이 온 것이라 VALIDATION_FAILED이고, 입력 검사의 맨 앞이다")
+        void rejectsPassword() {
+            String token = insertSocialSession(EMAIL, SUBJECT);
+
+            for (String password : List.of(PASSWORD, "")) {
+                assertThat(assertRejected(() -> service.complete(token, "Admin", null, password, CURRENT), "VALIDATION_FAILED")
+                        .fieldErrors()).isNull();
+            }
+
+            assertUntouched(token);
+        }
+
+        @Test
+        @DisplayName("이메일 가입은 비밀번호가 없으면 다른 입력보다 먼저 VALIDATION_FAILED이고, 빈 문자열은 PASSWORD_INVALID다")
+        void emailRequiresPassword() {
+            String token = insertVerifiedSession(EMAIL);
+
+            assertThat(assertRejected(() -> service.complete(token, "Admin", null, null, CURRENT), "VALIDATION_FAILED")
+                    .fieldErrors()).isNull();
+            assertFieldError(() -> service.complete(token, "surfer", null, "", CURRENT), "PASSWORD_INVALID", "password", "TOO_SHORT");
+            assertThat(count("accounts")).isZero();
+        }
+
+        @Test
+        @DisplayName("이미 연결된 식별자면 SIGNUP_SOCIAL_IDENTITY_IN_USE이고 가입 세션, 확인 결과, 식별자가 그대로다")
+        void identityInUse(CapturedOutput output) {
+            UUID owner = linkToAnotherAccount("kakao", SUBJECT);
+            String token = insertSocialSession(EMAIL, SUBJECT);
+            LogCheck logs = LogCheck.fromNow(output);
+
+            assertRejected(() -> service.complete(token, "surfer", null, null, CURRENT), "SIGNUP_SOCIAL_IDENTITY_IN_USE");
+
+            assertThat(count("accounts")).isEqualTo(1);
+            assertThat(jdbc.queryForObject("SELECT account_id FROM oauth_identities", UUID.class)).isEqualTo(owner);
+            assertSocialSessionKept();
+            logs.lacks("외부 식별자", SUBJECT).lacks("이메일", EMAIL);
+        }
+
+        @Test
+        @DisplayName("같은 식별자 문자열이라도 공급자가 다르면 가입한다")
+        void sameSubjectOfOtherProvider() {
+            linkToAnotherAccount("google", SUBJECT);
+
+            service.complete(insertSocialSession(EMAIL, SUBJECT), "surfer", null, null, CURRENT);
+
+            assertThat(count("oauth_identities")).isEqualTo(2);
+        }
+
+        @Test
+        @DisplayName("식별자 충돌은 입력 형식 400 뒤, 확인 결과 409, 동의 503, 사용자명과 이메일 409보다 먼저다")
+        void conflictOrder() {
+            linkToAnotherAccount("kakao", SUBJECT);
+            String token = insertSocialSession(EMAIL, SUBJECT);
+            insertAccountWithProfile(EMAIL, "taken");
+            jdbc.update("UPDATE email_verifications SET verified_at = NULL");
+            owner.update("DELETE FROM consent_document_versions");
+
+            assertRejected(() -> service.complete(token, "surfer", null, PASSWORD, CURRENT), "VALIDATION_FAILED");
+            assertRejected(() -> service.complete(token, "Admin", null, null, CURRENT), "USERNAME_INVALID");
+            assertRejected(() -> service.complete(token, "surfer", "가".repeat(21), null, CURRENT), "VALIDATION_FAILED");
+            assertRejected(() -> service.complete(token, "taken", null, null, CURRENT), "SIGNUP_SOCIAL_IDENTITY_IN_USE");
+        }
+
+        @Test
+        @DisplayName("소셜 가입에도 이메일 확인이 필요하다")
+        void requiresEmailVerification() {
+            String token = insertSocialSession(EMAIL, SUBJECT);
+            jdbc.update("UPDATE email_verifications SET verified_at = NULL");
+
+            assertRejected(() -> service.complete(token, "surfer", null, null, CURRENT), "SIGNUP_EMAIL_VERIFICATION_REQUIRED");
+
+            assertSocialSessionKept();
+        }
+
+        /**
+         * 두 요청이 모두 사전 확인을 통과한 뒤를 만든다. 회원 세션 테이블을 잠가 먼저 온 요청을 커밋 직전에 세우면,
+         * 나중 요청은 앞 요청의 식별자를 보지 못하고 저장하다가 고유 인덱스에서 기다린다.
+         * 사용자명도 같게 두어, 식별자를 프로필보다 먼저 저장해야 식별자 충돌로 알린다는 것도 본다.
+         */
+        @Test
+        @DisplayName("같은 식별자로 동시에 완료하면 나중 요청은 고유 제약에서 기다렸다가 SIGNUP_SOCIAL_IDENTITY_IN_USE다")
+        void concurrentSameIdentity(CapturedOutput output) throws Exception {
+            String first = insertSocialSession("a@example.com", SUBJECT);
+            String second = insertSocialSession("b@example.com", SUBJECT);
+            LogCheck logs = LogCheck.fromNow(output);
+            ExecutorService pool = Executors.newFixedThreadPool(2);
+            try (HeldLock held = HeldLock.on("LOCK TABLE member_sessions IN EXCLUSIVE MODE")) {
+                Future<CreatedAccount> winner = pool.submit(() -> service.complete(first, "surfer", null, null, CURRENT));
+                held.awaitWaiters(1);
+                Future<CreatedAccount> loser = pool.submit(() -> service.complete(second, "surfer", null, null, CURRENT));
+                held.awaitWaiters(2);
+                held.rollback();
+
+                assertThat(winner.get(30, TimeUnit.SECONDS)).isNotNull();
+                assertThatThrownBy(() -> loser.get(30, TimeUnit.SECONDS)).cause()
+                        .isInstanceOfSatisfying(ApiException.class,
+                                e -> assertThat(e.code()).isEqualTo("SIGNUP_SOCIAL_IDENTITY_IN_USE"));
+            } finally {
+                pool.shutdownNow();
+            }
+
+            assertThat(count("accounts")).isEqualTo(1);
+            assertThat(count("profiles")).isEqualTo(1);
+            assertThat(count("oauth_identities")).isEqualTo(1);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM signup_sessions "
+                    + "WHERE consumed_at IS NULL AND provider_subject = ?", Integer.class, SUBJECT)).isEqualTo(1);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM email_verifications WHERE consumed_at IS NULL",
+                    Integer.class)).isEqualTo(1);
+            logs.lacks("외부 식별자", SUBJECT);
+        }
+
+        /** 마이그레이션이 이름을 정하지 않은 제약이라, 서비스가 기대하는 이름을 여기에 고정한다. */
+        @Test
+        @DisplayName("(provider, provider_subject) 고유 제약의 이름은 oauth_identities_provider_provider_subject_key다")
+        void constraintName() {
+            assertThat(owner.queryForObject("SELECT conname FROM pg_constraint WHERE conrelid = 'oauth_identities'::regclass "
+                    + "AND contype = 'u' AND pg_get_constraintdef(oid) = 'UNIQUE (provider, provider_subject)'", String.class))
+                    .isEqualTo("oauth_identities_provider_provider_subject_key");
+        }
+
+        private void assertUntouched(String token) {
+            assertThat(count("accounts")).isZero();
+            assertThat(count("oauth_identities")).isZero();
+            assertSocialSessionKept();
+        }
+
+        private void assertSocialSessionKept() {
+            assertThat(jdbc.queryForMap("SELECT * FROM signup_sessions")).containsEntry("consumed_at", null)
+                    .containsEntry("provider", "kakao").containsEntry("provider_subject", SUBJECT);
+            assertThat(jdbc.queryForObject("SELECT consumed_at FROM email_verifications", Timestamp.class)).isNull();
+        }
+
+        /** 다른 회원에게 연결된 외부 식별자. 값은 그 계정 ID다. */
+        private UUID linkToAnotherAccount(String provider, String subject) {
+            UUID accountId = insertAccountWithProfile(provider + "-owner@example.com", provider + "_owner");
+            jdbc.update("INSERT INTO oauth_identities (id, account_id, provider, provider_subject, linked_at) "
+                    + "VALUES (uuidv7(), ?, ?, ?, ?)", accountId, provider, subject, ts(NOW));
+            return accountId;
+        }
+
+        private String insertSocialSession(String email, String subject) {
+            String token = insertVerifiedSession(email);
+            jdbc.update("UPDATE signup_sessions SET provider = 'kakao', provider_subject = ? WHERE session_token_hash = ?",
+                    subject, RandomToken.hashOf(token));
+            return token;
+        }
+    }
+
     /** 두 요청을 동시에 보내 DB 잠금과 고유 인덱스가 계정을 하나로 막는지 본다. 근거: design/authentication.md "회원 가입과 동의" 2 */
     @Nested
     @DisplayName("동시 완료")
@@ -468,12 +648,13 @@ class SignupCompletionServiceTest {
         return token.value();
     }
 
-    private void insertAccountWithProfile(String email, String username) {
+    private UUID insertAccountWithProfile(String email, String username) {
         UUID accountId = UUID.randomUUID();
         jdbc.update("INSERT INTO accounts (id, email, email_verified_at, status, created_at, updated_at) VALUES (?, ?, ?, 'ACTIVE', ?, ?)",
                 accountId, email, ts(NOW), ts(NOW), ts(NOW));
         jdbc.update("INSERT INTO profiles (id, account_id, status, is_default, username, visibility, created_at, updated_at) "
                 + "VALUES (?, ?, 'ACTIVE', true, ?, 'PUBLIC', ?, ?)", UUID.randomUUID(), accountId, username, ts(NOW), ts(NOW));
+        return accountId;
     }
 
     private int count(String table) {
@@ -488,6 +669,7 @@ class SignupCompletionServiceTest {
         jdbc.update("DELETE FROM member_refresh_tokens");
         jdbc.update("DELETE FROM member_sessions");
         jdbc.update("DELETE FROM password_credentials");
+        jdbc.update("DELETE FROM oauth_identities");
         jdbc.update("DELETE FROM account_consents");
         jdbc.update("DELETE FROM profiles");
         jdbc.update("DELETE FROM profile_username_reservations");
