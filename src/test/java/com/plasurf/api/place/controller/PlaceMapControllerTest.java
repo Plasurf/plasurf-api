@@ -81,6 +81,31 @@ class PlaceMapControllerTest {
         assertThat(body.get("items").get(0).get("viewer").isNull()).isTrue();
     }
 
+    @Test
+    @DisplayName("이름의 %, _, 역슬래시는 글자 그대로 찾는다")
+    void namesMatchLiterally() throws Exception {
+        places.place("100% 커피");
+        places.place("100점 커피");
+        places.place("a_b");
+        places.place("axb");
+        places.place("back\\slash");
+
+        assertThat(names(null, AREA + "&q=0%25")).containsExactly("100% 커피");
+        assertThat(names(null, AREA + "&q=_")).containsExactly("a_b");
+        assertThat(names(null, AREA + "&q=%5C")).containsExactly("back\\slash");
+    }
+
+    @Test
+    @DisplayName("한 글자 검색어와 대소문자가 다른 검색어로 찾는다")
+    void oneLetterAndOtherCase() throws Exception {
+        places.place("성수 커피");
+        places.place("Bakery");
+
+        assertThat(names(null, AREA + "&q=%EC%BB%A4")).containsExactly("성수 커피");
+        assertThat(names(null, AREA + "&q=b")).containsExactly("Bakery");
+        assertThat(names(null, AREA + "&q=bAKERY")).containsExactly("Bakery");
+    }
+
     /** 위도 60도에서 경도 1도는 위도 1도의 절반 거리다. 보정하지 않으면 동쪽(0.3도)이 북쪽(0.2도)보다 멀다고 나온다. */
     @Test
     @DisplayName("중심에서 가까운 순이고 경도 간격을 보정한다. 중심을 생략하면 경계의 가운데, 거리가 같으면 ID 순이다")

@@ -58,7 +58,8 @@ public class PlaceSearchQuery {
     /** 이름과 카테고리 조건을 " AND ..."로 잇고 파라미터를 넣는다. 검색과 지도가 같은 방식으로 좁힌다. */
     static void appendConditions(StringBuilder where, Map<String, Object> params, PlaceSearchFilter filter) {
         if (filter.name() != null) {
-            where.append(" AND ").append(PlaceNameSql.NAME_MATCHES);
+            where.append(" AND ").append(PlaceNameSql.NAME_GRAMS_MATCH).append(" AND ").append(PlaceNameSql.NAME_MATCHES);
+            params.put("nameText", filter.name());
             params.put("name", PlaceNameSql.escapeLike(filter.name()));
         }
         if (filter.categoryCode() != null) {

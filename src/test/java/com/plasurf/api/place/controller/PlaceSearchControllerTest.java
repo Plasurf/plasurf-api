@@ -78,6 +78,17 @@ class PlaceSearchControllerTest {
         assertThat(names(null, "q=" + enc("\\"))).containsExactly("back\\slash");
     }
 
+    @Test
+    @DisplayName("한 글자 검색어와 대소문자가 다른 검색어로 찾는다")
+    void oneLetterAndOtherCase() throws Exception {
+        places.place("성수 커피");
+        places.place("Bakery");
+
+        assertThat(names(null, "q=" + enc("커"))).containsExactly("성수 커피");
+        assertThat(names(null, "q=b")).containsExactly("Bakery");
+        assertThat(names(null, "q=bAKERY")).containsExactly("Bakery");
+    }
+
     /**
      * 같은 이름 → 검색어로 시작 → 나머지. 묶음 안은 코드 포인트 순서라 대문자가 소문자보다 앞이다(DB 기본 정렬 규칙과 다르다).
      * 같은 이름 셋과 묶음이 바뀌는 자리를 모든 페이지 크기의 경계에 건다.

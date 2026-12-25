@@ -12,6 +12,13 @@ public final class PlaceNameSql {
      */
     public static final String NAME_MATCHES = "pl.name ILIKE '%' || :name || '%' ESCAPE '\\'";
 
+    /**
+     * 이름 조각 인덱스(idx_places_name_grams)로 후보를 좁힌다. 맞는지는 NAME_MATCHES가 정하므로 함께 쓴다.
+     * 파라미터 :nameText에는 escapeLike하지 않은 검색어를 넣는다. 조각은 글자 그대로 비교해서, escape한 값을 넣으면 %, _, 역슬래시가 든 검색이 빈 결과가 된다.
+     * 식은 plasurf-infra V16__add_places_search_indexes.sql의 인덱스 식과 같아야 한다. 다르면 인덱스를 쓰지 않는다.
+     */
+    static final String NAME_GRAMS_MATCH = "name_grams(pl.name) @> name_grams(:nameText)";
+
     private PlaceNameSql() {
     }
 
