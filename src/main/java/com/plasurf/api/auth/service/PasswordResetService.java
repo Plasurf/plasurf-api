@@ -20,7 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 이메일 링크로 회원 비밀번호를 설정한다: 링크 사전 확인과 새 비밀번호 설정. 링크 요청과 발송은 plasurf-infra#9 뒤에 만든다.
+ * 이메일 링크로 회원 비밀번호를 설정한다: 링크 사전 확인과 새 비밀번호 설정. 링크 요청과 발송은 PasswordResetRequestService다.
  * 근거: plasurf-docs design/api/authentication.md "회원 비밀번호 설정 링크 사전 확인", "새 비밀번호 설정",
  *       design/authentication.md "비밀번호 설정과 재설정"
  * 주의: 토큰과 비밀번호를 로그와 예외 메시지에 넣지 않는다(docs/code-guide.md "9. 로그").
