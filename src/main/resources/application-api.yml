@@ -10,6 +10,14 @@ plasurf:
   # 근거: plasurf-docs infrastructure/deployment.md "쿠키와 요청 출처 검증"
   allowed-origins: ${PLASURF_ALLOWED_ORIGINS:https://plasurf.com}
 
+  # 소셜 인증의 주소 둘. 스킴://호스트[:포트] 형식이고 틀리면 앱이 시작하지 않는다. 요청의 Host 헤더로 만들지 않는다.
+  # 근거: auth/service/OAuthAddresses
+  oauth:
+    # 결과 화면(/auth/oauth/result)이 있는 회원 웹 주소
+    web-base-url: ${PLASURF_WEB_BASE_URL:https://plasurf.com}
+    # 공급자가 돌려보낼 회원 API 주소. 콜백은 이 뒤의 /api/v1/auth/oauth/{provider}/callback이다.
+    callback-base-url: ${PLASURF_OAUTH_CALLBACK_BASE_URL:https://api.plasurf.com}
+
   # 이메일 인증 코드의 저장용 HMAC 키. 32바이트 이상. 기본값을 두지 않아 빠지면 시작할 때 실패한다.
   # 운영 값은 Secret Manager, 로컬 값은 .env(.env.example). 근거: auth/service/EmailCodeDigester
   email-code-hmac-key: ${PLASURF_EMAIL_CODE_HMAC_KEY}

@@ -44,6 +44,7 @@ docker compose run --rm migrate
 - 회원 API는 `http://127.0.0.1:8080/api/v1` 아래에 있다. 로컬 웹(`http://127.0.0.1:3000`)과 호스트를 `127.0.0.1`로 맞춘다.
 - 로컬 웹은 Chrome으로 연다. Safari 27.2(macOS 26.7)는 로컬 `http` 주소의 `Secure` 쿠키를 다음 요청에 보내지 않아 가입과 로그인 유지가 되지 않는다(2026-12-24 확인).
 - 웹이 부를 수 있는 출처는 `.env`의 `PLASURF_ALLOWED_ORIGINS`(쉼표로 여러 개)다. 줄을 지우면 운영 값 `https://plasurf.com`만 허용한다. 설정은 `application-api.yml`의 `plasurf.allowed-origins`.
+- 소셜 로그인이 결과를 보낼 웹 주소는 `PLASURF_WEB_BASE_URL`, 공급자가 돌아올 콜백 기준 주소는 `PLASURF_OAUTH_CALLBACK_BASE_URL`이다(스킴://호스트[:포트]). 실제 공급자 연동은 아직 없어 소셜 로그인 시작은 `503 OAUTH_START_UNAVAILABLE`이다.
 
 인증 코드 메일은 Mailpit으로 받는다. 앱을 띄우기 전에 켜고, 받은 메일은 `http://localhost:8025`에서 본다.
 

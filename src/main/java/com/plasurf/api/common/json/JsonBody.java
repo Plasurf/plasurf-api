@@ -49,6 +49,18 @@ public final class JsonBody {
     }
 
     /**
+     * 본문이 없어도 되는 API에서 쓴다. 본문이나 Content-Type이 있으면 JSON 형식이어야 한다(아니면 415).
+     *
+     * @return 본문이 비어 있으면 true
+     */
+    public static boolean absent(byte[] body, String contentType) throws HttpMediaTypeNotSupportedException {
+        if (contentType != null || (body != null && body.length > 0)) {
+            requireJson(contentType);
+        }
+        return body == null || body.length == 0;
+    }
+
+    /**
      * 본문 바이트를 앱의 JSON 설정 그대로 읽되, 소수는 BigDecimal로 읽는다.
      * 이유: double로 읽으면 4.5000000000000001이 4.5로 바뀌어 0.5 단위 검사를 통과했다(PR #66 2차 리뷰). 앱 전체 설정을 바꾸지 않으려고
      * 이 본문을 읽을 때만 켠다.

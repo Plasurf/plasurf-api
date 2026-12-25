@@ -51,6 +51,8 @@ public enum ErrorCode {
     SIGNUP_SOCIAL_IDENTITY_IN_USE(HttpStatus.CONFLICT, "이미 연결된 소셜 계정입니다. 해당 소셜 로그인을 이용해 주세요."),
     // 근거: design/api/authentication.md "동의 문서 원문 조회"(일시 장애, 행은 있는데 원문이 없거나 content_hash와 다를 때). 메시지는 문서에 없어 정했다.
     CONSENT_DOCUMENT_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "문서를 불러올 수 없습니다. 잠시 후 다시 시도해 주세요."),
+    // 근거: design/api/authentication.md "소셜 로그인 시작"(일시 장애). 메시지는 문서에 없어 정했다.
+    OAUTH_START_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "지금은 소셜 로그인을 시작할 수 없습니다. 잠시 후 다시 시도해 주세요."),
     // 회원 인증 오류. 근거: design/api/README.md "세션 오류와 재시도"(AUTHENTICATION_REQUIRED와 SESSION_UNAVAILABLE 조건은 plasurf-docs PR #4),
     // design/authentication.md "회원 세션과 갱신" 요청별 확인 표. 메시지는 문서에 없어 정했다. 웹은 code로 처리하므로 원인을 자세히 말하지 않는다.
     AUTHENTICATION_REQUIRED(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다."),
