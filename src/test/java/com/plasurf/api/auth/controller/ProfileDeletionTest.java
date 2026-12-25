@@ -74,7 +74,7 @@ class ProfileDeletionTest {
         CLEANED.put("notifications", "? IN (recipient_profile_id, actor_profile_id)");
     }
 
-    private static final List<String> KEPT = List.of("reports", "report_snapshots", "moderation_actions");
+    private static final List<String> KEPT = List.of("reports", "report_snapshots");
 
     @Value("${local.server.port}")
     int port;
@@ -136,7 +136,7 @@ class ProfileDeletionTest {
     class Deleted {
 
         @Test
-        @DisplayName("콘텐츠, 관계, 알림은 지운 프로필의 것만 모두 사라지고 신고와 노출 제한 기록은 남는다")
+        @DisplayName("콘텐츠, 관계, 알림은 지운 프로필의 것만 모두 사라지고, 신고는 그대로며 노출 제한 기록은 남고 지운 프로필의 것만 끝난다")
         void cleansOnlyTarget() throws Exception {
             fillAll();
             Map<String, List<String>> unrelated = new LinkedHashMap<>();
@@ -146,11 +146,34 @@ class ProfileDeletionTest {
                 assertThat(rows(table, belongs, target)).as("지울 행이 준비됐다: " + table).isNotEmpty();
             });
             Map<String, List<String>> kept = snapshot(KEPT);
+            List<UUID> ending = activeRestrictions(target);
+            List<String> otherRestrictions = restrictionsExcept(ending);
+            assertThat(ending).isNotEmpty();
 
             deleted(delete(target, challenge, CODE, null));
 
             CLEANED.keySet().forEach(table -> assertThat(rows(table, "true")).as(table).isEqualTo(unrelated.get(table)));
             assertThat(snapshot(KEPT)).isEqualTo(kept);
+            assertEndedOnly(ending, otherRestrictions);
+        }
+
+        @Test
+        @DisplayName("지운 프로필과 그 글, 대표 리뷰의 진행 중인 제한을 모두 끝내고, 남의 제한과 이미 끝난 제한은 그대로다")
+        void endsRestrictions() throws Exception {
+            fillAll();
+            for (UUID profile : List.of(target, me, other)) {
+                p.restrictPost(jdbc.queryForObject("SELECT id FROM posts WHERE author_profile_id = ?", UUID.class, profile), profile, null);
+                p.restrictReview(jdbc.queryForObject("SELECT review_id FROM profile_places WHERE profile_id = ?", UUID.class, profile), profile);
+            }
+            f.restrict(target, NOW.minus(Duration.ofDays(1)));
+            p.restrictPost(UUID.randomUUID(), target, NOW.minus(Duration.ofDays(1)));
+            List<UUID> ending = activeRestrictions(target);
+            List<String> others = restrictionsExcept(ending);
+            assertThat(ending).as("프로필, 게시글, 대표 리뷰").hasSize(3);
+
+            deleted(delete(target, challenge, CODE, null));
+
+            assertEndedOnly(ending, others);
         }
 
         @Test
@@ -356,12 +379,14 @@ class ProfileDeletionTest {
         fillAll();
         Map<String, List<String>> before = everything();
         List<String> codes = rows("email_verifications", "true");
+        List<String> restrictions = rows("moderation_actions", "true");
         owner.execute("ALTER TABLE media_deletion_jobs ADD CONSTRAINT test_failure CHECK (false) NOT VALID");
 
         assertThat(delete(target, challenge, CODE, null).statusCode()).isEqualTo(500);
 
         assertThat(everything()).isEqualTo(before);
         assertThat(rows("email_verifications", "true")).isEqualTo(codes);
+        assertThat(rows("moderation_actions", "true")).isEqualTo(restrictions);
         owner.execute("ALTER TABLE media_deletion_jobs DROP CONSTRAINT test_failure");
         deleted(delete(target, challenge, CODE, null));
     }
@@ -695,6 +720,31 @@ class ProfileDeletionTest {
             assertThat(everything()).isEqualTo(before);
         }
 
+        /** 관리자가 해제하는 중이면 제한 종료가 기다린다. 만료 확인이 제한 종료보다 앞이면 만료된 세션이나 코드의 삭제가 커밋된다. */
+        @ParameterizedTest(name = "{0}초 뒤 → {1}")
+        @CsvSource({"300, 401, SESSION_UNAVAILABLE", "600, 409, EMAIL_CHALLENGE_UNAVAILABLE"})
+        @DisplayName("제한 종료를 기다리는 동안 세션이나 코드가 만료되면 거절하고 모두 되돌려, 제한도 진행 중으로 남는다")
+        void expiresWhileEndingRestriction(int seconds, int status, String code) throws Exception {
+            fillAll();
+            if (status == 401) {
+                jdbc.update("UPDATE member_sessions SET idle_expires_at = ? WHERE id = ?", ts(NOW.plusSeconds(seconds)), session);
+            }
+            Map<String, List<String>> before = everything();
+            List<String> codes = rows("email_verifications", "true");
+            List<String> restrictions = rows("moderation_actions", "true");
+            Future<HttpResponse<String>> deletion;
+            try (HeldLock lock = HeldLock.on("SELECT 1 FROM moderation_actions WHERE target_id = ? FOR UPDATE", target)) {
+                deletion = pool.submit(() -> delete(target, challenge, CODE, null));
+                lock.awaitWaiters(1);
+                clock.set(NOW.plusSeconds(seconds));
+            }
+
+            f.assertError(deletion.get(), status, code);
+            assertThat(everything()).isEqualTo(before);
+            assertThat(rows("email_verifications", "true")).isEqualTo(codes);
+            assertThat(rows("moderation_actions", "true")).isEqualTo(restrictions);
+        }
+
         private String lockAccount() {
             return "SELECT id FROM accounts WHERE id = '" + account + "' FOR NO KEY UPDATE";
         }
@@ -766,6 +816,27 @@ class ProfileDeletionTest {
                         + "send_deadline_at, accepted_at, issued_at, expires_at) VALUES (?, 'PROFILE_DELETE', 'PROFILE', ?, 'a@example.com', ?, ?, 'ACCEPTED', ?, ?, ?, ?)",
                 id, profile, sessionId, digester.digest(new VerificationCode(CODE)), ts(NOW), ts(NOW), ts(NOW), ts(NOW.plus(Duration.ofMinutes(10))));
         return id;
+    }
+
+    // ---- 노출 제한 확인
+
+    private List<UUID> activeRestrictions(UUID profile) {
+        return jdbc.queryForList("SELECT id FROM moderation_actions WHERE subject_profile_id = ? AND ended_at IS NULL", UUID.class, profile);
+    }
+
+    private List<String> restrictionsExcept(List<UUID> ids) {
+        return rows("moderation_actions", "id <> ALL (string_to_array(?, ',')::uuid[])", joined(ids));
+    }
+
+    /** ids의 제한만 끝나 90일 보관되고, 나머지 행은 others 그대로인지 본다. */
+    private void assertEndedOnly(List<UUID> ids, List<String> others) {
+        assertThat(restrictionsExcept(ids)).isEqualTo(others);
+        assertThat(rows("moderation_actions", "id = ANY (string_to_array(?, ',')::uuid[]) AND retain_until = ended_at + interval '90 days'",
+                joined(ids))).hasSameSizeAs(ids);
+    }
+
+    private static String joined(List<UUID> ids) {
+        return String.join(",", ids.stream().map(UUID::toString).toList());
     }
 
     // ---- 요청과 DB 조회
