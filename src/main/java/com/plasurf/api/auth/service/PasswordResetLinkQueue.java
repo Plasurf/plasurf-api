@@ -13,13 +13,16 @@ import org.springframework.stereotype.Component;
 
 /**
  * 재설정 링크 요청을 응답 뒤에 처리하는 전용 스레드. 응답 시간으로 계정 존재가 드러나지 않게 요청 스레드에서는 실행하지 않는다.
- * 값은 모두 문서에 없어 정한 것이다.
+ * 근거: plasurf-docs design/authentication.md "비밀번호 재설정 요청 한도"(동시 2건, 대기 200건, 종료 대기 8초)
  */
 @Slf4j
 @Component
 public class PasswordResetLinkQueue {
 
-    /** DB 연결 10개 중 로그인이 최대 4개를 쥐어 여기서는 2개까지만 쓴다. 메일을 기다리는 동안에는 연결을 쥐지 않는다. */
+    /**
+     * 회원 API의 DB 연결은 인스턴스당 6개이고 로그인이 절반을 쓸 수 있다(plasurf-docs infrastructure/postgresql.md "연결 풀과 예산").
+     * 그래서 2개까지만 쓴다. 연결은 짧은 트랜잭션에서만 쥐고 메일을 기다리는 동안에는 쥐지 않는다.
+     */
     static final int THREADS = 2;
     static final int CAPACITY = 200;
     /** Cloud Run은 종료 신호 10초 뒤 강제 종료한다. 버린 작업은 회원이 다시 요청하면 된다. */

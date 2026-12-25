@@ -63,14 +63,19 @@ class PasswordResetLinkIssuer {
         }
     }
 
-    /** 발송 대상이 아니면 null */
+    /**
+     * 시각은 계정 행 잠금을 얻은 뒤에 읽는다. 먼저 읽으면 기다리는 동안 복구 마감이 지난 계정에 쓸 수 없는 링크를 보낸다.
+     *
+     * @return 발송 대상이 아니면 null
+     */
     private EmailVerification register(String email, byte[] secret) {
+        Account account = accountRepository.findByEmailForKeyShare(email).orElse(null);
         Instant now = clock.instant();
-        return accountRepository.findByEmailForKeyShare(email)
-                .filter(account -> account.acceptsPasswordResetAt(now))
-                .map(account -> emailVerificationRepository.save(EmailVerification.pendingForPasswordReset(
-                        account.getId(), email, digester.digestLinkSecret(secret), now.plus(delivery.timeout()))))
-                .orElse(null);
+        if (account == null || !account.acceptsPasswordResetAt(now)) {
+            return null;
+        }
+        return emailVerificationRepository.save(EmailVerification.pendingForPasswordReset(
+                account.getId(), email, digester.digestLinkSecret(secret), now.plus(delivery.timeout())));
     }
 
     /** 발송하는 동안 마감이 지났거나 상태, 등록 이메일이 바뀔 수 있어 계정을 잠그고 다시 본다. */

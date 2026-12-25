@@ -296,6 +296,22 @@ class PasswordResetRequestTest {
     }
 
     @Test
+    @DisplayName("발송 대상 확인은 계정 잠금을 얻은 뒤의 시각으로 마감을 본다. 기다리는 동안 마감이 지나면 메일을 보내지 않는다")
+    void registrationReadsClockAfterAccountLock() throws Exception {
+        scheduleWithdrawal(NOW.plusSeconds(60));
+
+        try (HeldLock lock = HeldLock.on("SELECT id FROM accounts WHERE id = ? FOR UPDATE", account)) {
+            request(email);
+            lock.awaitWaiters(1);
+            clock.set(NOW.plusSeconds(60));
+        }
+        await(queue::isIdle);
+
+        assertThat(sender.sent).isEmpty();
+        assertThat(count("SELECT count(*) FROM email_verifications")).isZero();
+    }
+
+    @Test
     @DisplayName("활성화는 계정 잠금을 기다리고, 잠금을 얻은 뒤의 시각으로 마감을 본다")
     void activationWaitsForAccountLock() throws Exception {
         scheduleWithdrawal(NOW.plusSeconds(60));
