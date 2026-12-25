@@ -72,6 +72,9 @@ public class PostgresTestDatabase {
         PostgreSQLContainer container = new PostgreSQLContainer(IMAGE)
                 .withDatabaseName("plasurf")
                 .withUsername("postgres")
+                // Spring 테스트 컨텍스트마다 연결 풀(5개)이 남는다. 기본 한도 100은 컨텍스트 20개에서 다 찼다(2026-12-25, 소셜 로그인 테스트를
+                // 더하자 뒤 테스트 601건이 "remaining connection slots are reserved"로 실패). fsync=off는 컨테이너의 기본 명령을 그대로 둔 것이다.
+                .withCommand("postgres", "-c", "fsync=off", "-c", "max_connections=200")
                 .withEnv("PLASURF_MIGRATE_PASSWORD", MIGRATE_PASSWORD)
                 .withEnv("PLASURF_MEMBER_PASSWORD", MEMBER_PASSWORD)
                 .withCopyFileToContainer(

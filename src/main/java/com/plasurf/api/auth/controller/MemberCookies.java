@@ -4,7 +4,7 @@ import com.plasurf.api.common.web.ApiPaths;
 import java.time.Duration;
 import org.springframework.http.ResponseCookie;
 
-/** 가입 쿠키, 회원 갱신 쿠키, 탈퇴 복구 쿠키를 같은 보안 속성으로 만든다. 가입 완료와 토큰 갱신이 같은 갱신 쿠키를 내보내서 한곳에 둔다. */
+/** 가입 쿠키, 회원 갱신 쿠키, OAuth 확인용 쿠키, 탈퇴 복구 쿠키를 같은 보안 속성으로 만든다. 가입 완료와 토큰 갱신이 같은 갱신 쿠키를 내보내서 한곳에 둔다. */
 final class MemberCookies {
 
     /** 회원 갱신 쿠키 이름. 문서상 제안값이다(design/api/README.md "기본 주소와 인증"). */
@@ -13,6 +13,9 @@ final class MemberCookies {
     /** 탈퇴 복구 쿠키 이름과 경로. 근거: design/authentication.md "탈퇴 복구 인증", infrastructure/deployment.md "쿠키와 요청 출처 검증" */
     static final String RECOVERY_NAME = "plasurf_withdrawal_recovery";
     static final String RECOVERY_PATH = ApiPaths.V1 + "/auth/withdrawal-recovery";
+
+    /** 소셜 인증을 시작한 브라우저를 확인하는 쿠키. 브라우저에 하나만 있다. 근거: design/authentication.md "소셜 로그인과 연동" 1 */
+    static final String OAUTH_NAME = "plasurf_oauth";
 
     private MemberCookies() {
     }
