@@ -151,6 +151,13 @@ public final class SocialFixture {
                 endedAt == null ? null : ts(endedAt), endedAt == null ? null : ts(endedAt.plus(Duration.ofDays(90))));
     }
 
+    /** 대상의 노출 제한 상태. 종료 시각 뒤 90일인 보관 기한까지 있어야 ENDED다. */
+    public List<String> restrictionStates(UUID targetId) {
+        return jdbc.queryForList("SELECT CASE WHEN ended_at IS NULL AND retain_until IS NULL THEN 'ACTIVE' "
+                + "WHEN retain_until = ended_at + interval '90 days' THEN 'ENDED' ELSE 'BROKEN' END "
+                + "FROM moderation_actions WHERE target_id = ?", String.class, targetId);
+    }
+
     public UUID media(UUID ownerProfile) {
         UUID id = UUID.randomUUID();
         owner.update("INSERT INTO media (id, owner_profile_id, storage_key, content_type, size_bytes, status, upload_expires_at, created_at, updated_at) "

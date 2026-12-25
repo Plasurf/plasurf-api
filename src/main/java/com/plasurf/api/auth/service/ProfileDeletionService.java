@@ -12,6 +12,7 @@ import com.plasurf.api.media.repository.MediaAttachmentRepository;
 import com.plasurf.api.post.repository.PostWriteRepository;
 import com.plasurf.api.profile.entity.DefaultCandidate;
 import com.plasurf.api.profile.entity.DeletableProfile;
+import com.plasurf.api.profile.repository.DeletedTargetRestrictionRepository;
 import com.plasurf.api.profile.service.ProfileRemovalService;
 import com.plasurf.api.record.repository.PlaceRecordRepository;
 import com.plasurf.api.social.service.RelationshipRemovalService;
@@ -30,8 +31,10 @@ import org.springframework.transaction.support.TransactionTemplate;
  *
  * 근거: plasurf-docs design/api/profiles.md "프로필 삭제", design/data-lifecycle.md "프로필 삭제"
  * 잠금 순서(design/data-model.md media): 계정 → 세션 → 대상과 새 기본 프로필(ID 오름차순) → 코드 → 팔로우 요청(ID 오름차순) →
- *   대상 프로필(FOR UPDATE로 올림) → 소유 이미지(ID 오름차순). 올리는 이유와 위치는 ProfileRemovalService.holdOffRecords에 있다.
- * 신고, 신고 스냅샷, 노출 제한 기록은 남긴다.
+ *   대상 프로필(FOR UPDATE로 올림) → 소유 이미지(ID 오름차순) → 노출 제한 행. 올리는 이유와 위치는 ProfileRemovalService.holdOffRecords에 있다.
+ * 주의: 관리자의 제한 해제는 제한 행 → 프로필 행(FK) 순서라 겹치면 교착될 수 있고, 취소된 쪽은 전부 롤백된다.
+ *   회원 계정은 제한 행을 미리 잠글 권한이 없다.
+ * 신고, 신고 스냅샷은 남긴다. 노출 제한은 기록을 남기고 지운 프로필, 게시글, 대표 리뷰의 것을 종료한다.
  */
 @Service
 @RequiredArgsConstructor
@@ -45,6 +48,7 @@ public class ProfileDeletionService {
     private final PostWriteRepository postWriteRepository;
     private final PlaceRecordRepository placeRecordRepository;
     private final MediaAttachmentRepository mediaAttachmentRepository;
+    private final DeletedTargetRestrictionRepository restrictionRepository;
     private final TransactionTemplate transaction;
     private final Clock clock;
 
@@ -86,8 +90,12 @@ public class ProfileDeletionService {
         postWriteRepository.deleteAllOf(profileId);
         placeRecordRepository.deleteAllOf(profileId);
         mediaAttachmentRepository.lockReadyOf(profileId);
+        // 순서 주의: 제한 종료 함수는 프로필이 DELETED가 된 뒤에만 부를 수 있고, 관리자의 해제를 기다릴 수 있다.
+        // 그래서 프로필 삭제와 제한 종료를 마지막 만료 확인 앞에 둔다. 만료됐으면 둘 다 롤백된다.
+        profileRemovalService.delete(profile, clock.instant());
+        restrictionRepository.endAllOf(profileId);
         // 위에서 다른 요청을 기다리는 동안 세션이나 코드가 만료됐을 수 있어 다시 본다. 만료됐으면 위에서 지운 것도 롤백된다.
-        // 기다릴 수 있는 문장은 모두 이 앞에 둔다. 저장할 시각도 이 값이다.
+        // 기다릴 수 있는 문장은 모두 이 앞에 둔다. 코드와 이미지에 저장할 시각도 이 값이다.
         Instant now = clock.instant();
         memberSessionGuard.requireUsable(session, now);
         if (!verification.isAwaitingVerificationAt(now)) {
@@ -96,9 +104,7 @@ public class ProfileDeletionService {
 
         verification.markVerified(now);
         verification.consume(now);
-        profileRemovalService.delete(profile, now);
         mediaAttachmentRepository.markAllDeletingOf(profileId, now);
-        // TODO(#73): 지운 프로필, 게시글, 대표 리뷰의 진행 중인 노출 제한을 같은 트랜잭션에서 종료한다(REVIEW.md E-04).
         return Optional.empty();
     }
 }
