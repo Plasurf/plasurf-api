@@ -31,7 +31,9 @@ import tools.jackson.databind.json.JsonMapper;
  * 소셜 로그인 API 테스트의 공통 설정과 HTTP 도우미. 설정을 한곳에 두어 테스트 클래스가 Spring 컨텍스트 하나를 같이 쓴다.
  * 연결을 얻지 못하는 경우를 만들 때 30초를 기다리지 않게 대기 시간을 줄인다. 실행 중에 바꾸면 Hikari가 30초 뒤에야 반영한다.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "spring.datasource.hikari.connection-timeout=2000")
+// 셸에 앱 키 환경 변수가 있어도 실제 공급자 빈이 가짜와 겹치지 않게 비운다.
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {"spring.datasource.hikari.connection-timeout=2000",
+        "plasurf.oauth.google.client-id=", "plasurf.oauth.kakao.client-id="})
 @Import({PostgresTestDatabase.class, FixedTestClock.class, FakeOAuthProviders.class})
 @ExtendWith(OutputCaptureExtension.class)
 public abstract class OAuthApiTest {
