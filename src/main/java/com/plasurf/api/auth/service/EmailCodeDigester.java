@@ -42,7 +42,12 @@ public class EmailCodeDigester {
 
     /** 비밀 부분만 넣는다. 행 ID는 행을 찾는 데 쓰고 검증값에는 넣지 않는다. */
     public byte[] digest(LinkToken token) {
-        return hmac(token.secret());
+        return digestLinkSecret(token.secret());
+    }
+
+    /** 발급할 때는 행 ID가 생기기 전이라 비밀만 받는다. */
+    public byte[] digestLinkSecret(byte[] secret) {
+        return hmac(secret);
     }
 
     private byte[] hmac(byte[] input) {

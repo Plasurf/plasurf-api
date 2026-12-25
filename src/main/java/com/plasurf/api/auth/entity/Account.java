@@ -71,6 +71,11 @@ public class Account {
         return isActive() || isRecoverableAt(now);
     }
 
+    /** 탈퇴 예약 계정에 주는 것은 복구 마감을 넘겨 살아 있지 않는다. */
+    public Instant capAtRecoveryDeadline(Instant expiresAt) {
+        return purgeAfter != null && purgeAfter.isBefore(expiresAt) ? purgeAfter : expiresAt;
+    }
+
     /**
      * 탈퇴를 철회할 수 있는 계정인가: 탈퇴 예약 중이고 복구 마감 전. 마감 정각부터는 아니다.
      * 근거: design/authentication.md "탈퇴 복구 인증" 1 (WITHDRAWAL_PENDING이며 현재 시각이 purge_after보다 이르면)
