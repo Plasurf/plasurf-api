@@ -191,9 +191,10 @@ public final class PlaceFixture {
     /** @param unattachedExpiresAt 미첨부 정리 기준 시각. 이미 연결된 적이 있으면 null */
     public UUID media(UUID ownerProfile, String status, Instant unattachedExpiresAt) {
         UUID id = UUID.randomUUID();
-        owner.update("INSERT INTO media (id, owner_profile_id, storage_key, content_type, size_bytes, status, upload_expires_at, "
-                        + "unattached_expires_at, created_at, updated_at) VALUES (?, ?, ?, 'image/webp', 1024, ?, ?, ?, ?, ?)",
-                id, ownerProfile, "media/" + id, status, ts(NOW), unattachedExpiresAt == null ? null : ts(unattachedExpiresAt), ts(NOW), ts(NOW));
+        owner.update("INSERT INTO media (id, owner_profile_id, storage_key, content_type, size_bytes, status, error_code, upload_expires_at, "
+                        + "unattached_expires_at, created_at, updated_at) VALUES (?, ?, ?, 'image/webp', 1024, ?, ?, ?, ?, ?, ?)",
+                id, ownerProfile, "media/" + id, status, status.equals("FAILED") ? "PROCESSING_FAILED" : null, ts(NOW),
+                unattachedExpiresAt == null ? null : ts(unattachedExpiresAt), ts(NOW), ts(NOW));
         return id;
     }
 
