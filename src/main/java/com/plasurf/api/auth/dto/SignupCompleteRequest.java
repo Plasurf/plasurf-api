@@ -11,13 +11,14 @@ import tools.jackson.databind.annotation.JsonDeserialize;
 
 /**
  * 근거: plasurf-docs design/api/openapi/member/signup.yaml SignupCompleteRequest
- * password는 계약에서 선택(소셜 가입은 없음)이지만 이메일 가입만 만들어서 필수로 받는다. 소셜 가입을 만들 때 가입 방식별로 확인한다.
+ * password는 선택이다. 이메일 가입에는 있어야 하고 소셜 가입에는 없어야 하는데, 가입 방식은 세션을 읽어야 알 수 있어
+ * SignupCompletionService가 확인한다. JSON null은 값이 없는 것과 같다.
  * 문자열이 아닌 값(숫자 등)은 StringTokenOnly가 400 VALIDATION_FAILED로 막는다.
  */
 public record SignupCompleteRequest(
         @NotNull @JsonDeserialize(using = StringTokenOnly.class) String username,
         @JsonDeserialize(using = StringTokenOnly.class) String nickname,
-        @NotNull @JsonDeserialize(using = StringTokenOnly.class) String password,
+        @JsonDeserialize(using = StringTokenOnly.class) String password,
         @NotNull List<@NotNull @Valid Consent> consents) {
 
     public record Consent(
