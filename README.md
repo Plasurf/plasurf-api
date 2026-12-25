@@ -184,7 +184,6 @@ dev로 가는 PR은 코드래빗이 리뷰한다. 설정은 [.coderabbit.yaml](.
 
 ## 아직 없는 것
 
-- `login_throttles` 행 수준 보안과 영구 삭제 대상의 제한 종료 함수: plasurf-infra에 아직 없어서 로컬 계정도 흉내 내지 않는다.
 - 인증(Spring Security): 인증 작업을 시작할 때 추가한다.
 
 ## 문서
