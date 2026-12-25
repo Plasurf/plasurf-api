@@ -7,6 +7,7 @@ import jakarta.persistence.Table;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Objects;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -45,11 +46,11 @@ public class SignupSession {
     private Instant expiresAt;
 
     /** 소셜 가입이면 공급자 이름. 스키마 CHECK: provider_subject와 함께 있거나 함께 NULL이다. */
-    @Column(insertable = false)
+    @Column
     private String provider;
 
     /** 소셜 가입이면 공급자가 발급한 사용자 식별자 */
-    @Column(insertable = false)
+    @Column
     private String providerSubject;
 
     @Column(insertable = false)
@@ -67,6 +68,17 @@ public class SignupSession {
      */
     public static SignupSession start(byte[] sessionTokenHash, Instant now) {
         return new SignupSession(sessionTokenHash, now.truncatedTo(ChronoUnit.MICROS));
+    }
+
+    /**
+     * 연결된 계정이 없는 소셜 인증의 가입 세션. 근거: design/authentication.md "소셜 로그인과 연동"
+     * 확인한 외부 식별자만 담는다. 공급자의 이메일은 담지 않는다.
+     */
+    public static SignupSession startSocial(byte[] sessionTokenHash, String provider, String providerSubject, Instant now) {
+        SignupSession session = start(sessionTokenHash, now);
+        session.provider = Objects.requireNonNull(provider);
+        session.providerSubject = Objects.requireNonNull(providerSubject);
+        return session;
     }
 
     /**
