@@ -1,6 +1,8 @@
 package com.plasurf.api.auth.service;
 
+import com.plasurf.api.auth.entity.Account;
 import com.plasurf.api.auth.entity.MemberSession;
+import com.plasurf.api.auth.repository.AccountRepository;
 import com.plasurf.api.auth.repository.MemberSessionRepository;
 import com.plasurf.api.common.error.ApiException;
 import com.plasurf.api.common.error.ErrorCode;
@@ -9,6 +11,8 @@ import com.plasurf.api.common.web.MemberPrincipal;
 import com.plasurf.api.common.web.MemberPrincipalResolver;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -24,6 +28,7 @@ class MemberSessionGuard {
     private final MemberLocks memberLocks;
     private final MemberPrincipalResolver memberPrincipalResolver;
     private final MemberSessionRepository memberSessionRepository;
+    private final AccountRepository accountRepository;
     private final Clock clock;
 
     /**
@@ -44,6 +49,29 @@ class MemberSessionGuard {
     LockedSession lockAgainstLogin(MemberPrincipal member) {
         memberLocks.lockAccountAgainstLogin(member.accountId());
         return lockSession(member);
+    }
+
+    /**
+     * Access JWT가 없는 요청(소셜 연결 콜백)이 세션 ID로 거는 잠금. 순서와 세기는 lock과 같다.
+     * 여기서는 확인하지 않는다. 부르는 쪽이 기다릴 수 있는 문장을 모두 마친 뒤 isStillUsable로 확인한다.
+     *
+     * @return 세션이 없으면 빈 값
+     */
+    Optional<MemberSession> lockById(UUID sessionId) {
+        return memberSessionRepository.findAccountId(sessionId).flatMap(accountId -> {
+            memberLocks.lockAccount(accountId);
+            return memberSessionRepository.findByIdForUpdate(sessionId);
+        });
+    }
+
+    /**
+     * lockById로 잠근 세션과 그 계정을 지금 쓸 수 있는가. 시각은 여기서 새로 읽는다.
+     * auth_version은 비교할 토큰이 없어 보지 않는다. 올리는 쓰기(AccountAccessRevoker)는 세션을 함께 폐기해 세션 확인에 걸린다.
+     * 토큰 프로필도 없다. 연결은 특정 프로필의 요청이 아니다.
+     */
+    boolean isStillUsable(MemberSession session) {
+        return accountRepository.findById(session.getAccountId()).filter(Account::isActive).isPresent()
+                && session.isUsableAt(clock.instant());
     }
 
     private LockedSession lockSession(MemberPrincipal member) {

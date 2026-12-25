@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Optional;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -22,10 +23,11 @@ public class MemberOAuthRequestRepository {
     /**
      * 콜백이 소비한 인증 시도.
      *
+     * @param memberSessionId 연결을 시작한 회원 세션. 로그인용이면 null
      * @param pkceVerifier 쓰지 않는 공급자면 null
      * @param nonceHash 쓰지 않는 공급자면 null
      */
-    public record Consumed(OAuthPurpose purpose, String returnPath, String pkceVerifier, byte[] nonceHash) {
+    public record Consumed(OAuthPurpose purpose, UUID memberSessionId, String returnPath, String pkceVerifier, byte[] nonceHash) {
 
         @Override
         public String toString() {
@@ -33,16 +35,19 @@ public class MemberOAuthRequestRepository {
         }
     }
 
-    /** 로그인용 시도를 넣는다. 세션 ID는 비운다(스키마 CHECK). */
-    public void insertSignIn(byte[] stateHash, String provider, byte[] browserBindingHash, String returnPath, String pkceVerifier,
-            byte[] nonceHash, Instant now, Instant expiresAt) {
+    /** 시도를 넣는다. 세션 ID는 연결용에만 있고 로그인용은 null이다(스키마 CHECK). */
+    public void insert(byte[] stateHash, String provider, OAuthPurpose purpose, UUID memberSessionId, byte[] browserBindingHash,
+            String returnPath, String pkceVerifier, byte[] nonceHash, Instant now, Instant expiresAt) {
         jdbc.sql("""
-                        INSERT INTO member_oauth_requests (id, state_hash, provider, purpose, browser_binding_hash, return_path,
-                            pkce_verifier, oidc_nonce_hash, created_at, expires_at)
-                        VALUES (uuidv7(), :stateHash, :provider, 'SIGN_IN', :binding, :returnPath, :verifier, :nonceHash, :now, :expiresAt)
+                        INSERT INTO member_oauth_requests (id, state_hash, provider, purpose, member_session_id, browser_binding_hash,
+                            return_path, pkce_verifier, oidc_nonce_hash, created_at, expires_at)
+                        VALUES (uuidv7(), :stateHash, :provider, :purpose, :sessionId, :binding, :returnPath, :verifier, :nonceHash,
+                            :now, :expiresAt)
                         """)
                 .param("stateHash", stateHash)
                 .param("provider", provider)
+                .param("purpose", purpose.name())
+                .param("sessionId", memberSessionId)
                 .param("binding", browserBindingHash)
                 .param("returnPath", returnPath)
                 .param("verifier", pkceVerifier)
@@ -61,13 +66,14 @@ public class MemberOAuthRequestRepository {
         return jdbc.sql("""
                         DELETE FROM member_oauth_requests
                         WHERE state_hash = :stateHash AND provider = :provider AND browser_binding_hash = :binding AND expires_at > :now
-                        RETURNING purpose, return_path, pkce_verifier, oidc_nonce_hash
+                        RETURNING purpose, member_session_id, return_path, pkce_verifier, oidc_nonce_hash
                         """)
                 .param("stateHash", stateHash)
                 .param("provider", provider)
                 .param("binding", browserBindingHash)
                 .param("now", utc(now))
-                .query((rs, row) -> new Consumed(OAuthPurpose.valueOf(rs.getString("purpose")), rs.getString("return_path"),
+                .query((rs, row) -> new Consumed(OAuthPurpose.valueOf(rs.getString("purpose")),
+                        rs.getObject("member_session_id", UUID.class), rs.getString("return_path"),
                         rs.getString("pkce_verifier"), rs.getBytes("oidc_nonce_hash")))
                 .optional();
     }

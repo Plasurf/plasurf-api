@@ -273,20 +273,6 @@ class OAuthCallbackTest extends OAuthApiTest {
             assertThat(exchange.nonceHash()).isEqualTo((byte[]) row.get("oidc_nonce_hash"));
         }
 
-        @Test
-        @DisplayName("LINK 시도는 로그인으로 처리하지 않는다")
-        void linkIsNotSignIn() throws Exception {
-            insertLinkedMember("ACTIVE", null);
-            assertResult(callback("kakao", begin("kakao", null), "code=c1"), "kakao", "signedIn");
-            Attempt attempt = begin("kakao", null);
-            jdbc.update("UPDATE member_oauth_requests SET purpose = 'LINK', member_session_id = (SELECT id FROM member_sessions)");
-
-            assertStopped(callback("kakao", attempt, "code=c1"), "failed");
-
-            assertThat(count("member_sessions")).isEqualTo(1);
-            assertThat(kakao.exchanges).hasSize(1);
-        }
-
         @ParameterizedTest
         @ValueSource(strings = {"oauth_identities", "member_sessions"})
         @DisplayName("식별자를 확인한 뒤의 DB 오류는 failed다")
