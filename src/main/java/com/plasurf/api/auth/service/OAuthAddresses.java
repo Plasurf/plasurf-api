@@ -1,5 +1,6 @@
 package com.plasurf.api.auth.service;
 
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
@@ -19,7 +20,7 @@ public record OAuthAddresses(
         @DefaultValue("https://plasurf.com") String webBaseUrl,
         @DefaultValue("https://api.plasurf.com") String callbackBaseUrl) {
 
-    private static final Pattern BASE = Pattern.compile("https?://[a-z0-9.-]+(:\\d{1,5})?");
+    private static final Pattern BASE = Pattern.compile("https?://[a-z0-9.-]+(?::(\\d{1,5}))?");
 
     public OAuthAddresses {
         require("plasurf.oauth.web-base-url", webBaseUrl);
@@ -27,8 +28,13 @@ public record OAuthAddresses(
     }
 
     private static void require(String name, String value) {
-        if (value == null || !BASE.matcher(value).matches()) {
+        Matcher matcher = BASE.matcher(value == null ? "" : value);
+        if (!matcher.matches() || !isPort(matcher.group(1))) {
             throw new IllegalArgumentException(name + "은 스킴://호스트[:포트] 형식이어야 한다");
         }
+    }
+
+    private static boolean isPort(String port) {
+        return port == null || (Integer.parseInt(port) >= 1 && Integer.parseInt(port) <= 65535);
     }
 }
