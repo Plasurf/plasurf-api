@@ -145,6 +145,18 @@ class ReportControllerTest {
         return review;
     }
 
+    /** owner의 사진이 붙은 대상을 버전 3으로 만든다. */
+    private UUID photoTarget(Type type) {
+        UUID photo = p.media(owner);
+        UUID target = type == Type.REVIEW ? review("PUBLIC", null, "리뷰", List.of(photo)) : target(type);
+        if (type == Type.PROFILE) {
+            p.profilePhoto(owner, photo);
+        } else if (type == Type.POST) {
+            jdbc.update("INSERT INTO post_photos (post_id, media_id, position) VALUES (?, ?, 1)", target, photo);
+        }
+        return target;
+    }
+
     // ---- 요청과 DB 조회
 
     private HttpResponse<String> send(String method, String path, UUID profile, String body) throws Exception {
@@ -307,14 +319,23 @@ class ReportControllerTest {
 
         @ParameterizedTest
         @EnumSource(Type.class)
-        @DisplayName("접수해도 대상, 노출 제한, 알림은 바뀌지 않고, 자기 콘텐츠도 신고할 수 있다")
+        @DisplayName("접수해도 대상, 노출 제한, 알림은 바뀌지 않는다")
         void leavesTargetAlone(Type type) throws Exception {
             UUID target = target(type);
             List<String> before = targets();
 
-            expect(report(owner, type, target, "3"), 201);
+            expect(report(reporter, type, target, "3"), 201);
 
             assertThat(targets()).isEqualTo(before);
+        }
+
+        @ParameterizedTest
+        @EnumSource(Type.class)
+        @DisplayName("같은 계정의 다른 프로필은 그 프로필과 그 프로필이 쓴 글, 리뷰를 신고할 수 있다")
+        void acceptsSiblingProfile(Type type) throws Exception {
+            UUID sibling = f.profile(accountOf(owner), "PUBLIC");
+
+            expect(report(sibling, type, target(type), "3"), 201);
         }
 
         private List<String> targets() {
@@ -373,6 +394,7 @@ class ReportControllerTest {
         @DisplayName("본문 형식이나 값이 틀리면 400이다")
         void rejectsInvalidBody(String body) throws Exception {
             f.assertError(send("POST", "/reports", reporter, body.replace("ID", owner.toString())), 400, "VALIDATION_FAILED");
+            f.assertError(send("POST", "/reports", owner, body.replace("ID", owner.toString())), 400, "VALIDATION_FAILED");
             nothingSaved();
         }
 
@@ -388,6 +410,33 @@ class ReportControllerTest {
         @DisplayName("없는 대상은 404다")
         void rejectsMissing(Type type) throws Exception {
             f.assertError(report(reporter, type, UUID.randomUUID(), "1"), 404, "NOT_FOUND");
+        }
+
+        /** 기준: plasurf-docs design/api/social.md "신고 접수"(자기 신고) */
+        @ParameterizedTest
+        @EnumSource(Type.class)
+        @DisplayName("자기 프로필과 자기가 쓴 글, 리뷰는 버전이 틀리거나 사진이 붙어 있어도 403이고 아무것도 저장하지 않는다")
+        void rejectsOwnContent(Type type) throws Exception {
+            UUID target = target(type);
+
+            f.assertError(report(owner, type, target, "3"), 403, "FORBIDDEN");
+            f.assertError(report(owner, type, target, "2"), 403, "FORBIDDEN");
+            // 같은 장소에는 기록을 하나 더 만들 수 없다.
+            place = p.place("사진 장소");
+            f.assertError(report(owner, type, photoTarget(type), "3"), 403, "FORBIDDEN");
+            nothingSaved();
+        }
+
+        /** 프로필은 뺀다. 토큰의 프로필이 삭제되면 409가 먼저다(requiresMember). */
+        @ParameterizedTest
+        @CsvSource({"POST", "REVIEW"})
+        @DisplayName("삭제한 자기 글과 리뷰는 403이 아니라 404다")
+        void hidesOwnDeletedContent(Type type) throws Exception {
+            UUID target = target(type);
+            jdbc.update("DELETE FROM " + (type == Type.POST ? "posts" : "profile_places"));
+
+            f.assertError(report(owner, type, target, "3"), 404, "NOT_FOUND");
+            nothingSaved();
         }
 
         /** 숨기는 상황마다 조회 API와 신고의 판정이 같은지 함께 본다. 볼 수 없으면 버전이 맞든 틀리든 같은 404다. */
@@ -483,13 +532,7 @@ class ReportControllerTest {
         @EnumSource(Type.class)
         @DisplayName("사진이 붙은 대상은 열람과 버전을 확인한 뒤 503으로 거절하고 아무것도 저장하지 않는다")
         void refusesPhotosForNow(Type type) throws Exception {
-            UUID photo = p.media(owner);
-            UUID target = type == Type.REVIEW ? review("PUBLIC", null, "리뷰", List.of(photo)) : target(type);
-            if (type == Type.PROFILE) {
-                p.profilePhoto(owner, photo);
-            } else if (type == Type.POST) {
-                jdbc.update("INSERT INTO post_photos (post_id, media_id, position) VALUES (?, ?, 1)", target, photo);
-            }
+            UUID target = photoTarget(type);
 
             f.assertError(report(reporter, type, target, "3"), 503, "SERVICE_UNAVAILABLE");
             f.assertError(report(reporter, type, target, "2"), 409, "REPORT_CONTENT_CHANGED");
