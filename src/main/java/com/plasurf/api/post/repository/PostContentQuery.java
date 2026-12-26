@@ -11,13 +11,14 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 /**
- * 이미 열람 조건을 통과한 게시글 ID들의 내용과 사진을 한 번에 읽는다. 열람 판정은 하지 않는다(목록 쿼리가 한다).
+ * 이미 열람 조건을 통과한 게시글 ID들의 내용과 사진을 읽는다. 열람 판정은 하지 않는다(목록 쿼리가 한다).
  * 근거: plasurf-docs design/data-model.md posts, post_photos
  */
 @Repository
@@ -28,6 +29,9 @@ public class PostContentQuery {
             + "a.id AS author_id, a.username, a.nickname, a.photo_media_id "
             + "FROM posts p JOIN profiles a ON a.id = p.author_profile_id WHERE p.id IN (:ids)";
     private static final String PHOTOS = "SELECT post_id, media_id FROM post_photos WHERE post_id IN (:ids) ORDER BY post_id, position";
+
+    private static final String PHOTO_KEY = "SELECT m.storage_key FROM post_photos ph JOIN media m ON m.id = ph.media_id "
+            + "WHERE ph.post_id = :post AND ph.media_id = :media AND m.status = 'READY'";
 
     private final NamedParameterJdbcTemplate jdbc;
 
@@ -53,6 +57,15 @@ public class PostContentQuery {
             posts.put(post.id(), post);
         });
         return posts;
+    }
+
+    /**
+     * 전제조건은 findVisibilityChecked와 같다. 게시글의 열람 판정을 통과한 ID만 넘긴다.
+     *
+     * @return 지금 이 게시글에 붙어 있고 READY인 사진의 객체 키. 아니면 빈 값
+     */
+    public Optional<String> findVisibilityCheckedPhotoKey(UUID visibilityCheckedPostId, UUID mediaId) {
+        return jdbc.queryForList(PHOTO_KEY, Map.of("post", visibilityCheckedPostId, "media", mediaId), String.class).stream().findFirst();
     }
 
     private static PostContent map(ResultSet rs, Map<UUID, List<UUID>> photos) throws SQLException {

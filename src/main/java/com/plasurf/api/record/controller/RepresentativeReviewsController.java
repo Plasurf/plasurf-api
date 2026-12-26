@@ -13,14 +13,16 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 근거: plasurf-docs design/api/places-and-records.md "장소의 대표 리뷰 목록 조회", "리뷰 ID로 대표 리뷰 조회",
- *       openapi member/records.yaml listPlaceRepresentativeReviews, getRepresentativeReview. 응답은 열람자마다 달라 캐시 금지다.
+ * 근거: plasurf-docs design/api/places-and-records.md "장소의 대표 리뷰 목록 조회", "리뷰 ID로 대표 리뷰 조회", "대표 리뷰 사진 열람",
+ *       openapi member/records.yaml listPlaceRepresentativeReviews, getRepresentativeReview, member/images.yaml getRepresentativeReviewPhoto.
+ *       응답은 열람자마다 달라 캐시 금지다.
  */
 @RestController
 @RequiredArgsConstructor
@@ -50,5 +52,13 @@ public class RepresentativeReviewsController {
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, CacheHeaders.PRIVATE_NO_STORE)
                 .body(placeReviewService.find(member.profileId(), reviewId));
+    }
+
+    @GetMapping(ApiPaths.V1 + "/representative-reviews/{reviewId}/photos/{mediaId}")
+    public ResponseEntity<Void> photo(MemberPrincipal member, @PathVariable UUID reviewId, @PathVariable UUID mediaId) {
+        return ResponseEntity.status(HttpStatus.FOUND)
+                .header(HttpHeaders.CACHE_CONTROL, CacheHeaders.PRIVATE_NO_STORE)
+                .header(HttpHeaders.LOCATION, placeReviewService.photoUrl(member.profileId(), reviewId, mediaId))
+                .build();
     }
 }

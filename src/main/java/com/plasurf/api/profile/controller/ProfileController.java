@@ -14,12 +14,16 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 근거: plasurf-docs design/api/openapi/member/profiles.yaml getProfile, searchProfiles, design/api/profiles.md "다른 프로필 조회", "프로필 검색" */
+/**
+ * 근거: plasurf-docs design/api/openapi/member/profiles.yaml getProfile, searchProfiles, design/api/profiles.md "다른 프로필 조회", "프로필 검색",
+ *       design/api/places-and-records.md "프로필 사진 열람", openapi member/images.yaml getProfilePhoto
+ */
 @RestController
 @RequiredArgsConstructor
 public class ProfileController {
@@ -51,5 +55,13 @@ public class ProfileController {
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, CacheHeaders.PRIVATE_NO_STORE)
                 .body(profileViewService.find(member.profileId(), profileId));
+    }
+
+    @GetMapping(ApiPaths.V1 + "/profiles/{profileId}/photo/{mediaId}")
+    public ResponseEntity<Void> photo(MemberPrincipal member, @PathVariable UUID profileId, @PathVariable UUID mediaId) {
+        return ResponseEntity.status(HttpStatus.FOUND)
+                .header(HttpHeaders.CACHE_CONTROL, CacheHeaders.PRIVATE_NO_STORE)
+                .header(HttpHeaders.LOCATION, profileViewService.photoUrl(member.accountId(), profileId, mediaId))
+                .build();
     }
 }

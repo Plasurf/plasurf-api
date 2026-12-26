@@ -31,8 +31,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 근거: plasurf-docs design/api/feed-and-posts.md "게시글 상세 조회", "장소 게시글 목록 조회", "장소 게시글 작성",
- *       "게시글 수정", "게시글 삭제", openapi member/posts-and-feeds.yaml getPost, listPlacePosts, createPlacePost, updatePost, deletePost.
- *       응답은 열람자마다 달라 캐시 금지다.
+ *       "게시글 수정", "게시글 삭제", openapi member/posts-and-feeds.yaml getPost, listPlacePosts, createPlacePost, updatePost, deletePost,
+ *       design/api/places-and-records.md "게시글 사진 열람", openapi member/images.yaml downloadPostPhoto. 응답은 열람자마다 달라 캐시 금지다.
  */
 @RestController
 @RequiredArgsConstructor
@@ -90,6 +90,14 @@ public class PostController {
         postWriteService.delete(member, postId);
         return ResponseEntity.noContent()
                 .header(HttpHeaders.CACHE_CONTROL, CacheHeaders.PRIVATE_NO_STORE)
+                .build();
+    }
+
+    @GetMapping(ApiPaths.V1 + "/posts/{postId}/photos/{mediaId}")
+    public ResponseEntity<Void> photo(MemberPrincipal member, @PathVariable UUID postId, @PathVariable UUID mediaId) {
+        return ResponseEntity.status(HttpStatus.FOUND)
+                .header(HttpHeaders.CACHE_CONTROL, CacheHeaders.PRIVATE_NO_STORE)
+                .header(HttpHeaders.LOCATION, postReadService.photoUrl(member.profileId(), postId, mediaId))
                 .build();
     }
 }
