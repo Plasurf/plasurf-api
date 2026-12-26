@@ -39,8 +39,8 @@ public record AttachCandidate(UUID id, UUID ownerProfileId, String status, Insta
         }
     }
 
-    /** READY이고, 아직 연결된 적 없는 이미지라면 미첨부 기한 전이다. */
-    private boolean ready(Instant now) {
+    /** READY이고, 아직 연결된 적 없는 이미지라면 미첨부 기한 전이다. 상태 조회와 미리보기도 이 판정을 쓴다. */
+    boolean ready(Instant now) {
         return status.equals("READY") && (unattachedExpiresAt == null || unattachedExpiresAt.isAfter(now));
     }
 }

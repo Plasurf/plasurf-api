@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -95,6 +96,52 @@ class HmacUrlSignerTest {
     }
 
     @Test
+    @DisplayName("정답 자료 Simple PUT과 정규 요청이 같다")
+    void matchesSimplePutVector() {
+        assertThat(vectorRequest("PUT", Map.of())).isEqualTo(hmac("PUT\n/test-bucket/test-object\n" + VECTOR_QUERY
+                + "\nhost:storage.googleapis.com\n\nhost\nUNSIGNED-PAYLOAD"));
+    }
+
+    /** 헤더 이름은 소문자로 바꿔 host와 함께 순서대로 적고, SignedHeaders의 ';'는 %3B다. */
+    @Test
+    @DisplayName("정답 자료 Simple headers와 정규 요청이 같다")
+    void matchesSignedHeadersVector() {
+        assertThat(vectorRequest("GET", Map.of("foo", "foo-value", "BAR", "BAR-value")))
+                .isEqualTo(hmac("GET\n/test-bucket/test-object\n"
+                        + VECTOR_QUERY.replace("SignedHeaders=host", "SignedHeaders=bar%3Bfoo%3Bhost")
+                        + "\nbar:BAR-value\nfoo:foo-value\nhost:storage.googleapis.com\n\nbar;foo;host\nUNSIGNED-PAYLOAD"));
+    }
+
+    /**
+     * 기대 서명은 앱 코드 없이 계산했다(2026-12-26, OpenSSL 3.6.4, bash).
+     * <pre>
+     * p='/test-uploads/members/0197a000-0000-7000-8000-000000000001'
+     * query='X-Goog-Algorithm=GOOG4-HMAC-SHA256&X-Goog-Credential=test-only-access-id%2F20261226%2Fauto%2Fstorage%2Fgoog4_request&X-Goog-Date=20261226T203045Z&X-Goog-Expires=600&X-Goog-SignedHeaders=content-type%3Bhost%3Bx-goog-content-length-range'
+     * hash=$(printf 'PUT\n%s\n%s\ncontent-type:image/jpeg\nhost:storage.googleapis.com\nx-goog-content-length-range:1,20971520\n\ncontent-type;host;x-goog-content-length-range\nUNSIGNED-PAYLOAD' "$p" "$query" | openssl dgst -sha256 -r | cut -d' ' -f1)
+     * mac() { printf '%s' "$2" | openssl dgst -sha256 -mac HMAC -macopt "$1" -r | cut -d' ' -f1; }
+     * k=$(mac key:GOOG4test-only-hmac-secret-000000000000 20261226)
+     * k=$(mac hexkey:$k auto); k=$(mac hexkey:$k storage); k=$(mac hexkey:$k goog4_request)
+     * printf 'GOOG4-HMAC-SHA256\n20261226T203045Z\n20261226/auto/storage/goog4_request\n%s' "$hash" \
+     *     | openssl dgst -sha256 -mac HMAC -macopt hexkey:$k -r
+     * </pre>
+     */
+    @Test
+    @DisplayName("업로드 주소는 받은 발급 시각과 헤더를 서명한다")
+    void signsPutWithHeaders() {
+        HmacUrlSigner signer = new HmacUrlSigner("test-uploads", "test-only-access-id", SECRET, Clock.systemUTC());
+
+        String url = signer.signedPutUrl("members/0197a000-0000-7000-8000-000000000001", Duration.ofSeconds(600),
+                Map.of("Content-Type", "image/jpeg", "x-goog-content-length-range", "1,20971520"), AT);
+
+        assertThat(url).isEqualTo("https://storage.googleapis.com/test-uploads/members/0197a000-0000-7000-8000-000000000001"
+                + "?X-Goog-Algorithm=GOOG4-HMAC-SHA256"
+                + "&X-Goog-Credential=test-only-access-id%2F20261226%2Fauto%2Fstorage%2Fgoog4_request"
+                + "&X-Goog-Date=20261226T203045Z&X-Goog-Expires=600"
+                + "&X-Goog-SignedHeaders=content-type%3Bhost%3Bx-goog-content-length-range"
+                + "&X-Goog-Signature=920eac0b01583e8f96905d965ba4979bc464bccb7187045af7eee199155bb50b");
+    }
+
+    @Test
     @DisplayName("장소 사진 구현의 유효시간은 300초다")
     void placePhotoExpiresInFiveMinutes() {
         PlacePhotoUrls urls = new SignedPlacePhotoUrls(new HmacUrlSigner("b", "id", SECRET, Clock.fixed(AT, ZoneOffset.UTC)));
@@ -114,6 +161,11 @@ class HmacUrlSignerTest {
     private static String vectorRequest(String bucket, String key) {
         Clock clock = Clock.fixed(Instant.parse("2019-02-01T09:00:00Z"), ZoneOffset.UTC);
         return new HmacUrlSigner(bucket, VECTOR_ACCESS_ID, SECRET, clock).canonicalRequest(key, Duration.ofSeconds(10));
+    }
+
+    private static String vectorRequest(String method, Map<String, String> headers) {
+        return new HmacUrlSigner("test-bucket", VECTOR_ACCESS_ID, SECRET, Clock.systemUTC()).canonicalRequest(method, "test-object",
+                Duration.ofSeconds(10), headers, Instant.parse("2019-02-01T09:00:00Z"));
     }
 
     private static String hmac(String vectorRequest) {

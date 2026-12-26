@@ -24,7 +24,7 @@ public class ApiException extends RuntimeException {
     }
 
     public ApiException(ErrorCode errorCode) {
-        this(errorCode, null);
+        this(errorCode, (Duration) null);
     }
 
     /** 근거: plasurf-docs design/api/README.md "오류와 재시도" (429는 재시도 가능 시점을 제공할 수 있으면 Retry-After 전달) */
@@ -35,6 +35,11 @@ public class ApiException extends RuntimeException {
     /** 근거: plasurf-docs design/api/README.md "비밀번호와 사용자명 오류" (fieldErrors의 password, username 항목) */
     public ApiException(ErrorCode errorCode, String field, String fieldCode) {
         this(errorCode.status(), errorCode.name(), errorCode.message(), null, List.of(new ErrorResponse.FieldError(field, fieldCode)));
+    }
+
+    /** 여러 필드가 함께 어긋날 때. 근거: plasurf-docs design/api/README.md "이미지 업로드 공통 규약" */
+    public ApiException(ErrorCode errorCode, List<ErrorResponse.FieldError> fieldErrors) {
+        this(errorCode.status(), errorCode.name(), errorCode.message(), null, List.copyOf(fieldErrors));
     }
 
     private ApiException(HttpStatus status, String code, String clientMessage, Duration retryAfter,

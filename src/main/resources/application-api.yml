@@ -60,6 +60,9 @@ plasurf:
     # 셋 다 비거나 버킷만 있으면 서명하지 않는다. 키 ID와 비밀값 중 하나만 있거나 버킷 없이 키가 있으면 앱이 시작하지 않는다.
     # 근거: infra/storage/PlacePhotoUrlsConfig
     media-bucket: ${PLASURF_STORAGE_MEDIA_BUCKET:}
+    # 회원 이미지 원본을 올리는 버킷 이름. HMAC 키가 있는데 비어 있으면 앱이 시작하지 않는다. 키가 없으면 업로드 발급과 미리보기가 503이다.
+    # 근거: infra/storage/MemberImageUrlsConfig
+    uploads-bucket: ${PLASURF_STORAGE_UPLOADS_BUCKET:}
     hmac-access-id: ${PLASURF_STORAGE_HMAC_ACCESS_ID:}
     hmac-secret: ${PLASURF_STORAGE_HMAC_SECRET:}
 
