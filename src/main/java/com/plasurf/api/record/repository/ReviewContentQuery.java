@@ -11,13 +11,14 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 /**
- * 이미 열람 조건을 통과한 대표 리뷰 ID들의 내용과 사진을 한 번에 읽는다. 열람 판정은 하지 않는다(목록 쿼리가 한다).
+ * 이미 열람 조건을 통과한 대표 리뷰 ID들의 내용과 사진을 읽는다. 열람 판정은 하지 않는다(목록 쿼리가 한다).
  * 메모, 방문 상태, 공개 범위는 읽지 않는다(다른 회원 응답에 없다).
  * 근거: plasurf-docs design/data-model.md profile_places, profile_place_photos
  */
@@ -30,6 +31,10 @@ public class ReviewContentQuery {
             + "FROM profile_places pp JOIN profiles a ON a.id = pp.profile_id WHERE pp.review_id IN (:ids)";
     private static final String PHOTOS = "SELECT pp.review_id, ph.media_id FROM profile_place_photos ph "
             + "JOIN profile_places pp ON pp.id = ph.profile_place_id WHERE pp.review_id IN (:ids) ORDER BY pp.review_id, ph.position";
+
+    private static final String PHOTO_KEY = "SELECT m.storage_key FROM profile_places pp "
+            + "JOIN profile_place_photos ph ON ph.profile_place_id = pp.id JOIN media m ON m.id = ph.media_id "
+            + "WHERE pp.review_id = :review AND ph.media_id = :media AND m.status = 'READY'";
 
     private final NamedParameterJdbcTemplate jdbc;
 
@@ -55,6 +60,15 @@ public class ReviewContentQuery {
             reviews.put(review.id(), review);
         });
         return reviews;
+    }
+
+    /**
+     * 전제조건은 findVisibilityChecked와 같다. 리뷰의 열람 판정을 통과한 ID만 넘긴다.
+     *
+     * @return 지금 이 리뷰에 붙어 있고 READY인 사진의 객체 키. 아니면 빈 값
+     */
+    public Optional<String> findVisibilityCheckedPhotoKey(UUID visibilityCheckedReviewId, UUID mediaId) {
+        return jdbc.queryForList(PHOTO_KEY, Map.of("review", visibilityCheckedReviewId, "media", mediaId), String.class).stream().findFirst();
     }
 
     private static ReviewContent map(ResultSet rs, Map<UUID, List<UUID>> photos) throws SQLException {

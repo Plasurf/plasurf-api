@@ -38,6 +38,14 @@ public class ProfileViewQuery {
     private static final String LIST_ACCESS = "SELECT " + LISTS_VISIBLE + " FROM profiles p "
             + "WHERE p.id = :target AND (p.id = :viewer OR " + VisibleProfileSql.available("p.id") + ")";
 
+    /**
+     * 열람 조건은 다른 프로필 조회(숨기지 않은 프로필)에 같은 계정의 활성 프로필을 더한 것이다. 더하는 이유: 노출 제한 중에도
+     * 프로필 선택 화면에 자기 사진이 나와야 한다. 차단은 보지 않는다(프로필 조회가 차단 관계에도 사진 경로를 준다).
+     */
+    private static final String PHOTO_KEY = "SELECT m.storage_key FROM profiles p JOIN media m ON m.id = p.photo_media_id "
+            + "WHERE p.id = :target AND p.photo_media_id = :media AND m.status = 'READY' "
+            + "AND (" + VisibleProfileSql.available("p.id") + " OR (p.account_id = :account AND p.status = 'ACTIVE'))";
+
     private final NamedParameterJdbcTemplate jdbc;
 
     /**
@@ -57,6 +65,15 @@ public class ProfileViewQuery {
      */
     public Optional<Boolean> findListAccess(UUID viewerId, UUID targetId) {
         return jdbc.query(LIST_ACCESS, Map.of("viewer", viewerId, "target", targetId), (rs, row) -> rs.getBoolean(1))
+                .stream().findFirst();
+    }
+
+    /**
+     * @param viewerAccountId 토큰의 계정 ID
+     * @return 볼 수 있는 프로필의 지금 사진이고 READY면 객체 키, 아니면 빈 값
+     */
+    public Optional<String> findPhotoKey(UUID viewerAccountId, UUID targetId, UUID mediaId) {
+        return jdbc.queryForList(PHOTO_KEY, Map.of("account", viewerAccountId, "target", targetId, "media", mediaId), String.class)
                 .stream().findFirst();
     }
 

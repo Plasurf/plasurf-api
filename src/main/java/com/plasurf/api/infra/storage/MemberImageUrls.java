@@ -17,8 +17,8 @@ public class MemberImageUrls {
 
     /** 근거: plasurf-docs design/data-lifecycle.md "이미지 업로드와 열람"(서명된 업로드 주소는 발급부터 10분) */
     private static final Duration UPLOAD_EXPIRY = Duration.ofMinutes(10);
-    /** 근거: plasurf-docs design/api/places-and-records.md "변환한 이미지 미리보기"(최대 5분) */
-    private static final Duration PREVIEW_EXPIRY = Duration.ofMinutes(5);
+    /** 근거: plasurf-docs design/api/places-and-records.md "변환한 이미지 미리보기", "파일 전송과 열람 순서"(최대 5분) */
+    private static final Duration DOWNLOAD_EXPIRY = Duration.ofMinutes(5);
     /** 근거: plasurf-docs design/api/README.md "이미지 업로드 공통 규약"(1바이트부터 20MiB까지) */
     private static final String CONTENT_LENGTH_RANGE = "1,20971520";
 
@@ -45,7 +45,8 @@ public class MemberImageUrls {
                 issuedAt.plus(UPLOAD_EXPIRY)));
     }
 
-    public Optional<String> preview(String objectKey) {
-        return Optional.ofNullable(media).map(signer -> signer.signedGetUrl(objectKey, PREVIEW_EXPIRY));
+    /** 미리보기와 리뷰, 게시글, 프로필의 사진 열람이 같이 쓴다. 권한 확인은 부르는 쪽이 먼저 한다. */
+    public Optional<String> download(String objectKey) {
+        return Optional.ofNullable(media).map(signer -> signer.signedGetUrl(objectKey, DOWNLOAD_EXPIRY));
     }
 }

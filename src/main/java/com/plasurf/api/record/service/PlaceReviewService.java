@@ -6,6 +6,7 @@ import com.plasurf.api.common.page.CursorCodec;
 import com.plasurf.api.common.page.CursorPage;
 import com.plasurf.api.common.page.CursorScope;
 import com.plasurf.api.common.page.PageLimit;
+import com.plasurf.api.infra.storage.MemberImageUrls;
 import com.plasurf.api.place.service.PlaceDetailPartsService;
 import com.plasurf.api.record.dto.RepresentativeReviewPageResponse;
 import com.plasurf.api.record.dto.RepresentativeReviewView;
@@ -38,6 +39,7 @@ public class PlaceReviewService {
     private final ReviewContentQuery reviewContentQuery;
     private final PlaceDetailPartsService placeDetailPartsService;
     private final CursorCodec cursorCodec;
+    private final MemberImageUrls memberImageUrls;
 
     /**
      * 검사 순서(limit, 조회 조건은 컨트롤러가 마쳤다): cursor(400 INVALID_CURSOR) → 장소(404).
@@ -65,6 +67,18 @@ public class PlaceReviewService {
     public RepresentativeReviewView find(UUID viewerId, UUID reviewId) {
         UUID id = placeReviewQuery.findById(viewerId, reviewId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
         return views(List.of(id)).getFirst();
+    }
+
+    /**
+     * @return 리뷰에 붙은 사진의 서명 주소
+     * @throws ApiException 404 NOT_FOUND(리뷰를 읽을 수 없거나 이 리뷰에 붙은 READY 사진이 아님), 503 SERVICE_UNAVAILABLE(서명 설정 없음)
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public String photoUrl(UUID viewerId, UUID reviewId, UUID mediaId) {
+        String key = placeReviewQuery.findById(viewerId, reviewId)
+                .flatMap(id -> reviewContentQuery.findVisibilityCheckedPhotoKey(id, mediaId))
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        return memberImageUrls.download(key).orElseThrow(() -> new ApiException(ErrorCode.SERVICE_UNAVAILABLE));
     }
 
     /** 열람 판정을 통과한 ID 순서대로 내용을 붙인다. 같은 스냅샷이라 판정한 리뷰는 반드시 있다. */

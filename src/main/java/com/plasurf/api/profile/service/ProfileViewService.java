@@ -2,6 +2,7 @@ package com.plasurf.api.profile.service;
 
 import com.plasurf.api.common.error.ApiException;
 import com.plasurf.api.common.error.ErrorCode;
+import com.plasurf.api.infra.storage.MemberImageUrls;
 import com.plasurf.api.profile.dto.ProfileView;
 import com.plasurf.api.profile.repository.MyProfileQuery;
 import com.plasurf.api.profile.repository.ProfileViewQuery;
@@ -17,6 +18,7 @@ public class ProfileViewService {
 
     private final ProfileViewQuery profileViewQuery;
     private final MyProfileQuery myProfileQuery;
+    private final MemberImageUrls memberImageUrls;
 
     /**
      * 자기 자신이면 GET /me/profile과 같은 판정으로 채운다: 본인은 노출 제한 중이어도 자기 프로필을 보고, 두 canView는 true다.
@@ -31,6 +33,18 @@ public class ProfileViewService {
                     .orElseThrow(() -> new ApiException(ErrorCode.PROFILE_UNAVAILABLE));
         }
         return profileViewQuery.findVisible(viewerId, targetId).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+    }
+
+    /**
+     * 근거: plasurf-docs design/api/places-and-records.md "프로필 사진 열람"
+     *
+     * @return 프로필 사진의 서명 주소
+     * @throws ApiException 404 NOT_FOUND(볼 수 없거나 이 프로필의 지금 READY 사진이 아님), 503 SERVICE_UNAVAILABLE(서명 설정 없음)
+     */
+    public String photoUrl(UUID viewerAccountId, UUID targetId, UUID mediaId) {
+        String key = profileViewQuery.findPhotoKey(viewerAccountId, targetId, mediaId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        return memberImageUrls.download(key).orElseThrow(() -> new ApiException(ErrorCode.SERVICE_UNAVAILABLE));
     }
 
     /**

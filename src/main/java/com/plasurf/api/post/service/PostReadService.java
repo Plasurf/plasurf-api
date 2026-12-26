@@ -6,6 +6,7 @@ import com.plasurf.api.common.page.CursorCodec;
 import com.plasurf.api.common.page.CursorPage;
 import com.plasurf.api.common.page.CursorScope;
 import com.plasurf.api.common.page.PageLimit;
+import com.plasurf.api.infra.storage.MemberImageUrls;
 import com.plasurf.api.place.dto.PlaceSummary;
 import com.plasurf.api.place.service.PlaceDetailPartsService;
 import com.plasurf.api.place.service.PlaceSummaryService;
@@ -45,6 +46,7 @@ public class PostReadService {
     private final PlaceSummaryService placeSummaryService;
     private final PlaceDetailPartsService placeDetailPartsService;
     private final CursorCodec cursorCodec;
+    private final MemberImageUrls memberImageUrls;
 
     /** @throws ApiException 404 NOT_FOUND(없음, 삭제, 현재 프로필이 읽을 수 없음) */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -71,6 +73,18 @@ public class PostReadService {
         CursorPage<ReadablePost> page = CursorPage.of(postReadQuery.findByPlace(viewerId, placeId, after, limit.fetchSize()), limit,
                 last -> cursorCodec.encode(scope, last.key()));
         return new PostPageResponse(views(viewerId, page.items()), page.nextCursor());
+    }
+
+    /**
+     * @return 게시글에 붙은 사진의 서명 주소
+     * @throws ApiException 404 NOT_FOUND(글을 읽을 수 없거나 이 글에 붙은 READY 사진이 아님), 503 SERVICE_UNAVAILABLE(서명 설정 없음)
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public String photoUrl(UUID viewerId, UUID postId, UUID mediaId) {
+        String key = postReadQuery.findById(viewerId, postId)
+                .flatMap(post -> postContentQuery.findVisibilityCheckedPhotoKey(post.key().id(), mediaId))
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        return memberImageUrls.download(key).orElseThrow(() -> new ApiException(ErrorCode.SERVICE_UNAVAILABLE));
     }
 
     /** 판정한 순서대로 내용과 장소 요약을 붙인다. 글마다 쿼리를 보내지 않고 ID로 모아 한 번씩 읽는다. */
