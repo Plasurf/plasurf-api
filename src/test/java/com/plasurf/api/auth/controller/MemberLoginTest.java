@@ -231,6 +231,7 @@ class MemberLoginTest {
         clearInvocations(passwordHasher);
         int held = 0;
         try {
+            // 한도 3보다 하나 더 잡아 봐야 자리가 3개를 넘지 않는지 알 수 있다.
             while (held < 4 && concurrencyLimiter.tryAcquire()) {
                 held++;
             }
@@ -246,7 +247,7 @@ class MemberLoginTest {
                 concurrencyLimiter.release();
             }
         }
-        assertThat(held).isEqualTo(4);
+        assertThat(held).isEqualTo(3);
     }
 
     @Test
