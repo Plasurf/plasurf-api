@@ -52,7 +52,7 @@ class PlaceSummaryTest {
         return PlaceSummary.of(card, Optional::of);
     }
 
-    /** PR #53 리뷰 사용자 결정: 운영 서명 구현 전에는 기준 주소를 두지 않아 사진이 있는 장소도 photo가 null이다. */
+    /** PR #53 리뷰 사용자 결정: 사진 주소를 만들 설정이 없으면 사진이 있는 장소도 photo가 null이다. */
     @Test
     @DisplayName("사진 키가 있어도 사진 주소 설정이 비어 있으면 photo는 null이다")
     void nullPhotoWithoutBaseUrl() {

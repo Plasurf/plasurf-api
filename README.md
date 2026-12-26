@@ -105,6 +105,17 @@ curl -i http://127.0.0.1:8080/api/v1/consent-documents/example/v1
 - 가입의 필수 동의는 `termsOfService`, `privacy`, `locationInformation` 세 코드만이다. 종류마다 `effective_at`이 지난 버전 중 가장 늦은 것을 쓴다. 다른 코드의 문서는 가입에 영향을 주지 않는다. 근거: plasurf-docs `design/data-model.md` "동의 문서 종류"
 - 저장소 주소가 실제 Cloud Storage(`https://storage.googleapis.com`)가 아니면 토큰을 보내지 않는다.
 
+## 공용 장소 사진 주소
+
+장소 응답의 사진 `url`은 설정에 따라 다르다. 운영은 Cloud Storage `media` 버킷의 5분짜리 서명 주소(HMAC 키)를 쓴다.
+
+| 설정 상태 | 동작 |
+|---|---|
+| `PLASURF_STORAGE_MEDIA_BUCKET`, `PLASURF_STORAGE_HMAC_ACCESS_ID`, `PLASURF_STORAGE_HMAC_SECRET`이 모두 있음 | 서명 주소 |
+| 키 ID와 비밀값이 모두 없음 | `PLASURF_PLACE_PHOTO_BASE_URL` 뒤에 객체 키를 붙인다(로컬 확인용). 기준 주소도 없으면 `photo`는 `null` |
+| 키 ID와 비밀값 중 하나만 있음, 또는 키는 있는데 버킷이 없음 | 앱이 시작하지 않는다 |
+| 서명 설정 셋과 기준 주소가 함께 있음 | 앱이 시작하지 않는다 |
+
 ## 레포 구조
 
 ```

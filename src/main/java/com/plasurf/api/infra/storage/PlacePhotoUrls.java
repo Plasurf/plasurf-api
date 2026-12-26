@@ -7,9 +7,8 @@ import java.util.Optional;
  * 근거: plasurf-docs design/data-lifecycle.md "공용 장소 사진"(공용 장소 응답에는 표시용 사진의 서명 URL을 쓴다),
  *       design/api/openapi/common.yaml PublicPhoto
  *
- * 주의: 운영용 서명 URL 구현은 아직 없다. 서명 유효시간이 미결정이라(plasurf-docs design/decisions.md "미디어와 장소 운영")
- *       버킷 연동 작업에서 만든다(2026-12-11 총괄 결정, 이슈 #52). 지금은 기준 주소에 키를 붙이는 구현(BaseUrlPlacePhotoUrls)만 있다.
- *       테스트에서 바꿔 끼울 외부 연동이라 구현이 하나여도 인터페이스로 둔다(docs/code-guide.md "분기와 인터페이스").
+ * 구현은 설정에 따라 하나를 쓴다(PlacePhotoUrlsConfig): 운영은 서명 주소(SignedPlacePhotoUrls), 로컬과 테스트는 기준 주소(BaseUrlPlacePhotoUrls).
+ * 테스트에서 바꿔 끼울 외부 연동이라 인터페이스로 둔다(docs/code-guide.md "분기와 인터페이스").
  */
 public interface PlacePhotoUrls {
 

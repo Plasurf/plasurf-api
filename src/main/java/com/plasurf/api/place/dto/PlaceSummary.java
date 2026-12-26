@@ -10,7 +10,7 @@ import java.util.function.Function;
  *       common.yaml PlacePublicFields, Region, Position, PlaceCategory, PublicPhoto, design/api/places-and-records.md "장소 응답 형식"
  *
  * @param region 확인된 이름이 하나도 없으면 null. 확인되지 않은 단계는 null
- * @param photo 공용 사진이 없거나, 사진 주소를 만들 수단이 설정되지 않았으면 null(BaseUrlPlacePhotoUrls)
+ * @param photo 공용 사진이 없거나, 사진 주소를 만들 수단이 설정되지 않았으면 null(PlacePhotoUrlsConfig)
  * @param viewer 비회원이면 null
  */
 public record PlaceSummary(UUID id, String name, String roadAddress, String lotAddress, Region region, Position position,
