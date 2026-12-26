@@ -134,6 +134,22 @@ class SmtpEmailCodeSenderTest {
     }
 
     @Test
+    @DisplayName("재설정 링크는 제목에 링크 없이, 본문에 링크 한 줄과 최대 30분 안내를 적는다")
+    void sendsPasswordResetMail() throws IOException, InterruptedException {
+        String link = "https://plasurf.com/password/reset#token=" + "a".repeat(64);
+
+        EmailSendResult result = sender.send(EmailCodePurpose.PASSWORD_RESET, "user@example.com", link);
+
+        assertThat(result).isEqualTo(EmailSendResult.ACCEPTED);
+        JsonNode summary = get("/api/v1/messages").get("messages").get(0);
+        assertThat(summary.get("Subject").asString()).isEqualTo("[Plasurf] 비밀번호 설정 링크");
+        JsonNode message = get("/api/v1/message/" + summary.get("ID").asString());
+        assertThat(message.get("Text").asString().strip().lines()).containsExactly(
+                "아래 링크에서 Plasurf 비밀번호를 설정해 주세요. 링크는 최대 30분 동안 사용할 수 있어요.", "", link, "",
+                "요청하지 않았다면 이 메일을 무시해 주세요.");
+    }
+
+    @Test
     @DisplayName("서버가 없으면 발송 결과가 실패다")
     void failsWithoutServer() throws IOException {
         EmailCodeDelivery delivery = delivery(smtpTo(closedPort()));

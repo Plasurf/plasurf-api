@@ -101,6 +101,14 @@ public interface EmailVerificationRepository extends JpaRepository<EmailVerifica
             """)
     List<EmailVerification> findIssuedForWithdrawal(UUID accountId, UUID sessionId);
 
+    /** 이 계정에서 활성화된 뒤 무효화되지 않은 재설정 링크. 활성화를 계정 행 잠금 안에서만 하므로 많아야 하나다. */
+    @Query("""
+            select v from EmailVerification v
+            where v.purpose = 'PASSWORD_RESET' and v.targetId = :accountId
+              and v.issuedAt is not null and v.invalidatedAt is null
+            """)
+    List<EmailVerification> findIssuedForPasswordReset(UUID accountId);
+
     /**
      * 이 가입 세션의 코드 행만 FOR UPDATE로 잠근다.
      * 이유: 잠그지 않으면 동시에 들어온 틀린 값이 모두 같은 failed_attempts를 읽고 400을 받아 10회 한도를 넘는다.

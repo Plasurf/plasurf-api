@@ -25,11 +25,15 @@ public record LinkToken(UUID verificationId, byte[] secret) {
     private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
     private static final Base64.Decoder DECODER = Base64.getUrlDecoder();
 
-    /** 발급할 때 쓴다. 지금은 테스트만 부른다(링크 요청 API는 plasurf-infra#9 뒤에 만든다). */
     public static LinkToken generate(UUID verificationId) {
+        return new LinkToken(verificationId, newSecret());
+    }
+
+    /** 발급할 때 쓴다. 행 ID는 DB가 저장할 때 만들어서, 비밀을 먼저 만들어 검증값을 저장한 뒤 토큰을 조립한다. */
+    public static byte[] newSecret() {
         byte[] secret = new byte[SECRET_BYTES];
         RANDOM.nextBytes(secret);
-        return new LinkToken(verificationId, secret);
+        return secret;
     }
 
     /** 형식이 틀리면 빈 값이다. 부르는 쪽은 없는 링크와 같게 404 LINK_INVALID로 답한다. */

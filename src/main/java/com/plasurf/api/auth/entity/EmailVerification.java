@@ -23,7 +23,7 @@ import org.hibernate.annotations.Generated;
 
 /**
  * 이메일 인증 코드 하나의 발송과 활성 상태. 가입(SIGNUP), 프로필 삭제(PROFILE_DELETE), 탈퇴 예약(WITHDRAWAL_REQUEST) 용도를 만든다.
- * 회원 비밀번호 재설정(PASSWORD_RESET) 링크는 확인과 소비만 한다. 발급은 링크 요청 API와 함께 만든다(plasurf-infra#9 뒤).
+ * 회원 비밀번호 재설정(PASSWORD_RESET)은 코드가 아니라 링크다. 유효기간이 다르다.
  *
  * 근거: plasurf-docs design/data-model.md email_verifications, design/authentication.md "이메일 확인과 발송"
  * consumed_at은 최종 동작(가입 완료, 프로필 삭제, 탈퇴 예약)이 쓴다.
@@ -37,6 +37,8 @@ public class EmailVerification {
 
     /** 근거: design/authentication.md "이메일 확인과 발송" 5 (숫자 코드는 활성화 시각부터 10분) */
     public static final Duration CODE_LIFETIME = Duration.ofMinutes(10);
+    /** 근거: design/authentication.md "비밀번호 설정과 재설정" (활성화한 시점부터 30분) */
+    public static final Duration LINK_LIFETIME = Duration.ofMinutes(30);
     /** 근거: design/authentication.md "이메일 확인과 발송" 1 (직전 10분의 accepted_at을 집계해 최대 5건) */
     public static final int SEND_LIMIT = 5;
     public static final Duration SEND_WINDOW = Duration.ofMinutes(10);
@@ -139,6 +141,15 @@ public class EmailVerification {
     }
 
     /**
+     * 발송 전 기록. 계정과 발급 당시 등록 이메일에 묶는다. 링크를 여는 브라우저에 세션을 요구하지 않아 sessionId는 비운다.
+     *
+     * @param email 계정의 등록 이메일
+     */
+    public static EmailVerification pendingForPasswordReset(UUID accountId, String email, byte[] secretDigest, Instant sendDeadlineAt) {
+        return new EmailVerification(PASSWORD_RESET, ACCOUNT, accountId, null, email, secretDigest, sendDeadlineAt);
+    }
+
+    /**
      * 가입 발송 집계와 저장에 쓰는 이메일. 앞뒤 공백을 지우고 전부 소문자로 바꾼다.
      * 근거: plasurf-docs design/authentication.md "이메일 확인과 발송"(정규화 이메일 정의).
      * 언어 설정에 따라 결과가 달라지지 않게 Locale.ROOT로 바꾼다.
@@ -174,11 +185,15 @@ public class EmailVerification {
 
     /** 근거: design/authentication.md "이메일 확인과 발송" 5 (접수가 확인되고 발급·만료 시각이 있는 코드만 검증한다) */
     public void activate(Instant now) {
+        issue(now);
+        expiresAt = issuedAt.plus(CODE_LIFETIME);
+    }
+
+    private void issue(Instant now) {
         if (sendStatus != SendStatus.ACCEPTED) {
             throw new IllegalStateException("접수되지 않은 코드는 활성화할 수 없다: id=" + id);
         }
         issuedAt = now.truncatedTo(ChronoUnit.MICROS);
-        expiresAt = issuedAt.plus(CODE_LIFETIME);
     }
 
     /**
@@ -190,11 +205,34 @@ public class EmailVerification {
      * @return 활성화했으면 true
      */
     public boolean activateReplacing(List<EmailVerification> issued, Instant now) {
+        if (!supersede(issued, now)) {
+            return false;
+        }
+        activate(now);
+        return true;
+    }
+
+    /**
+     * activateReplacing의 재설정 링크판. 만료는 30분 뒤이고, 탈퇴 예약 계정은 복구 마감이 이르면 그 시각이다.
+     *
+     * @param account 이 링크의 대상 계정. 잠근 뒤에 읽어 재설정을 받는 상태인지 확인한 것이어야 한다
+     * @return 활성화했으면 true
+     */
+    public boolean activatePasswordResetReplacing(List<EmailVerification> issued, Account account, Instant now) {
+        if (!supersede(issued, now)) {
+            return false;
+        }
+        issue(now);
+        expiresAt = account.capAtRecoveryDeadline(issuedAt.plus(LINK_LIFETIME));
+        return true;
+    }
+
+    /** 더 나중에 요청된 것이 이미 발급돼 있으면 false. 아니면 이전 것을 모두 무효화한다. */
+    private boolean supersede(List<EmailVerification> issued, Instant now) {
         if (issued.stream().anyMatch(other -> other.isRequestedAfter(this))) {
             return false;
         }
         issued.forEach(other -> other.invalidate(now));
-        activate(now);
         return true;
     }
 

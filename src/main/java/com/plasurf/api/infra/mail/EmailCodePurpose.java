@@ -4,5 +4,7 @@ package com.plasurf.api.infra.mail;
 public enum EmailCodePurpose {
     SIGNUP,
     PROFILE_DELETE,
-    WITHDRAWAL_REQUEST
+    WITHDRAWAL_REQUEST,
+    /** 코드 대신 링크 주소를 보낸다. */
+    PASSWORD_RESET
 }

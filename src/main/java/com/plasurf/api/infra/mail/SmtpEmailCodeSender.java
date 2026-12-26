@@ -46,7 +46,11 @@ public class SmtpEmailCodeSender implements EmailCodeSender {
                             + "요청하지 않았다면 이 메일을 무시하고, 코드를 다른 사람에게 알려 주지 마세요."),
             EmailCodePurpose.WITHDRAWAL_REQUEST, new Wording("[Plasurf] 계정 탈퇴 인증 코드",
                     "Plasurf 계정 탈퇴 인증 코드는 %s 입니다. 10분 동안 사용할 수 있어요. "
-                            + "요청하지 않았다면 이 메일을 무시하고, 코드를 다른 사람에게 알려 주지 마세요."));
+                            + "요청하지 않았다면 이 메일을 무시하고, 코드를 다른 사람에게 알려 주지 마세요."),
+            // 소셜 계정의 첫 비밀번호도 같은 메일이라 "재설정"이라고만 쓰지 않는다. 탈퇴 예약 계정은 더 일찍 만료될 수 있어 "최대"다.
+            EmailCodePurpose.PASSWORD_RESET, new Wording("[Plasurf] 비밀번호 설정 링크",
+                    "아래 링크에서 Plasurf 비밀번호를 설정해 주세요. 링크는 최대 30분 동안 사용할 수 있어요.\n\n%s\n\n"
+                            + "요청하지 않았다면 이 메일을 무시해 주세요."));
 
     private final JavaMailSenderImpl smtp;
     private final String from;
@@ -68,6 +72,7 @@ public class SmtpEmailCodeSender implements EmailCodeSender {
     /**
      * 서버가 받았다고 답하면 접수, 오류 코드로 거절하거나 본문을 넘기기 전에 끊기면 실패, 본문을 넘기기 시작한 뒤 답을 받지 못하면
      * 접수 미확인이다.
+     * PASSWORD_RESET은 code 자리에 링크 주소를 받는다.
      * 제목에는 코드를 넣지 않는다(알림 미리보기와 메일 목록에 드러난다).
      *
      * 근거: plasurf-docs design/authentication.md "이메일 확인과 발송" 3
@@ -162,7 +167,7 @@ public class SmtpEmailCodeSender implements EmailCodeSender {
         }
     }
 
-    /** @param body 코드가 들어갈 자리 %s 하나를 가진다 */
+    /** @param body 코드나 링크가 들어갈 자리 %s 하나를 가진다 */
     private record Wording(String subject, String body) {
     }
 
