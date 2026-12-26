@@ -10,13 +10,17 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.Locale;
+import java.util.Map;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.web.util.UriUtils;
 
 /**
- * Cloud Storage 객체를 여는 V4 서명 GET 주소를 HMAC 키로 만든다(GOOG4-HMAC-SHA256).
+ * Cloud Storage 객체를 읽고(GET) 올리는(PUT) V4 서명 주소를 HMAC 키로 만든다(GOOG4-HMAC-SHA256).
  * 규격: https://docs.cloud.google.com/storage/docs/authentication/canonical-requests 와 같은 곳의 signatures
  *
  * signBlob 대신 HMAC 키를 쓰는 이유: 서버 안에서 계산해 외부 호출이 없다. 지도 응답 하나에 주소를 200개까지 만들고
@@ -48,21 +52,47 @@ final class HmacUrlSigner {
      * @return 헤더 없이 GET으로 여는 절대 주소
      */
     String signedGetUrl(String objectKey, Duration expiry) {
-        String timestamp = TIMESTAMP.format(clock.instant());
-        String path = path(objectKey);
-        String query = query(timestamp, expiry);
-        return "https://" + HOST + path + "?" + query
-                + "&X-Goog-Signature=" + signature(timestamp, canonicalRequest(path, query));
+        return signedUrl("GET", objectKey, expiry, Map.of(), clock.instant());
+    }
+
+    /**
+     * @param headers 올리는 쪽이 같은 값으로 보내야 하는 헤더. host는 넣지 않는다
+     * @param issuedAt 만료 시각을 따로 저장하는 쪽과 같은 시각을 쓰도록 받는다
+     */
+    String signedPutUrl(String objectKey, Duration expiry, Map<String, String> headers, Instant issuedAt) {
+        return signedUrl("PUT", objectKey, expiry, headers, issuedAt);
     }
 
     /** 서명의 대상이 되는 정규 요청. 구글 정답 자료와 비교하려고 따로 연다. */
     String canonicalRequest(String objectKey, Duration expiry) {
-        Instant now = clock.instant();
-        return canonicalRequest(path(objectKey), query(TIMESTAMP.format(now), expiry));
+        return canonicalRequest("GET", objectKey, expiry, Map.of(), clock.instant());
     }
 
-    private static String canonicalRequest(String path, String query) {
-        return "GET\n" + path + "\n" + query + "\nhost:" + HOST + "\n\nhost\nUNSIGNED-PAYLOAD";
+    String canonicalRequest(String method, String objectKey, Duration expiry, Map<String, String> headers, Instant issuedAt) {
+        SortedMap<String, String> signed = signedHeaders(headers);
+        return canonicalRequest(method, path(objectKey), query(TIMESTAMP.format(issuedAt), expiry, signed), signed);
+    }
+
+    private String signedUrl(String method, String objectKey, Duration expiry, Map<String, String> headers, Instant issuedAt) {
+        String timestamp = TIMESTAMP.format(issuedAt);
+        SortedMap<String, String> signed = signedHeaders(headers);
+        String path = path(objectKey);
+        String query = query(timestamp, expiry, signed);
+        return "https://" + HOST + path + "?" + query
+                + "&X-Goog-Signature=" + signature(timestamp, canonicalRequest(method, path, query, signed));
+    }
+
+    /** 규격은 헤더 이름을 소문자로 바꿔 이름 순서로 적으라고 한다. */
+    private static SortedMap<String, String> signedHeaders(Map<String, String> headers) {
+        SortedMap<String, String> signed = new TreeMap<>();
+        headers.forEach((name, value) -> signed.put(name.toLowerCase(Locale.ROOT), value));
+        signed.put("host", HOST);
+        return signed;
+    }
+
+    private static String canonicalRequest(String method, String path, String query, SortedMap<String, String> headers) {
+        String lines = headers.entrySet().stream().map(h -> h.getKey() + ":" + h.getValue() + "\n").collect(Collectors.joining());
+        return method + "\n" + path + "\n" + query + "\n" + lines + "\n" + String.join(";", headers.keySet()) + "\nUNSIGNED-PAYLOAD";
     }
 
     /**
@@ -75,12 +105,12 @@ final class HmacUrlSigner {
     }
 
     /** 규격대로 이름 순서로 적는다. */
-    private String query(String timestamp, Duration expiry) {
+    private String query(String timestamp, Duration expiry, SortedMap<String, String> headers) {
         return "X-Goog-Algorithm=" + SIGNING_ALGORITHM
                 + "&X-Goog-Credential=" + encode(accessId + "/" + date(timestamp) + SCOPE_SUFFIX)
                 + "&X-Goog-Date=" + timestamp
                 + "&X-Goog-Expires=" + expiry.toSeconds()
-                + "&X-Goog-SignedHeaders=host";
+                + "&X-Goog-SignedHeaders=" + encode(String.join(";", headers.keySet()));
     }
 
     private String signature(String timestamp, String canonicalRequest) {

@@ -30,6 +30,7 @@ import tools.jackson.databind.JsonNode;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "plasurf.place-photo-base-url=",
         "plasurf.storage.media-bucket=test-media",
+        "plasurf.storage.uploads-bucket=test-uploads",
         "plasurf.storage.hmac-access-id=test-only-access-id",
         "plasurf.storage.hmac-secret=test-only-hmac-secret-000000000000"})
 @Import({PostgresTestDatabase.class, FixedTestClock.class})
