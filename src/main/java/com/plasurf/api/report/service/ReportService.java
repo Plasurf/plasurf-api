@@ -55,11 +55,13 @@ public class ReportService {
     }
 
     /**
-     * 검사 순서: 볼 수 있는가(404) → 버전(409) → 사진(503). 볼 수 없는 대상에는 버전이 맞는지 드러내지 않는다.
+     * 검사 순서: 볼 수 있는가(404) → 자기 신고(403) → 버전(409) → 사진(503). 볼 수 없는 대상에는 버전이 맞는지 드러내지 않는다.
+     * 자기 신고는 계정이 아니라 작성 프로필로 비교한다. 같은 계정의 다른 프로필은 신고할 수 있다(design/api/social.md "신고 접수").
+     * 작성 프로필은 바뀌지 않아 잠그기 전에 한 번만 본다. 거절할 요청은 잠금을 잡지 않는다.
      * 열람을 두 번 보는 이유: 잠그기 전에는 볼 수 없는 대상의 소유자를 이 요청이 기다리게 하지 않으려고, 잠근 뒤에는 기다리는 사이 커밋된 삭제,
      * 차단, 비공개 전환을 반영하려고 본다. 잠근 뒤의 판정은 커밋까지 유지된다.
      *
-     * @throws ApiException 404 NOT_FOUND, 409 REPORT_CONTENT_CHANGED, 503 SERVICE_UNAVAILABLE, 401 SESSION_UNAVAILABLE, 409 PROFILE_UNAVAILABLE
+     * @throws ApiException 404 NOT_FOUND, 403 FORBIDDEN, 409 REPORT_CONTENT_CHANGED, 503 SERVICE_UNAVAILABLE, 401 SESSION_UNAVAILABLE, 409 PROFILE_UNAVAILABLE
      */
     @Transactional
     public ReportReceipt submit(MemberPrincipal member, ReportSubmission submission) {
@@ -68,6 +70,9 @@ public class ReportService {
         UUID targetId = submission.targetId();
         requireVisible(reader, reporterId, targetId);
         UUID ownerId = reader.findOwnerProfile(targetId).orElseThrow(ReportService::notFound);
+        if (ownerId.equals(reporterId)) {
+            throw new ApiException(ErrorCode.FORBIDDEN);
+        }
         UUID ownerAccountId = reportRepository.findAccountOf(ownerId).orElseThrow(ReportService::notFound);
 
         reportRepository.holdAccounts(member.accountId(), ownerAccountId);
