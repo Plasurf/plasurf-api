@@ -32,13 +32,13 @@ class PlacePhotoUrlsConfigTest {
             .withUserConfiguration(PlacePhotoUrlsConfig.class);
 
     @Test
-    @DisplayName("버킷, 키 ID, 비밀값이 모두 있으면 서명 주소를 만든다. 비밀값은 로그에 남지 않는다")
+    @DisplayName("버킷, 키 ID, 비밀값이 모두 있으면 서명 주소를 만든다. 키 ID와 비밀값은 로그에 남지 않는다")
     void signs(CapturedOutput output) {
         with("test-media", ID, SECRET, "  ").run(context -> assertThat(context.getBean(PlacePhotoUrls.class)
                 .urlOf("places/p1.webp").orElseThrow())
                 .startsWith("https://storage.googleapis.com/test-media/places/p1.webp?X-Goog-Algorithm=GOOG4-HMAC-SHA256&"));
 
-        LogCheck.all(output).lacks("HMAC 비밀값", SECRET);
+        LogCheck.all(output).lacks("HMAC 비밀값", SECRET).lacks("HMAC 키 ID", ID);
     }
 
     @Test
@@ -61,6 +61,13 @@ class PlacePhotoUrlsConfigTest {
         rejects(with("test-media", "", SECRET, ""), "plasurf.storage.hmac-access-id");
         rejects(with("", "", SECRET, ""), "plasurf.storage.hmac-access-id");
         rejects(with(" ", ID, SECRET, ""), "plasurf.storage.media-bucket");
+    }
+
+    @Test
+    @DisplayName("버킷에 이름이 아니라 주소나 경로를 넣으면 시작하지 않는다")
+    void rejectsBucketAddress() {
+        rejects(with("gs://test-media", ID, SECRET, ""), "plasurf.storage.media-bucket");
+        rejects(with("test-media/places", ID, SECRET, ""), "plasurf.storage.media-bucket");
     }
 
     @Test

@@ -36,6 +36,10 @@ class PlacePhotoUrlsConfig {
         if (bucket.isEmpty()) {
             throw new IllegalStateException("plasurf.storage.media-bucket이 비어 있다. HMAC 키를 설정하면 버킷도 설정한다");
         }
+        // gs://이름이나 이름/경로를 넣으면 앱은 시작하지만 서명 주소가 모두 없는 버킷을 가리킨다.
+        if (bucket.contains("/") || bucket.contains(":")) {
+            throw new IllegalStateException("plasurf.storage.media-bucket에는 버킷 이름만 넣는다. gs://나 경로는 붙이지 않는다");
+        }
         if (!baseUrl.isBlank()) {
             throw new IllegalStateException(
                     "plasurf.place-photo-base-url은 서명 설정(plasurf.storage.media-bucket, hmac-access-id, hmac-secret)과 함께 쓸 수 없다");
