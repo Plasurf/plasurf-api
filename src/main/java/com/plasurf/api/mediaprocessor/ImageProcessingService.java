@@ -65,8 +65,8 @@ class ImageProcessingService {
         }
     }
 
-    /** 반영 트랜잭션의 결과. skipped는 그 사이 끝나 있어 바꾸지 않은 행이다. */
-    private record Settled(String result, Row skipped) {
+    /** 반영 트랜잭션의 결과. skipped는 그 사이 끝나 있어 바꾸지 않은 행이고, failed는 FAILED로 바꾼 코드다. */
+    private record Settled(String result, Row skipped, Failure failed) {
     }
 
     private final ProcessedMediaRepository repository;
@@ -77,6 +77,7 @@ class ImageProcessingService {
     private final String uploadsBucket;
     private final String mediaBucket;
     private final Duration timeLimit;
+    private final ConversionFailureMetrics metrics;
     /** 원본을 받기 전부터 1건으로 막는다. 원본과 결과가 메모리에 있다. */
     private final Semaphore permit = new Semaphore(1);
 
@@ -84,7 +85,8 @@ class ImageProcessingService {
             PlatformTransactionManager transactionManager, Clock clock,
             @Value("${plasurf.storage.uploads-bucket:}") String uploadsBucket,
             @Value("${plasurf.storage.media-bucket:}") String mediaBucket,
-            @Value("${plasurf.media-processor.time-limit:60s}") Duration timeLimit) {
+            @Value("${plasurf.media-processor.time-limit:60s}") Duration timeLimit,
+            ConversionFailureMetrics metrics) {
         if (timeLimit.toMillis() <= 0 || timeLimit.compareTo(MAX_TIME) > 0) {
             throw new IllegalStateException("plasurf.media-processor.time-limit은 1ms 이상 60s 이하여야 한다");
         }
@@ -97,6 +99,7 @@ class ImageProcessingService {
         this.uploadsBucket = requireBucket("plasurf.storage.uploads-bucket", uploadsBucket);
         this.mediaBucket = requireBucket("plasurf.storage.media-bucket", mediaBucket);
         this.timeLimit = timeLimit;
+        this.metrics = metrics;
     }
 
     String uploadsBucket() {
@@ -180,7 +183,7 @@ class ImageProcessingService {
             Optional<Row> locked = repository.lock(id);
             if (locked.isEmpty() || !locked.get().pending()) {
                 Row skipped = locked.orElseGet(() -> new Row(first.ownerProfileId(), first.storageKey(), null, "REMOVED"));
-                return new Settled("SKIPPED_" + skipped.status(), skipped);
+                return new Settled("SKIPPED_" + skipped.status(), skipped, null);
             }
             Row row = locked.get();
             Instant now = clock.instant();
@@ -189,14 +192,18 @@ class ImageProcessingService {
             if (failure == null) {
                 repository.markReady(id, outcome.sizeBytes(), outcome.width(), outcome.height(), now.plus(UNATTACHED_RETENTION), now);
                 repository.queueDeletion(row.ownerProfileId(), row.sourceStorageKey(), now);
-                return new Settled("READY", null);
+                return new Settled("READY", null, null);
             }
             // 표시용 키도 늘 등록한다. 앞선 시도가 저장한 뒤 반영에 실패했을 수 있고, media 버킷에는 자동 삭제가 없다.
             repository.markFailed(id, failure, now);
             repository.queueDeletion(row.ownerProfileId(), row.sourceStorageKey(), now);
             repository.queueDeletion(row.ownerProfileId(), row.storageKey(), now);
-            return new Settled("FAILED_" + failure, null);
+            return new Settled("FAILED_" + failure, null, failure);
         });
+        // 커밋된 뒤에 센다. 롤백되면 위에서 예외로 끝난다.
+        if (settled.failed() != null) {
+            metrics.failed(settled.failed());
+        }
         if (settled.skipped() != null) {
             queueOrphan(settled.skipped(), outcome);
         }
