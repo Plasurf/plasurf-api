@@ -48,12 +48,13 @@ public class PostgresTestDatabase {
 
     private static final PostgreSQLContainer CONTAINER = startAndMigrate();
 
+    /** 운영과 같은 환경 변수 이름으로 준다. spring.datasource.*로 주면 application.yml의 이름이 틀려도 테스트가 통과한다. */
     @Bean
     DynamicPropertyRegistrar postgresProperties() {
         return registry -> {
-            registry.add("spring.datasource.url", CONTAINER::getJdbcUrl);
-            registry.add("spring.datasource.username", () -> MEMBER_USER);
-            registry.add("spring.datasource.password", () -> MEMBER_PASSWORD);
+            registry.add("DB_URL", CONTAINER::getJdbcUrl);
+            registry.add("DB_USERNAME", () -> MEMBER_USER);
+            registry.add("DB_PASSWORD", () -> MEMBER_PASSWORD);
         };
     }
 

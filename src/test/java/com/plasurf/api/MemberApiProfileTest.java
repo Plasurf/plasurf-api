@@ -67,6 +67,7 @@ class MemberApiProfileTest {
                         "/api/v1/auth/session/refresh");
     }
 
+    /** /events/storage는 처리기에도 아직 없어 늘 404다. 처리기에 생겨도 회원 API에는 열리지 않게 미리 둔다. 지금 제외를 확인하는 것은 PATH다. */
     @ParameterizedTest
     @DisplayName("처리기 경로는 404다")
     @ValueSource(strings = {"/events/storage", ProcessorProbeController.PATH})
