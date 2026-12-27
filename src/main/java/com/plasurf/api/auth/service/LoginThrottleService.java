@@ -5,6 +5,8 @@ import com.plasurf.api.auth.entity.SourceAddress;
 import com.plasurf.api.auth.repository.LoginThrottleRepository;
 import com.plasurf.api.common.error.ApiException;
 import com.plasurf.api.common.error.ErrorCode;
+import com.plasurf.api.infra.metrics.MemberMetrics;
+import com.plasurf.api.infra.metrics.MemberMetrics.BlockScope;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
@@ -12,6 +14,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * 회원 로그인 실패 제한. 정규화 이메일(ACCOUNT)과 접속 출처(SOURCE)를 함께 본다. 없는 이메일도 같게 집계해 계정 존재가 드러나지 않게 한다.
@@ -23,6 +27,7 @@ public class LoginThrottleService {
 
     private final LoginThrottleDigester digester;
     private final LoginThrottleRepository repository;
+    private final MemberMetrics metrics;
 
     /** 집계 행의 키. 원문 대신 HMAC만 들고 다닌다. */
     public record Keys(byte[] account, byte[] source) {
@@ -53,11 +58,25 @@ public class LoginThrottleService {
     /**
      * 두 행에 실패를 하나씩 더한다. 부르는 쪽은 이 트랜잭션이 커밋된 뒤에 401을 던진다(실패 기록이 오류 응답과 함께 롤백되지 않게).
      * 순서는 ACCOUNT → SOURCE로 늘 같다. 여러 요청이 같은 두 행을 다른 순서로 잠그면 교착된다.
+     * 새 차단 지표는 커밋된 뒤에 센다. 롤백되면 차단도 없다.
      */
     @Transactional
     public void recordFailure(Keys keys, Instant now) {
-        repository.recordFailure(LoginThrottleScope.ACCOUNT, keys.account(), now);
-        repository.recordFailure(LoginThrottleScope.SOURCE, keys.source(), now);
+        if (repository.recordFailure(LoginThrottleScope.ACCOUNT, keys.account(), now)) {
+            countAfterCommit(BlockScope.ACCOUNT);
+        }
+        if (repository.recordFailure(LoginThrottleScope.SOURCE, keys.source(), now)) {
+            countAfterCommit(BlockScope.SOURCE);
+        }
+    }
+
+    private void countAfterCommit(BlockScope scope) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                metrics.loginBlocked(scope);
+            }
+        });
     }
 
     /**

@@ -11,6 +11,7 @@ import com.plasurf.api.common.error.ErrorCode;
 import com.plasurf.api.common.web.MemberPrincipal;
 import com.plasurf.api.infra.mail.EmailCodeDelivery;
 import com.plasurf.api.infra.mail.EmailCodePurpose;
+import com.plasurf.api.infra.metrics.MemberMetrics;
 import java.time.Instant;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -34,6 +35,7 @@ public class WithdrawalChallengeService {
     private final EmailCodeDigester digester;
     private final EmailCodeDelivery delivery;
     private final EmailCodeIssuer emailCodeIssuer;
+    private final MemberMetrics metrics;
 
     /**
      * 값을 돌려주는 이유: 응답의 challengeId와 만료 시각은 활성화한 행에만 있다.
@@ -51,6 +53,7 @@ public class WithdrawalChallengeService {
         List<Instant> sendTimes = emailVerificationRepository.findWithdrawalSendTimes(
                 member.accountId(), now.minus(EmailVerification.SEND_WINDOW));
         EmailVerification.retryAfter(sendTimes, now).ifPresent(wait -> {
+            metrics.mailRateLimited(EmailCodePurpose.WITHDRAWAL_REQUEST);
             throw new ApiException(ErrorCode.EMAIL_CHALLENGE_RATE_LIMITED, wait);
         });
         Account account = accountRepository.findById(member.accountId()).orElseThrow();

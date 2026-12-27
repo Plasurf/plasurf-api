@@ -10,6 +10,7 @@ import com.plasurf.api.common.error.ApiException;
 import com.plasurf.api.common.error.ErrorCode;
 import com.plasurf.api.infra.mail.EmailCodeDelivery;
 import com.plasurf.api.infra.mail.EmailCodePurpose;
+import com.plasurf.api.infra.metrics.MemberMetrics;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -38,6 +39,7 @@ public class SignupEmailChallengeService {
     private final EmailCodeDigester digester;
     private final EmailCodeDelivery delivery;
     private final EmailCodeIssuer emailCodeIssuer;
+    private final MemberMetrics metrics;
     private final Clock clock;
 
     /** 값을 돌려주는 이유: 응답의 challengeId와 만료 시각은 활성화한 행에만 있다. */
@@ -53,6 +55,7 @@ public class SignupEmailChallengeService {
         emailVerificationRepository.lockSignupEmail(lockKey(email));
         List<Instant> sendTimes = emailVerificationRepository.findSignupSendTimes(email, now.minus(EmailVerification.SEND_WINDOW));
         EmailVerification.retryAfter(sendTimes, now).ifPresent(wait -> {
+            metrics.mailRateLimited(EmailCodePurpose.SIGNUP);
             throw new ApiException(ErrorCode.EMAIL_CHALLENGE_RATE_LIMITED, wait);
         });
         return emailVerificationRepository.save(EmailVerification.pendingForSignup(
