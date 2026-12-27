@@ -42,7 +42,11 @@ public interface EvidencePhotos {
             return needsAttention;
         }
 
-        /** 이 시도가 만든 사본과, 만들어졌는지 모르는 사본(버전 없음). 복사를 시작하지 않은 사진은 없다. */
+        /**
+         * 이 시도가 만든 사본과, 실패한 사진의 사본(버전 없음). 그 뒤의 사진은 없다.
+         * 실패한 사진은 사본이 만들어졌는지 모르거나 요청을 보내기 전에 멈춘 것이다. 나누지 않는 이유: 없는 파일의 삭제는 성공으로 처리된다
+         * (plasurf-docs design/data-lifecycle.md "파일 작업과 재시도").
+         */
         public List<EvidencePhoto> leftovers() {
             return leftovers;
         }
