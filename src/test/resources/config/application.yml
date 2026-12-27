@@ -1,4 +1,9 @@
 # 테스트에만 더하는 설정. classpath:/config/application.yml은 src/main/resources/application.yml을 가리지 않고 그 위에 겹친다.
+logging:
+  structured:
+    format:
+      # 테스트는 글자 로그로 확인한다(support/LogCheck). JSON 형식은 common/log 테스트가 확인한다.
+      console:
 spring:
   datasource:
     hikari:

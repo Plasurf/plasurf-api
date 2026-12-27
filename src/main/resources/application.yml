@@ -25,7 +25,12 @@ spring:
       ddl-auto: validate
 
 logging:
+  structured:
+    format:
+      # 한 줄 JSON이 기본이다. 설정이 빠진 환경도 JSON이 되게 여기에 둔다. 로컬은 .env에서 비워 글자 로그로 본다(.env.example).
+      # 근거: plasurf-docs infrastructure/operations.md "로그"
+      console: com.plasurf.api.common.log.CloudLoggingFormatter
   pattern:
-    # 로그 줄마다 요청 ID를 붙인다. 응답의 X-Request-Id와 같은 값이다.
+    # 글자 로그일 때 로그 줄마다 요청 ID를 붙인다. 응답의 X-Request-Id와 같은 값이다.
     # 근거: plasurf-docs infrastructure/operations.md "로그"
     correlation: "[%X{requestId:-}] "
