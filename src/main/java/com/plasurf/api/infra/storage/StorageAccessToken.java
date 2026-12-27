@@ -9,7 +9,7 @@ import java.io.IOException;
 interface StorageAccessToken {
 
     String READ_ONLY = "https://www.googleapis.com/auth/devstorage.read_only";
-    /** 표시용 파일을 만드는 이미지 처리기만 쓴다. 근거: plasurf-docs infrastructure/deployment.md "객체 저장소" */
+    /** 표시용 파일을 만드는 이미지 처리기와 신고 증빙을 복사하는 회원 API가 쓴다. 근거: plasurf-docs infrastructure/deployment.md "객체 저장소" */
     String READ_WRITE = "https://www.googleapis.com/auth/devstorage.read_write";
 
     String get() throws IOException;

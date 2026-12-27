@@ -25,10 +25,11 @@ import org.springframework.web.util.UriUtils;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Cloud Storage JSON API로 이미지 객체를 받고, 없을 때만 만들고, 메타데이터를 읽는다. 앱에서 다시 시도하지 않는다.
+ * Cloud Storage JSON API로 이미지 객체를 받고, 없을 때만 만들거나 복사하고, 메타데이터를 읽는다. 앱에서 다시 시도하지 않는다.
  * 근거: plasurf-docs infrastructure/deployment.md "객체 저장소"
  *
  * 컴포넌트 표시를 붙이지 않는다. 쓰기 권한 토큰을 받는 클래스라 이미지 처리기만 {@code @Import}로 싣는다(MediaProcessorBeans).
+ * 회원 API에서는 CloudStorageEvidencePhotos가 안에 감춰 쓴다. 서비스가 받는 빈은 증빙 복사만 하는 EvidencePhotos다.
  *
  * 모든 메서드는 토큰 발급부터 본문을 다 받을 때까지를 deadline(System.nanoTime() 기준)에 끊는다.
  */
@@ -62,6 +63,10 @@ public class CloudStorageObjects {
 
     /** @param metadata 객체를 만들 때 적은 사용자 메타데이터 */
     public record ObjectInfo(long size, Map<String, String> metadata) {
+    }
+
+    /** @param rewriteToken 복사가 끝났으면 null */
+    private record Rewrite(String generation, String rewriteToken) {
     }
 
     private interface Reader<T> {
@@ -127,6 +132,48 @@ public class CloudStorageObjects {
             case 412 -> false;
             default -> throw failed(status);
         });
+    }
+
+    /**
+     * 저장소 안에서 복사한다. 앱은 내용을 받지 않는다. 같은 키의 객체가 없을 때만 만든다(ifGenerationMatch=0).
+     * 메타데이터를 본문으로 보내면 원본의 것 대신 그 값만 붙는다. 비워 보내면 원본의 사용자 메타데이터까지 따라온다.
+     * copy 대신 rewrite를 쓰는 이유: copy는 rewrite를 한 번만 불러, 한 번에 끝나지 않는 객체에서 실패한다. rewrite는 끝날 때까지
+     * 토큰으로 이어서 부른다(버킷의 위치나 저장 등급이 다르면 나뉠 수 있다).
+     * 근거: https://docs.cloud.google.com/storage/docs/json_api/v1/objects/rewrite (2026-12-27 확인)
+     *
+     * @return 만든 객체의 generation
+     * @throws StorageException 실패했다. 시간 초과나 끊긴 연결이면 객체가 만들어졌을 수 있다
+     */
+    public String copy(String sourceBucket, String sourceKey, String bucket, String key, String contentType, String cacheControl,
+            long deadline) {
+        String uri = objectUri(sourceBucket, sourceKey) + "/rewriteTo/b/" + encode(bucket) + "/o/" + encode(key) + "?ifGenerationMatch=0";
+        String metadata = json.writeValueAsString(Map.of("contentType", contentType, "cacheControl", cacheControl));
+        String token = null;
+        while (true) {
+            HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(token == null ? uri : uri + "&rewriteToken=" + encode(token)))
+                    .header("Content-Type", "application/json; charset=UTF-8")
+                    .POST(HttpRequest.BodyPublishers.ofString(metadata));
+            Rewrite result = send(request, deadline, (status, body) -> {
+                if (status != 200) {
+                    throw failed(status);
+                }
+                return rewrite(body.readNBytes(MAX_METADATA_BYTES));
+            });
+            if (result.rewriteToken() == null) {
+                return result.generation();
+            }
+            token = result.rewriteToken();
+        }
+    }
+
+    private Rewrite rewrite(byte[] response) {
+        var result = json.readTree(response);
+        boolean done = result.path("done").asBoolean(false);
+        String value = (done ? result.path("resource").path("generation") : result.path("rewriteToken")).asString("");
+        if (value.isEmpty()) {
+            throw new StorageException("UNEXPECTED_RESPONSE", true);
+        }
+        return done ? new Rewrite(value, null) : new Rewrite(null, value);
     }
 
     /**

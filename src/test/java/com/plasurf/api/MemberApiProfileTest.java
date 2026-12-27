@@ -2,6 +2,8 @@ package com.plasurf.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.plasurf.api.infra.storage.CloudStorageObjects;
+import com.plasurf.api.infra.storage.EvidencePhotos;
 import com.plasurf.api.mediaprocessor.ProcessorProbeController;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.io.IOException;
@@ -49,6 +51,14 @@ class MemberApiProfileTest {
     @DisplayName("mediaprocessor 패키지의 빈을 만들지 않는다")
     void excludesProcessorBeans() {
         assertThat(context.getBeanNamesForType(ProcessorProbeController.class)).isEmpty();
+    }
+
+    /** 근거: plasurf-docs infrastructure/deployment.md "객체 저장소"(api는 evidence에 최초 생성만 한다) */
+    @Test
+    @DisplayName("임의의 객체를 쓸 수 있는 저장소 클라이언트는 빈으로 싣지 않고, 증빙 복사만 싣는다")
+    void exposesEvidenceCopyOnly() {
+        assertThat(context.getBeanNamesForType(CloudStorageObjects.class)).isEmpty();
+        assertThat(context.getBeanNamesForType(EvidencePhotos.class)).hasSize(1);
     }
 
     /** MediaProcessorProfileTest가 404를 기대하는 경로가 회원 API에 실제로 있는지 본다. 없는 경로면 그 검사는 늘 통과한다. */
