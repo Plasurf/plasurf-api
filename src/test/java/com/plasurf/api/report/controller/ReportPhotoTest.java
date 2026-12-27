@@ -436,8 +436,11 @@ class ReportPhotoTest {
         SERVER.behave(copying(gate, 0));
         Future<HttpResponse<String>> mine = reportLater(reporter, type, target);
         awaitCopying(1);
-        change.run();
-        gate.countDown();
+        try {
+            change.run();
+        } finally {
+            gate.countDown();
+        }
         return await(mine);
     }
 
