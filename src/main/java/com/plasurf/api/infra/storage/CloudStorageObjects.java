@@ -1,7 +1,10 @@
 package com.plasurf.api.infra.storage;
 
+import com.google.auth.Retryable;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -87,6 +90,7 @@ public class CloudStorageObjects {
 
     /**
      * 그 버전의 객체를 앞에서부터 maxBytes까지만 읽는다. Content-Length는 없거나 틀릴 수 있어 믿지 않는다.
+     * 잘렸는지는 알려 주지 않는다. 상한을 넘는지 봐야 하면 1바이트 더 크게 부르고 길이를 본다.
      *
      * @return 그 버전이 없으면 빈 값
      * @throws StorageException 받지 못했다
@@ -185,7 +189,7 @@ public class CloudStorageObjects {
             try {
                 token = accessToken.get();
             } catch (IOException | RuntimeException e) {
-                throw new StorageException("TOKEN_" + e.getClass().getSimpleName(), true);
+                throw new StorageException("TOKEN_" + e.getClass().getSimpleName(), !temporary(e));
             }
             if (Thread.interrupted()) {
                 throw new InterruptedException();
@@ -197,6 +201,15 @@ public class CloudStorageObjects {
         try (InputStream body = response.body()) {
             return reader.read(response.statusCode(), body);
         }
+    }
+
+    /**
+     * 토큰을 받다가 잠깐 끊긴 것인가. 자격 증명을 찾지 못한 것도 IOException이라, 끊긴 것이 분명한 종류만 고른다.
+     * Retryable은 메타데이터 서버의 5xx처럼 라이브러리가 다시 해도 된다고 본 실패다.
+     */
+    private static boolean temporary(Exception e) {
+        return e instanceof SocketTimeoutException || e instanceof SocketException
+                || e instanceof Retryable failure && failure.isRetryable();
     }
 
     /** 키는 경로 한 칸이다('/'는 %2F). 실제 저장소는 '/'를 그대로 보내면 404다. */

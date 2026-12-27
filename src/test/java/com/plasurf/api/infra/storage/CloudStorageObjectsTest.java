@@ -2,19 +2,24 @@ package com.plasurf.api.infra.storage;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.google.auth.Retryable;
 import com.plasurf.api.support.FakeStorageServer;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -135,6 +140,47 @@ class CloudStorageObjectsTest {
                         assertThat(e.reason()).isEqualTo("HTTP_" + status);
                         assertThat(e.needsAttention()).isEqualTo(status != 429 && status < 500);
                     });
+        }
+    }
+
+    @Test
+    @DisplayName("토큰을 받다가 끊긴 것은 기다리면 나을 수 있는 실패이고, 자격 증명을 찾지 못한 것은 살펴봐야 하는 실패다")
+    void classifiesTokenFailures() throws Exception {
+        assertThat(tokenFailure(new SocketTimeoutException("시간 초과"))).isEqualTo("TOKEN_SocketTimeoutException false");
+        assertThat(tokenFailure(new ConnectException("거절"))).isEqualTo("TOKEN_ConnectException false");
+        assertThat(tokenFailure(new RetryableTokenException(true))).isEqualTo("TOKEN_RetryableTokenException false");
+        assertThat(tokenFailure(new RetryableTokenException(false))).isEqualTo("TOKEN_RetryableTokenException true");
+        assertThat(tokenFailure(new IOException("자격 증명 없음"))).isEqualTo("TOKEN_IOException true");
+    }
+
+    private String tokenFailure(IOException failure) throws Exception {
+        List<HttpRequest> sent = new ArrayList<>();
+        CloudStorageObjects objects = new CloudStorageObjects("", json, respondingClient(sent), () -> {
+            throw failure;
+        });
+        CloudStorageObjects.StorageException thrown = catchThrowableOfType(CloudStorageObjects.StorageException.class,
+                () -> objects.download("uploads", "members/a", "5", 10, soon()));
+        assertThat(sent).isEmpty();
+        return thrown.reason() + " " + thrown.needsAttention();
+    }
+
+    /** 인증 라이브러리의 GoogleAuthException은 만들 수 없어 같은 인터페이스로 대신한다. */
+    private static final class RetryableTokenException extends IOException implements Retryable {
+
+        private final boolean retryable;
+
+        RetryableTokenException(boolean retryable) {
+            this.retryable = retryable;
+        }
+
+        @Override
+        public boolean isRetryable() {
+            return retryable;
+        }
+
+        @Override
+        public int getRetryCount() {
+            return 0;
         }
     }
 
