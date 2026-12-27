@@ -524,14 +524,11 @@ class ReportControllerTest {
             f.assertError(report(reporter, type, target, "3"), 409, "REPORT_CONTENT_CHANGED");
         }
 
-        /**
-         * 임시 동작이다. 이미지 작업 때 사진을 관리자 전용 위치로 복사해 증빙에 담는 것으로 바꾼다(2026-12-21 사용자 결정, 이슈 #97).
-         * 그때 이 테스트는 201과 복사된 사진 확인으로 바뀐다.
-         */
+        /** 이 클래스는 버킷을 설정하지 않는다. 버킷이 있을 때의 사진 복사는 ReportPhotoTest가 본다. */
         @ParameterizedTest
         @EnumSource(Type.class)
-        @DisplayName("사진이 붙은 대상은 열람과 버전을 확인한 뒤 503으로 거절하고 아무것도 저장하지 않는다")
-        void refusesPhotosForNow(Type type) throws Exception {
+        @DisplayName("증빙 버킷이 없으면 사진이 붙은 대상은 열람과 버전을 확인한 뒤 503으로 거절하고 아무것도 저장하지 않는다")
+        void refusesPhotosWithoutBucket(Type type) throws Exception {
             UUID target = photoTarget(type);
 
             f.assertError(report(reporter, type, target, "3"), 503, "SERVICE_UNAVAILABLE");
@@ -539,6 +536,7 @@ class ReportControllerTest {
             f.restrict(owner, null);
             f.assertError(report(reporter, type, target, "3"), 404, "NOT_FOUND");
             nothingSaved();
+            assertThat(p.deletionJobs()).isEmpty();
         }
     }
 
