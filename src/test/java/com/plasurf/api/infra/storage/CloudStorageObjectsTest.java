@@ -34,7 +34,8 @@ import org.testcontainers.utility.DockerImageName;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 이미지 처리기의 저장소 요청. 근거: plasurf-docs infrastructure/deployment.md "객체 저장소"(uploads 읽기, media 최초 생성과 재시도 확인)
+ * 이미지 처리기와 신고 증빙의 저장소 요청. 근거: plasurf-docs infrastructure/deployment.md "객체 저장소"(uploads 읽기, media 최초 생성과 재시도
+ * 확인, evidence 최초 생성)
  */
 @DisplayName("Cloud Storage의 이미지 객체")
 class CloudStorageObjectsTest {
@@ -88,6 +89,11 @@ class CloudStorageObjectsTest {
             assertThat(objects.download("media", key, generation.group(1), 3, soon())).hasValueSatisfying(
                     bytes -> assertThat(bytes).hasSize(3));
             assertThat(objects.download("media", key, "1", 100, soon())).isEmpty();
+
+            post(base + "/storage/v1/b?project=test", "{\"name\":\"evidence\"}");
+            String copied = objects.copy("media", key, "evidence", "reports/a/b.webp", "image/webp", "private, no-store", soon());
+            assertThat(objects.download("evidence", "reports/a/b.webp", copied, 100, soon())).hasValueSatisfying(
+                    bytes -> assertThat(bytes).isEqualTo(content));
         }
     }
 
@@ -105,6 +111,66 @@ class CloudStorageObjectsTest {
                 URI.create("https://storage.googleapis.com/storage/v1/b/uploads/o/members%2Fa?alt=media&generation=5"));
         assertThat(sent.get(0).headers().allValues("Authorization").equals(List.of("Bearer token-1"))).as("토큰 헤더").isTrue();
         assertThat(sent.get(1).headers().firstValue("Authorization").isPresent()).isFalse();
+    }
+
+    /** 근거: https://docs.cloud.google.com/storage/docs/json_api/v1/objects/rewrite (요청 주소, ifGenerationMatch, 본문, rewriteToken) */
+    @Test
+    @DisplayName("복사는 없을 때만 만들고, 메타데이터를 정한 값으로만 두고, 한 번에 끝나지 않으면 받은 토큰으로 이어 간다")
+    void continuesUnfinishedCopy() {
+        List<String> requests = new CopyOnWriteArrayList<>();
+        server.behave(exchange -> {
+            requests.add(exchange.getRequestMethod() + " " + exchange.getRequestURI().getRawPath() + "?" + exchange.getRequestURI().getRawQuery()
+                    + " " + new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            respondJson(requests.size() < 3 ? "{\"done\":false,\"rewriteToken\":\"t+/=" + requests.size() + "\"}"
+                    : "{\"done\":true,\"resource\":{\"generation\":\"1766800000000001\"}}").handle(exchange);
+        });
+
+        String generation = new CloudStorageObjects(server.baseUrl(), json)
+                .copy("media", "members/a.webp", "evidence", "reports/x/y.webp", "image/webp", "private, no-store", soon());
+
+        assertThat(generation).isEqualTo("1766800000000001");
+        String first = "POST /storage/v1/b/media/o/members%2Fa.webp/rewriteTo/b/evidence/o/reports%2Fx%2Fy.webp?ifGenerationMatch=0";
+        assertThat(requests).extracting(request -> request.substring(0, request.indexOf(" {")))
+                .containsExactly(first, first + "&rewriteToken=t%2B%2F%3D1", first + "&rewriteToken=t%2B%2F%3D2");
+        assertThat(requests).allSatisfy(request -> assertThat(json.readTree(request.substring(request.indexOf(" {"))))
+                .isEqualTo(json.readTree("{\"contentType\":\"image/webp\",\"cacheControl\":\"private, no-store\"}")));
+    }
+
+    @Test
+    @DisplayName("이미 있는 객체에는 복사하지 않고, generation이나 이어 갈 토큰이 없는 응답은 성공으로 보지 않는다")
+    void rejectsUnusableCopy() {
+        assertThat(copyFailure(FakeStorageServer.respond(412, new byte[0]))).isEqualTo("HTTP_412 true");
+        assertThat(copyFailure(FakeStorageServer.respond(404, new byte[0]))).isEqualTo("HTTP_404 true");
+        assertThat(copyFailure(respondJson("{\"done\":true,\"resource\":{}}"))).isEqualTo("UNEXPECTED_RESPONSE true");
+        assertThat(copyFailure(respondJson("{\"done\":false}"))).isEqualTo("UNEXPECTED_RESPONSE true");
+        assertThat(copyFailure(respondJson("<html>"))).endsWith(" true");
+    }
+
+    @Test
+    @DisplayName("끝나지 않는 복사는 시한에 끊는다")
+    void cutsEndlessCopy() {
+        server.behave(respondJson("{\"done\":false,\"rewriteToken\":\"t\"}"));
+        long started = System.nanoTime();
+
+        assertThat(copyFailure(System.nanoTime() + Duration.ofMillis(500).toNanos())).isEqualTo("TIMEOUT false");
+
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isBetween(Duration.ofMillis(500), Duration.ofSeconds(5));
+    }
+
+    private String copyFailure(FakeStorageServer.Behavior behavior) {
+        server.behave(behavior);
+        return copyFailure(soon());
+    }
+
+    private String copyFailure(long deadline) {
+        CloudStorageObjects objects = new CloudStorageObjects(server.baseUrl(), json);
+        CloudStorageObjects.StorageException thrown = catchThrowableOfType(CloudStorageObjects.StorageException.class,
+                () -> objects.copy("media", "members/a.webp", "evidence", "reports/x/y.webp", "image/webp", "private, no-store", deadline));
+        return thrown.reason() + " " + thrown.needsAttention();
+    }
+
+    private static FakeStorageServer.Behavior respondJson(String body) {
+        return FakeStorageServer.respond(200, body.getBytes(StandardCharsets.UTF_8));
     }
 
     @Test
