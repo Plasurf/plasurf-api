@@ -7,7 +7,9 @@ import com.plasurf.api.record.controller.PlaceFixture;
 import com.plasurf.api.social.controller.SocialFixture;
 import com.plasurf.api.support.FixedTestClock;
 import com.plasurf.api.support.PostgresTestDatabase;
+import java.math.BigDecimal;
 import java.net.http.HttpResponse;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -63,5 +65,25 @@ class MediaControllerUnconfiguredTest {
         HttpResponse<String> status = f.send("GET", "/media/" + id, token, null);
         assertThat(status.statusCode()).isEqualTo(200);
         assertThat(f.body(status).get("status").asString()).isEqualTo("ready");
+    }
+
+    @Test
+    @DisplayName("연결된 사진 열람은 503이고, 볼 수 없거나 연결되지 않은 사진은 설정과 관계없이 404다")
+    void attachedPhotos() throws Exception {
+        UUID me = f.member();
+        String token = f.bearer(me);
+        UUID place = p.place("장소");
+        UUID media = p.media(me);
+        UUID review = UUID.randomUUID();
+        p.record(me, place).review(review, 1, BigDecimal.ONE, "리뷰", List.of(media)).insert();
+        UUID post = p.post(UUID.randomUUID(), me, place, SocialFixture.NOW);
+        jdbc.update("INSERT INTO post_photos (post_id, media_id, position) VALUES (?, ?, 1)", post, media);
+        p.profilePhoto(me, media);
+
+        for (String path : List.of("/representative-reviews/" + review, "/posts/" + post, "/profiles/" + me)) {
+            String photo = path.startsWith("/profiles") ? "/photo/" : "/photos/";
+            f.assertError(f.send("GET", path + photo + media, token, null), 503, "SERVICE_UNAVAILABLE");
+            f.assertError(f.send("GET", path + photo + UUID.randomUUID(), token, null), 404, "NOT_FOUND");
+        }
     }
 }

@@ -14,7 +14,7 @@ import org.springframework.stereotype.Repository;
  * SQL로 읽는 이유: 프로필 열, 노출 제한, 관계 수를 한 번에 읽는다.
  * 본인의 저장 장소와 관계 목록은 늘 볼 수 있어 두 canView 값은 true다.
  * 관계 수는 다른 회원 기준 ProfileView와 같은 조각(ProfileViewSql)을 viewer = 본인으로 쓴다. 두 화면의 수가 같은 기준으로 세어지게 한다.
- * 사진 미디어의 상태는 보지 않는다: 문서상 ready가 된 미디어만 프로필에 연결되고, 미디어 업로드 기능은 아직 없다.
+ * 사진 미디어의 상태는 보지 않는다: ready인 미디어만 프로필에 연결된다. 열람 경로는 상태를 다시 확인한다.
  */
 @Repository
 @RequiredArgsConstructor

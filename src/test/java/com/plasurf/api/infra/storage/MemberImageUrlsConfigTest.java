@@ -40,7 +40,7 @@ class MemberImageUrlsConfigTest {
             assertThat(upload.url()).startsWith("https://storage.googleapis.com/test-uploads/members/a?")
                     .contains("&X-Goog-Date=20261226T203045Z&X-Goog-Expires=600&");
             assertThat(upload.headers()).isEqualTo(Map.of("Content-Type", "image/png", "x-goog-content-length-range", "1,20971520"));
-            assertThat(urls.preview("members/a.webp").orElseThrow())
+            assertThat(urls.download("members/a.webp").orElseThrow())
                     .startsWith("https://storage.googleapis.com/test-media/members/a.webp?").contains("&X-Goog-Expires=300&");
         });
     }
@@ -52,7 +52,7 @@ class MemberImageUrlsConfigTest {
             with("test-media", bucket, "", " ").run(context -> {
                 MemberImageUrls urls = context.getBean(MemberImageUrls.class);
                 assertThat(urls.upload("members/a", "image/png", Instant.now())).isEmpty();
-                assertThat(urls.preview("members/a.webp")).isEmpty();
+                assertThat(urls.download("members/a.webp")).isEmpty();
             });
         }
     }

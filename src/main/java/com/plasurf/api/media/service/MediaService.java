@@ -70,7 +70,7 @@ public class MediaService {
         if (!image.ready(clock.instant())) {
             throw new ApiException(ErrorCode.MEDIA_NOT_READY);
         }
-        return memberImageUrls.preview(image.storageKey()).orElseThrow(() -> new ApiException(ErrorCode.SERVICE_UNAVAILABLE));
+        return memberImageUrls.download(image.storageKey()).orElseThrow(() -> new ApiException(ErrorCode.SERVICE_UNAVAILABLE));
     }
 
     private MemberImage find(MemberPrincipal member, UUID mediaId) {
