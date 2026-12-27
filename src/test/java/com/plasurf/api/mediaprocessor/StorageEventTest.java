@@ -656,12 +656,13 @@ class StorageEventTest {
         void countsCommittedFailure() throws Exception {
             storage.display(displayKey, "1", new byte[1]);
             double before = failures("PROCESSING_FAILED");
+            double othersBefore = failures("UNSUPPORTED_TYPE") + failures("TOO_LARGE");
 
             assertThat(deliver()).isEqualTo(204);
             assertThat(deliver()).isEqualTo(204);
 
             assertThat(failures("PROCESSING_FAILED")).isEqualTo(before + 1);
-            assertThat(failures("UNSUPPORTED_TYPE") + failures("TOO_LARGE")).isZero();
+            assertThat(failures("UNSUPPORTED_TYPE") + failures("TOO_LARGE")).isEqualTo(othersBefore);
         }
 
         @Test
