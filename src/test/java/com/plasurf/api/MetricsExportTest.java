@@ -119,10 +119,10 @@ class MetricsExportTest {
         long started = System.nanoTime();
         context.close();
 
-        // 보내던 전송(5초)을 기다리고 마지막 값을 보낸다(5초).
-        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(11));
-        LogCheck.all(output).hasLine("WARN", "지표를 보내지 못했습니다", "reason=HTTP_500")
-                .hasLine("WARN", "지표를 보내지 못했습니다", "reason=TIMEOUT")
+        // 보내던 전송(2초)을 기다리고 마지막 값을 보낸다(2초).
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(7));
+        LogCheck.all(output).hasLine("WARN", "지표를 보내지 못했다", "reason=HTTP_500")
+                .hasLine("WARN", "지표를 보내지 못했다", "reason=TIMEOUT")
                 .lacks("응답 본문", BODY)
                 .lacks("Micrometer의 실패 로그", "Failed to publish metrics")
                 .lacks("전송 라이브러리의 실패 로그", "Failed to export");

@@ -31,8 +31,11 @@ class GoogleMetricsSender implements OtlpMetricsSender {
     /** 근거: https://docs.cloud.google.com/stackdriver/docs/reference/telemetry/v1.metrics.post "Authorization scopes" (2026-12-28 확인) */
     static final String SCOPE = "https://www.googleapis.com/auth/monitoring.write";
 
-    /** 토큰 발급부터 응답을 다 받을 때까지. 종료 때의 마지막 전송이 Cloud Run이 주는 10초 안에 끝나야 한다. */
-    private static final Duration TIMEOUT = Duration.ofSeconds(5);
+    /**
+     * 토큰 발급부터 응답을 다 받을 때까지. 끊겨도 누적값이라 다음 전송에서 메워지므로 짧게 둔다.
+     * 주의: 종료할 때 마지막 전송이 웹 서버와 재설정 메일 대기열(최대 8초)의 마무리보다 먼저 돈다. Cloud Run은 종료 신호 10초 뒤 강제로 끈다.
+     */
+    private static final Duration TIMEOUT = Duration.ofSeconds(2);
 
     private static final Logger log = LoggerFactory.getLogger(GoogleMetricsSender.class);
 
@@ -68,7 +71,7 @@ class GoogleMetricsSender implements OtlpMetricsSender {
     }
 
     private static void failed(String reason) {
-        log.warn("지표를 보내지 못했습니다: reason={}", reason);
+        log.warn("지표를 보내지 못했다: reason={}", reason);
     }
 
     private int exchange(Request request) throws IOException, InterruptedException {

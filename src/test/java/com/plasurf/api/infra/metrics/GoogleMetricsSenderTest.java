@@ -38,7 +38,7 @@ class GoogleMetricsSenderTest {
 
     private static final String TOKEN = "secret-access-token";
     private static final String BODY = "secret-response-body";
-    private static final String WARNING = "지표를 보내지 못했습니다";
+    private static final String WARNING = "지표를 보내지 못했다";
     private static final byte[] METRICS = {10, 1, 2, 3};
 
     private final FakeStorageServer server = new FakeStorageServer();
@@ -117,7 +117,7 @@ class GoogleMetricsSenderTest {
     }
 
     @Test
-    @DisplayName("응답이 없으면 5초에 끊는다")
+    @DisplayName("응답이 없으면 2초에 끊는다")
     void stopsWaitingForResponse(CapturedOutput output) throws Exception {
         server.behave(server.hang());
 
@@ -127,7 +127,7 @@ class GoogleMetricsSenderTest {
     }
 
     @Test
-    @DisplayName("응답 본문이 멈춰도 5초에 끊는다")
+    @DisplayName("응답 본문이 멈춰도 2초에 끊는다")
     void stopsWaitingForBody(CapturedOutput output) throws Exception {
         server.behave(server.hangInBody(BODY.getBytes(StandardCharsets.UTF_8)));
 
@@ -137,7 +137,7 @@ class GoogleMetricsSenderTest {
     }
 
     @Test
-    @DisplayName("토큰 발급이 멈춰도 5초에 끝나고, 늦게 받은 토큰으로 보내지 않는다")
+    @DisplayName("토큰 발급이 멈춰도 2초에 끝나고, 늦게 받은 토큰으로 보내지 않는다")
     void stopsWaitingForToken(CapturedOutput output) throws Exception {
         List<HttpRequest> sent = new CopyOnWriteArrayList<>();
         var release = new CountDownLatch(1);
@@ -196,7 +196,7 @@ class GoogleMetricsSenderTest {
     private static void assertEndsAtTimeout(GoogleMetricsSender sender, String address) throws Exception {
         long started = System.nanoTime();
         sender.send(request(address));
-        assertThat(Duration.ofNanos(System.nanoTime() - started)).isBetween(Duration.ofMillis(4_900), Duration.ofSeconds(7));
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isBetween(Duration.ofMillis(1_900), Duration.ofSeconds(4));
     }
 
     private static OtlpMetricsSender.Request request(String address) {

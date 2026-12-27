@@ -95,7 +95,7 @@ set -a; . ./.env; set +a
 
 - 보내는 지표는 `hikaricp.connections.active`, `.pending`, `.acquire`(`.acquire.max` 포함), `.timeout`이고 라벨은 `pool`이다. 다른 지표는 만들지 않는다. 더하려면 `application.yml`의 `management.metrics.enable`에 적는다.
 - 리소스 속성은 `gcp.project_id`, `cloud.region`, `cloud.platform=gcp_cloud_run`, `service.name`(`plasurf-api`, `media-processor`), `service.instance.id`(시작할 때 만든 UUID)와 Micrometer가 더하는 `telemetry.sdk.*` 셋이다.
-- 60초마다 보내고 끌 때 한 번 더 보낸다. 값은 누적이라 실패해도 다시 보내지 않는다. 전송은 토큰 발급부터 5초에 끊고, 실패하면 `지표를 보내지 못했습니다: reason=...` 경고 한 줄만 남긴다.
+- 60초마다 보내고 끌 때 한 번 더 보낸다. 값은 누적이라 실패해도 다시 보내지 않는다. 전송은 토큰 발급부터 2초에 끊고, 실패하면 `지표를 보내지 못했다: reason=...` 경고 한 줄만 남긴다.
 - 인증은 실행 환경의 서비스 계정(ADC, 범위 `monitoring.write`)이다. 토큰은 위 기본 주소로만 보낸다.
 
 ## DB

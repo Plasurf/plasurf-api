@@ -25,7 +25,7 @@ public class MetricsConfig {
             @Value("${plasurf.metrics.location:}") String location) {
         if (projectId.isBlank() || location.isBlank()) {
             throw new IllegalStateException(
-                    "지표를 켜면 PLASURF_METRICS_PROJECT_ID와 PLASURF_METRICS_LOCATION이 있어야 합니다");
+                    "지표를 켜면 PLASURF_METRICS_PROJECT_ID와 PLASURF_METRICS_LOCATION이 있어야 한다");
         }
         // HTTP/1.1로 고정하고 리다이렉트를 따라가지 않는다(기본값). 이유는 infra/storage/CloudStorageLegalDocuments와 같다.
         return new GoogleMetricsSender(HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build(),
