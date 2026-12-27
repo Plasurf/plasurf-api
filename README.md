@@ -13,6 +13,13 @@ Plasurf 회원 API 서버. Java 25, Spring Boot 4.2.0, Gradle.
 | `api` | Cloud Run 서비스 | `api.plasurf.com` 회원 API. 웹이 호출한다 |
 | `mediaprocessor` | Cloud Run 서비스 (내부 전용) | Pub/Sub 푸시를 받아 업로드된 이미지를 처리한다 |
 
+프로필마다 싣는 빈이 다르다.
+
+- `api`(프로필이 없어도 같다)는 `mediaprocessor` 패키지를 뺀 전부를 싣는다(`MemberApiBeans`).
+- `mediaprocessor`는 `mediaprocessor` 패키지와 골라 적은 공통 빈만 싣는다(`MediaProcessorBeans`). DB 접속 정보(`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`)만으로 뜨고, HMAC 키, 메일, 소셜 로그인, 서명 설정이 필요 없다. 회원 API 경로는 404다. 푸시를 받는 부분은 아직 없다.
+- `mediaprocessor`는 JPA를 쓰지 않고 DB 연결을 최대 2개 연다(plasurf-docs `infrastructure/postgresql.md` "연결 풀과 예산").
+- 두 프로필을 함께 켜지 않는다. 함께 켜면 회원 API가 실리지 않는다.
+
 ## 시작
 
 ```bash
@@ -131,6 +138,7 @@ curl -i http://127.0.0.1:8080/api/v1/consent-documents/example/v1
 ```
 plasurf-api/
 ├── src/main/java/com/plasurf/api/
+│   ├── MemberApiBeans, MediaProcessorBeans  프로필마다 싣는 빈 (위 "이 레포가 만드는 것")
 │   ├── auth/ profile/ place/ ...   기능 도메인 9개 (아래 표)
 │   ├── mediaprocessor/             이미지 처리
 │   ├── common/                     도메인과 무관한 공통 코드 (오류 응답, 요청 ID, 요청 출처, 토큰)
@@ -173,6 +181,7 @@ plasurf-api/
 - controller는 repository를 직접 쓰지 않는다.
 - `common`은 기능 도메인에 의존하지 않는다.
 - `mediaprocessor`는 controller와 `config`에 의존하지 않는다.
+- `mediaprocessor`는 JPA와 Spring Data를 쓰지 않는다. DB는 `JdbcTemplate`으로 다룬다.
 - 최상위 패키지끼리 순환 의존이 없다.
 
 ## 공통 규칙
