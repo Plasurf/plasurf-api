@@ -36,7 +36,7 @@ public class OAuthStartService {
     /** 인증 시도의 유효기간. 브라우저 확인용 쿠키의 Max-Age도 같다(같은 절). */
     public static final Duration LIFETIME = Duration.ofMinutes(10);
 
-    /** DB 오류로 멈춘 OAuth 요청의 로그 문구. 운영 지표가 이 문구를 센다(plasurf-docs infrastructure/operations.md). */
+    /** DB 오류로 멈춘 OAuth 요청의 로그 문구. 횟수는 지표 plasurf.oauth.interruptions가 센다(plasurf-docs infrastructure/operations.md). */
     static final String DATABASE_FAILURE = "DB 오류로 OAuth 요청을 중단했다: provider={} purpose={} stage={} cause={}";
 
     private final OAuthClients clients;
