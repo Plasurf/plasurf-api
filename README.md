@@ -93,7 +93,18 @@ set -a; . ./.env; set +a
 | `PLASURF_METRICS_PROJECT_ID` | 지표를 받을 프로젝트(`gcp.project_id`). 켰는데 비면 시작하지 않는다 |
 | `PLASURF_METRICS_LOCATION` | 리전(`cloud.region`). 켰는데 비면 시작하지 않는다 |
 
-- 보내는 지표는 `hikaricp.connections.active`, `.pending`, `.acquire`(`.acquire.max` 포함), `.timeout`이고 라벨은 `pool`이다. 다른 지표는 만들지 않는다. 더하려면 `application.yml`의 `management.metrics.enable`에 적는다.
+- 연결 풀 지표는 `hikaricp.connections.active`, `.pending`, `.acquire`(`.acquire.max` 포함), `.timeout`이고 라벨은 `pool`이다.
+- 업무 지표는 누적 횟수이고, 라벨 조합을 시작할 때 0으로 만든다. `realm`은 `MEMBER`다.
+
+  | 지표 | 라벨 | 세는 때 |
+  |---|---|---|
+  | `plasurf.mail.sends` | `realm`, `purpose`, `result` | 발송 접수 결과가 정해진 때 |
+  | `plasurf.mail.rate_limited` | `realm`, `purpose` | 서비스 요청 한도로 보내지 않은 때 |
+  | `plasurf.login.blocks` | `realm`, `scope` | 새 차단이 커밋된 때. 이미 차단된 시도는 세지 않는다 |
+  | `plasurf.oauth.interruptions` | `stage` | 소셜 로그인이 DB 오류로 중단된 때 |
+  | `plasurf.media.conversion_failures` | `code` | 이미지 처리기가 `FAILED`를 저장한 때. 처리기만 보낸다 |
+
+- 다른 지표는 만들지 않는다. 더하려면 `application.yml`의 `management.metrics.enable`에 적는다.
 - 리소스 속성은 `gcp.project_id`, `cloud.region`, `cloud.platform=gcp_cloud_run`, `service.name`(`plasurf-api`, `media-processor`), `service.instance.id`(시작할 때 만든 UUID)와 Micrometer가 더하는 `telemetry.sdk.*` 셋이다.
 - 60초마다 보내고 끌 때 한 번 더 보낸다. 값은 누적이라 실패해도 다시 보내지 않는다. 전송은 토큰 발급부터 2초에 끊고, 실패하면 `지표를 보내지 못했다: reason=...` 경고 한 줄만 남긴다. 200이어도 일부 값을 거절했으면 `reason=PARTIALLY_REJECTED`다.
 - 인증은 실행 환경의 서비스 계정(ADC, 범위 `monitoring.write`)이다. 토큰은 위 기본 주소로만 보낸다.
