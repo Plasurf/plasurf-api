@@ -4,9 +4,9 @@ import com.google.auth.oauth2.ComputeEngineCredentials;
 import com.google.auth.oauth2.GoogleCredentials;
 import java.io.IOException;
 
-/** Cloud Storage 요청에 실을 접근 토큰. 테스트에서 바꿔 끼운다. */
+/** Cloud Storage 요청에 실을 접근 토큰. 지표 전송(infra/metrics)도 범위만 바꿔 같은 방식으로 받는다. 테스트에서 바꿔 끼운다. */
 @FunctionalInterface
-interface StorageAccessToken {
+public interface StorageAccessToken {
 
     String READ_ONLY = "https://www.googleapis.com/auth/devstorage.read_only";
     /** 표시용 파일을 만드는 이미지 처리기와 신고 증빙을 복사하는 회원 API가 쓴다. 근거: plasurf-docs infrastructure/deployment.md "객체 저장소" */
@@ -25,7 +25,7 @@ interface StorageAccessToken {
         private final String scope;
         private volatile GoogleCredentials credentials;
 
-        ApplicationDefault(String scope) {
+        public ApplicationDefault(String scope) {
             this.scope = scope;
         }
 

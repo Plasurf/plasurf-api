@@ -21,6 +21,12 @@ spring:
       - org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration
       - org.springframework.boot.data.jpa.autoconfigure.DataJpaRepositoriesAutoConfiguration
 
+management:
+  opentelemetry:
+    resource-attributes:
+      # 지표에서 회원 API와 구분한다(application.yml management.opentelemetry).
+      "[service.name]": media-processor
+
 plasurf:
   storage:
     # 저장소 주소. 기본은 실제 Cloud Storage다. 로컬 가짜 저장소에만 다른 값을 쓴다. 기본 주소가 아니면 토큰을 보내지 않는다.
