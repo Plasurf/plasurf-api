@@ -12,12 +12,15 @@ import com.plasurf.api.support.LogCheck;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.net.http.HttpResponse;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -272,6 +275,122 @@ class MediaControllerTest {
             pool.shutdownNow();
         }
         assertThat(count()).isZero();
+    }
+
+    // 근거: design/api/places-and-records.md "이미지 업로드 주소 발급"의 발급 한도, openapi member/images.yaml createMediaUpload 429
+    @Test
+    @DisplayName("직전 60분에 60번 발급했으면 61번째는 429와 Retry-After이고 행이 늘지 않는다. 그 시각이 되면 다시 발급된다")
+    void limitsUploads() throws Exception {
+        // 60번째로 최근인 발급보다 오래된 행이 있어도 남은 시간은 60번째 시각으로 구한다.
+        issued(me, NOW.minusSeconds(3570), 1);
+        // 남은 시간 뒤에 다시 요청하므로, 접근 토큰이 살아 있게 1분쯤 뒤에 풀리는 값을 쓴다.
+        Instant sixtieth = NOW.minus(Duration.ofMinutes(59)).plusMillis(500);
+        issued(me, sixtieth, 1);
+        issued(me, NOW.minus(Duration.ofMinutes(1)), 59);
+
+        HttpResponse<String> res = upload(JPEG);
+
+        f.assertError(res, 429, "MEDIA_UPLOAD_RATE_LIMITED");
+        assertThat(f.body(res).get("message").asString()).isEqualTo("사진을 너무 많이 올렸습니다. 잠시 후 다시 시도해 주세요.");
+        assertThat(res.headers().firstValue("Retry-After")).contains("61");
+        assertThat(count()).isEqualTo(61);
+
+        clock.set(sixtieth.plus(Duration.ofMinutes(60)));
+        assertThat(upload(JPEG).statusCode()).isEqualTo(201);
+    }
+
+    @Test
+    @DisplayName("같은 계정의 다른 프로필과 삭제한 프로필의 발급, 모든 상태의 발급을 합쳐 센다")
+    void countsWholeAccount() throws Exception {
+        UUID account = jdbc.queryForObject("SELECT account_id FROM profiles WHERE id = ?", UUID.class, me);
+        UUID sibling = f.profile(account, "PUBLIC");
+        UUID deleted = f.profile(account, "PUBLIC");
+        Instant at = NOW.minus(Duration.ofMinutes(10));
+        issued(me, at, 20);
+        issued(sibling, at, 20);
+        issued(deleted, at, 20);
+        f.deleteProfile(deleted);
+        List<String> statuses = List.of("PENDING", "READY", "FAILED", "DELETING");
+        for (int i = 0; i < statuses.size(); i++) {
+            String status = statuses.get(i);
+            jdbc.update("UPDATE media SET status = ?, error_code = ? WHERE id IN (SELECT id FROM media ORDER BY id LIMIT 15 OFFSET ?)",
+                    status, status.equals("FAILED") ? "PROCESSING_FAILED" : null, i * 15);
+        }
+
+        f.assertError(upload(JPEG), 429, "MEDIA_UPLOAD_RATE_LIMITED");
+        assertThat(count()).isEqualTo(60);
+    }
+
+    @Test
+    @DisplayName("다른 계정의 발급은 세지 않고, 400으로 거절한 요청도 세지 않는다")
+    void ignoresOthersAndRejected() throws Exception {
+        issued(f.member(), NOW.minus(Duration.ofMinutes(1)), 60);
+        issued(me, NOW.minus(Duration.ofMinutes(1)), 59);
+
+        f.assertError(upload("{}"), 400, "VALIDATION_FAILED");
+        assertThat(upload(JPEG).statusCode()).isEqualTo(201);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0, 201", "1, 429"})
+    @DisplayName("정확히 60분 전 발급은 세지 않고, 1마이크로초라도 늦으면 센다")
+    void windowBoundary(long micros, int status) throws Exception {
+        issued(me, NOW.minus(Duration.ofMinutes(60)).plusNanos(micros * 1000), 1);
+        issued(me, NOW.minus(Duration.ofMinutes(1)), 59);
+
+        HttpResponse<String> res = upload(JPEG);
+
+        assertThat(res.statusCode()).isEqualTo(status);
+        if (status == 429) {
+            assertThat(res.headers().firstValue("Retry-After")).contains("1");
+        }
+    }
+
+    @Test
+    @DisplayName("ID의 시각이 created_at보다 조금 앞서도(DB 시계가 느림) 구간 안의 발급은 센다")
+    void toleratesClockSkew() throws Exception {
+        Instant at = NOW.minus(Duration.ofMinutes(59));
+        issued(me, at, at.minus(Duration.ofMinutes(4)), 60);
+
+        f.assertError(upload(JPEG), 429, "MEDIA_UPLOAD_RATE_LIMITED");
+    }
+
+    @Test
+    @DisplayName("59건이 있을 때 동시에 두 번 요청하면 201 하나와 429 하나다")
+    void concurrentUploadsStopAtLimit() throws Exception {
+        issued(me, NOW.minus(Duration.ofMinutes(1)), 59);
+        String token = f.bearer(me);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try (HeldLock held = HeldLock.on(
+                "SELECT a.id FROM accounts a JOIN profiles p ON p.account_id = a.id WHERE p.id = ? FOR UPDATE OF a", me)) {
+            Future<HttpResponse<String>> first = pool.submit(() -> f.send("POST", "/media/uploads", token, JPEG));
+            Future<HttpResponse<String>> second = pool.submit(() -> f.send("POST", "/media/uploads", token, JPEG));
+            held.awaitWaiters(2);
+            held.commit();
+
+            assertThat(List.of(first.get(30, TimeUnit.SECONDS).statusCode(), second.get(30, TimeUnit.SECONDS).statusCode()))
+                    .containsExactlyInAnyOrder(201, 429);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(count()).isEqualTo(60);
+    }
+
+    private void issued(UUID profile, Instant createdAt, int count) {
+        issued(profile, createdAt, createdAt, count);
+    }
+
+    /**
+     * 과거 발급을 넣는다. DB의 uuidv7()은 실제 시각이라 고정 시계와 어긋나므로, ID의 시각도 직접 정한다.
+     */
+    private void issued(UUID profile, Instant createdAt, Instant idTime, int count) {
+        for (int i = 0; i < count; i++) {
+            UUID id = new UUID(idTime.toEpochMilli() << 16 | 0x7000,
+                    Long.MIN_VALUE | ThreadLocalRandom.current().nextLong() >>> 2);
+            jdbc.update("INSERT INTO media (id, owner_profile_id, storage_key, content_type, size_bytes, status, upload_expires_at, "
+                            + "created_at, updated_at) VALUES (?, ?, ?, 'image/jpeg', 1024, 'PENDING', ?, ?, ?)",
+                    id, profile, "media/" + id, SocialFixture.ts(createdAt), SocialFixture.ts(createdAt), SocialFixture.ts(createdAt));
+        }
     }
 
     private void assertStatus(HttpResponse<String> res, UUID id, String status, String errorCode) {

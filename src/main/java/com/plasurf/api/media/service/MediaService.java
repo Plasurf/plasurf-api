@@ -11,6 +11,7 @@ import com.plasurf.api.media.dto.MediaStatusView;
 import com.plasurf.api.media.dto.MediaUploadRequest;
 import com.plasurf.api.media.dto.MediaUploadView;
 import com.plasurf.api.media.entity.MemberImage;
+import com.plasurf.api.media.entity.UploadLimit;
 import com.plasurf.api.media.repository.MediaRepository;
 import java.time.Clock;
 import java.time.Instant;
@@ -36,16 +37,22 @@ public class MediaService {
      * 잠금 순서는 다른 회원 쓰기와 같다(MemberLocks). 객체 키에는 이미지 ID만 써서 프로필 ID나 파일 이름이 드러나지 않고,
      * 처리기가 객체 이름에서 ID를 바로 얻는다. 서명은 서버 안의 계산이라 트랜잭션 안에서 해도 외부 호출이 없다.
      *
-     * @throws ApiException 401 SESSION_UNAVAILABLE, 409 PROFILE_UNAVAILABLE, 503 SERVICE_UNAVAILABLE(서명 설정 없음. 행을 만들지 않는다)
+     * 한도는 계정 잠금을 얻은 뒤에 센다. 같은 계정의 발급이 차례로 처리돼 동시에 요청해도 넘지 않는다.
+     *
+     * @throws ApiException 401 SESSION_UNAVAILABLE, 409 PROFILE_UNAVAILABLE, 429 MEDIA_UPLOAD_RATE_LIMITED, 503 SERVICE_UNAVAILABLE(서명 설정 없음. 행을 만들지 않는다)
      */
     @Transactional
     public MediaUploadView issue(MemberPrincipal member, MediaUploadRequest request) {
         memberLocks.lockAccount(member.accountId());
         memberLocks.holdProfile(member.profileId());
         memberPrincipalResolver.recheck(member);
+        Instant now = clock.instant();
+        mediaRepository.findLimitingIssue(member.accountId(), UploadLimit.idFloor(now), UploadLimit.countedAfter(now))
+                .ifPresent(oldest -> {
+                    throw new ApiException(ErrorCode.MEDIA_UPLOAD_RATE_LIMITED, UploadLimit.retryAfter(oldest, now));
+                });
         UUID id = mediaRepository.newId();
         String sourceKey = "members/" + id;
-        Instant now = clock.instant();
         SignedUpload upload = memberImageUrls.upload(sourceKey, request.contentType(), now)
                 .orElseThrow(() -> new ApiException(ErrorCode.SERVICE_UNAVAILABLE));
         mediaRepository.insert(id, member.profileId(), sourceKey + ".webp", sourceKey, request.contentType(), request.sizeBytes(),
