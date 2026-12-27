@@ -48,7 +48,7 @@ plasurf:
   # 로컬 값은 .env(.env.example), 테스트 값은 src/test/resources/config/application.yml에 둔다.
   place-photo-base-url: ${PLASURF_PLACE_PHOTO_BASE_URL:}
 
-  # Cloud Storage. 동의 문서 원문 읽기의 인증은 실행 환경의 서비스 계정(ADC)이라 키 설정이 없다(infra/storage/CloudStorageLegalDocuments).
+  # Cloud Storage. 동의 문서 원문 읽기와 신고 증빙 복사의 인증은 실행 환경의 서비스 계정(ADC)이라 키 설정이 없다(infra/storage/CloudStorageLegalDocuments, CloudStorageEvidencePhotos).
   storage:
     # 저장소 주소. 기본은 실제 Cloud Storage다. 로컬 가짜 저장소에만 다른 값을 쓴다. 기본 주소가 아니면 토큰을 보내지 않는다.
     base-url: ${PLASURF_STORAGE_BASE_URL:https://storage.googleapis.com}
@@ -63,6 +63,9 @@ plasurf:
     # 회원 이미지 원본을 올리는 버킷 이름. HMAC 키가 있는데 비어 있으면 앱이 시작하지 않는다. 키가 없으면 업로드 발급과 미리보기가 503이다.
     # 근거: infra/storage/MemberImageUrlsConfig
     uploads-bucket: ${PLASURF_STORAGE_UPLOADS_BUCKET:}
+    # 신고 증빙 사진의 사본을 두는 버킷 이름. media 버킷에서 복사한다. 둘 중 하나라도 비어 있으면 앱은 시작하고 복사만 실패한다.
+    # 근거: infra/storage/CloudStorageEvidencePhotos
+    evidence-bucket: ${PLASURF_STORAGE_EVIDENCE_BUCKET:}
     hmac-access-id: ${PLASURF_STORAGE_HMAC_ACCESS_ID:}
     hmac-secret: ${PLASURF_STORAGE_HMAC_SECRET:}
 
