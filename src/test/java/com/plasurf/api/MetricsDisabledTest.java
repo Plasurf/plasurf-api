@@ -1,0 +1,54 @@
+package com.plasurf.api;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.plasurf.api.support.PostgresTestDatabase;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.registry.otlp.OtlpMeterRegistry;
+import io.micrometer.registry.otlp.OtlpMetricsSender;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationContext;
+import org.springframework.context.annotation.Import;
+
+/** 지표 설정이 없으면 지금과 같이 뜬다. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(PostgresTestDatabase.class)
+@DisplayName("지표 설정이 없을 때")
+class MetricsDisabledTest {
+
+    @Autowired
+    private ApplicationContext context;
+
+    @LocalServerPort
+    private int port;
+
+    @Test
+    @DisplayName("기본 보낼 주소는 Telemetry API이고, 전송기가 토큰을 보내는 주소와 같다")
+    void defaultsToTelemetryApi() {
+        assertThat(context.getEnvironment().getProperty("management.otlp.metrics.export.url"))
+                .isEqualTo("https://telemetry.googleapis.com/v1/metrics");
+    }
+
+    @Test
+    @DisplayName("지표를 보내는 빈이 없고 actuator 주소가 열리지 않는다")
+    void sendsNothing() throws IOException, InterruptedException {
+        assertThat(context.getBeanNamesForType(OtlpMeterRegistry.class)).isEmpty();
+        assertThat(context.getBeanNamesForType(OtlpMetricsSender.class)).isEmpty();
+        // 연결 풀 밖의 지표(JVM, HTTP 등)는 세지도 않는다.
+        assertThat(context.getBean(MeterRegistry.class).getMeters())
+                .extracting(meter -> meter.getId().getName())
+                .containsExactlyInAnyOrder("hikaricp.connections.active", "hikaricp.connections.pending",
+                        "hikaricp.connections.acquire", "hikaricp.connections.timeout");
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/actuator/health")).build();
+        assertThat(HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(404);
+    }
+}

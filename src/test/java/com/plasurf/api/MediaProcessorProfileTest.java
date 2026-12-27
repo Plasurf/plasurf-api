@@ -53,7 +53,9 @@ class MediaProcessorProfileTest {
             "com.plasurf.api.config.ClockConfig",
             "com.plasurf.api.common.error.GlobalExceptionHandler",
             "com.plasurf.api.common.web.RequestIdFilter",
-            "com.plasurf.api.infra.storage.CloudStorageObjects");
+            "com.plasurf.api.infra.storage.CloudStorageObjects",
+            "com.plasurf.api.infra.metrics.MetricsConfig",
+            "com.plasurf.api.infra.metrics.GoogleMetricsSender");
 
     private final ApplicationContext context;
     private final HttpClient http = HttpClient.newHttpClient();
