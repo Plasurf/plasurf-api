@@ -4,6 +4,7 @@ import com.plasurf.api.profile.repository.ProfileViewQuery;
 import com.plasurf.api.report.entity.ReportTargetType;
 import com.plasurf.api.report.entity.ReportedContent;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -16,6 +17,7 @@ import org.springframework.stereotype.Repository;
 class ReportedProfileReader implements ReportTargetReader {
 
     private static final String LOCK = "SELECT content_version, username, nickname, bio, photo_media_id FROM profiles WHERE id = ? FOR SHARE";
+    private static final String PHOTO_KEY = "SELECT storage_key FROM media WHERE id = ?";
 
     private final ProfileViewQuery profileViewQuery;
     private final JdbcTemplate jdbc;
@@ -46,7 +48,12 @@ class ReportedProfileReader implements ReportTargetReader {
             content.put("username", rs.getString("username"));
             content.put("nickname", rs.getString("nickname"));
             content.put("bio", rs.getString("bio"));
-            return new ReportedContent(rs.getLong("content_version"), content, rs.getObject("photo_media_id") != null);
+            return new ReportedContent(rs.getLong("content_version"), content, photoKeys(rs.getObject("photo_media_id", UUID.class)));
         }, targetId).stream().findFirst();
+    }
+
+    /** 사진 ID는 잠근 행에서 읽었고 이미지의 키는 바뀌지 않아, 잠금을 기다렸어도 본문과 어긋나지 않는다. */
+    private List<String> photoKeys(UUID mediaId) {
+        return mediaId == null ? List.of() : jdbc.queryForList(PHOTO_KEY, String.class, mediaId);
     }
 }

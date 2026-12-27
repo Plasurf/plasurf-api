@@ -4,6 +4,7 @@ import com.plasurf.api.record.repository.PlaceReviewQuery;
 import com.plasurf.api.report.entity.ReportTargetType;
 import com.plasurf.api.report.entity.ReportedContent;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -18,8 +19,9 @@ class ReportedReviewReader implements ReportTargetReader {
 
     private static final String OWNER = "SELECT profile_id FROM profile_places WHERE review_id = ?";
     private static final String LOCK = "SELECT review_version, place_id, rating, review FROM profile_places WHERE review_id = ? FOR SHARE";
-    private static final String HAS_PHOTOS = "SELECT EXISTS (SELECT 1 FROM profile_place_photos ph "
-            + "JOIN profile_places pp ON pp.id = ph.profile_place_id WHERE pp.review_id = ?)";
+    private static final String PHOTO_KEYS = "SELECT m.storage_key FROM profile_place_photos ph "
+            + "JOIN profile_places pp ON pp.id = ph.profile_place_id JOIN media m ON m.id = ph.media_id "
+            + "WHERE pp.review_id = ? ORDER BY ph.position";
 
     private final PlaceReviewQuery placeReviewQuery;
     private final JdbcTemplate jdbc;
@@ -47,8 +49,8 @@ class ReportedReviewReader implements ReportTargetReader {
             content.put("placeId", rs.getObject("place_id", UUID.class));
             content.put("rating", rs.getBigDecimal("rating"));
             content.put("text", rs.getString("review"));
-            return new ReportedContent(rs.getLong("review_version"), content, false);
+            return new ReportedContent(rs.getLong("review_version"), content, List.of());
         }, targetId).stream().findFirst()
-                .map(review -> new ReportedContent(review.version(), review.content(), jdbc.queryForObject(HAS_PHOTOS, Boolean.class, targetId)));
+                .map(review -> new ReportedContent(review.version(), review.content(), jdbc.queryForList(PHOTO_KEYS, String.class, targetId)));
     }
 }

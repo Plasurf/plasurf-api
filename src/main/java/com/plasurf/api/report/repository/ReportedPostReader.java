@@ -4,6 +4,7 @@ import com.plasurf.api.post.repository.PostReadQuery;
 import com.plasurf.api.report.entity.ReportTargetType;
 import com.plasurf.api.report.entity.ReportedContent;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -17,7 +18,8 @@ class ReportedPostReader implements ReportTargetReader {
 
     private static final String OWNER = "SELECT author_profile_id FROM posts WHERE id = ?";
     private static final String LOCK = "SELECT content_version, place_id, body FROM posts WHERE id = ? FOR SHARE";
-    private static final String HAS_PHOTOS = "SELECT EXISTS (SELECT 1 FROM post_photos WHERE post_id = ?)";
+    private static final String PHOTO_KEYS = "SELECT m.storage_key FROM post_photos ph JOIN media m ON m.id = ph.media_id "
+            + "WHERE ph.post_id = ? ORDER BY ph.position";
 
     private final PostReadQuery postReadQuery;
     private final JdbcTemplate jdbc;
@@ -44,8 +46,8 @@ class ReportedPostReader implements ReportTargetReader {
             Map<String, Object> content = new LinkedHashMap<>();
             content.put("placeId", rs.getObject("place_id", UUID.class));
             content.put("text", rs.getString("body"));
-            return new ReportedContent(rs.getLong("content_version"), content, false);
+            return new ReportedContent(rs.getLong("content_version"), content, List.of());
         }, targetId).stream().findFirst()
-                .map(post -> new ReportedContent(post.version(), post.content(), jdbc.queryForObject(HAS_PHOTOS, Boolean.class, targetId)));
+                .map(post -> new ReportedContent(post.version(), post.content(), jdbc.queryForList(PHOTO_KEYS, String.class, targetId)));
     }
 }
