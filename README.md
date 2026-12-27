@@ -80,8 +80,8 @@ set -a; . ./.env; set +a
 
 ### 로그 형식
 
-- 두 프로필 모두 표준 출력에 한 줄 JSON으로 남긴다. 필드는 `time`, `severity`, `message`, `logger`, `thread`이고, 요청 안에서는 `requestId`(`X-Request-Id`와 같은 값), 형식이 맞는 `traceparent` 헤더가 있으면 `logging.googleapis.com/trace`(추적 ID), 예외가 있으면 `stack_trace`(최대 100,000자)가 붙는다. 형식은 `common/log/CloudLoggingFormatter`다.
-- 로컬에서 글자 로그로 보려면 `.env`에 `LOGGING_STRUCTURED_FORMAT_CONSOLE=`처럼 값을 비워 둔다(`.env.example`에 있는 줄). 이미 만든 `.env`에는 이 줄을 직접 더한다.
+- 두 프로필 모두 표준 출력에 한 줄 JSON으로 남긴다. 필드는 `time`, `severity`, `message`, `logger`, `thread`이고, 요청 안에서는 `requestId`(`X-Request-Id`와 같은 값), 형식이 맞는 `traceparent` 헤더가 있으면 `logging.googleapis.com/trace`(추적 ID), 예외가 있으면 `stack_trace`가 붙는다. `message`와 `stack_trace`는 각각 40,000자에서 자른다(Cloud Logging은 한 건에 256KiB까지 받는다). 형식은 `common/log/CloudLoggingFormatter`다.
+- 로컬에서 글자 로그로 보려면 `.env`에 `LOGGING_STRUCTURED_FORMAT_CONSOLE=`처럼 값을 비워 둔다(`.env.example`에 있는 줄). 이미 만든 `.env`에는 이 줄을 직접 더한다. JSON으로 되돌릴 때는 줄을 지우고 새 셸에서 실행하거나 `unset LOGGING_STRUCTURED_FORMAT_CONSOLE`을 한다. Docker로 띄울 때는 `-e LOGGING_STRUCTURED_FORMAT_CONSOLE=`을 준다.
 
 ## DB
 

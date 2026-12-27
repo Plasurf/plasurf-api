@@ -6,6 +6,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.classic.spi.LoggingEvent;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
@@ -107,7 +108,7 @@ class CloudLoggingFormatterTest {
     }
 
     @Test
-    @DisplayName("스택이 상한을 넘으면 100,000자에서 자르고 JSON은 깨지지 않는다")
+    @DisplayName("스택이 상한을 넘으면 40,000자에서 자르고 JSON은 깨지지 않는다")
     void truncatesStackTrace() {
         Exception error = new IllegalStateException("\"\n\\".repeat(50_000));
         LoggingEvent event = event(Level.ERROR, "실패", error, Map.of());
@@ -115,20 +116,34 @@ class CloudLoggingFormatterTest {
         String output = formatter.format(event);
 
         assertOneLine(output);
-        assertThat(parse(output).get("stack_trace").asString()).hasSize(100_000);
+        assertThat(parse(output).get("stack_trace").asString()).hasSize(40_000);
     }
 
     @Test
     @DisplayName("상한이 이모지 가운데면 그 글자를 빼고 자른다")
     void doesNotSplitSurrogatePair() {
         String prefix = "java.lang.IllegalStateException: ";
-        String padding = "a".repeat(100_000 - prefix.length() - 1);
+        String padding = "a".repeat(40_000 - prefix.length() - 1);
         Exception error = new IllegalStateException(padding + "😀".repeat(10));
         LoggingEvent event = event(Level.ERROR, "실패", error, Map.of());
 
         String stackTrace = parse(formatter.format(event)).get("stack_trace").asString();
 
-        assertThat(stackTrace).hasSize(99_999).endsWith("a");
+        assertThat(stackTrace).hasSize(39_999).endsWith("a");
+    }
+
+    @Test
+    @DisplayName("문장과 스택이 모두 한글로 길어도 한 건이 Cloud Logging의 상한 256KiB를 넘지 않는다")
+    void fitsEntryLimit() {
+        String korean = "가".repeat(200_000);
+        LoggingEvent event = event(Level.ERROR, korean, new IllegalStateException(korean),
+                Map.of("requestId", "req_1", "traceId", "0af7651916cd43dd8448eb211c80319c"));
+
+        String output = formatter.format(event);
+
+        assertThat(output.getBytes(StandardCharsets.UTF_8).length).isLessThan(256 * 1024);
+        assertThat(parse(output).get("message").asString()).hasSize(40_000);
+        assertThat(parse(output).get("requestId").asString()).isEqualTo("req_1");
     }
 
     private LoggingEvent event(Level level, String message, Throwable error, Map<String, String> mdc, Object... args) {
