@@ -3,6 +3,7 @@ package com.plasurf.api.infra.metrics;
 import com.plasurf.api.infra.storage.StorageAccessToken;
 import io.micrometer.registry.otlp.OtlpMetricsSender;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -37,6 +38,8 @@ class GoogleMetricsSender implements OtlpMetricsSender {
      */
     private static final Duration TIMEOUT = Duration.ofSeconds(2);
 
+    private static final int EMPTY_RESPONSE_BYTES = 2;
+
     private static final Logger log = LoggerFactory.getLogger(GoogleMetricsSender.class);
 
     private final HttpClient http;
@@ -50,12 +53,12 @@ class GoogleMetricsSender implements OtlpMetricsSender {
     /** 요청 전체를 따로 띄우고 시한까지만 기다린다. 이유는 infra/storage/CloudStorageObjects의 send와 같다. */
     @Override
     public void send(Request request) {
-        FutureTask<Integer> task = new FutureTask<>(() -> exchange(request));
+        FutureTask<String> task = new FutureTask<>(() -> exchange(request));
         Thread.ofVirtual().name("metrics-send").start(task);
         try {
-            int status = task.get(TIMEOUT.toNanos(), TimeUnit.NANOSECONDS);
-            if (status / 100 != 2) {
-                failed("HTTP_" + status);
+            String problem = task.get(TIMEOUT.toNanos(), TimeUnit.NANOSECONDS);
+            if (problem != null) {
+                failed(problem);
             }
         } catch (TimeoutException e) {
             task.cancel(true);
@@ -74,7 +77,8 @@ class GoogleMetricsSender implements OtlpMetricsSender {
         log.warn("지표를 보내지 못했다: reason={}", reason);
     }
 
-    private int exchange(Request request) throws IOException, InterruptedException {
+    /** @return 모두 받아들였으면 null, 아니면 로그에 적을 이유 */
+    private String exchange(Request request) throws IOException, InterruptedException {
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(request.getAddress()))
                 .POST(HttpRequest.BodyPublishers.ofByteArray(request.getMetricsData()));
         request.getHeaders().forEach(builder::setHeader);
@@ -87,8 +91,15 @@ class GoogleMetricsSender implements OtlpMetricsSender {
                 throw new InterruptedException();
             }
         }
-        // 응답 본문은 받아서 버린다.
-        return http.send(builder.build(), HttpResponse.BodyHandlers.discarding()).statusCode();
+        HttpResponse<InputStream> response = http.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
+        try (InputStream body = response.body()) {
+            if (response.statusCode() / 100 != 2) {
+                return "HTTP_" + response.statusCode();
+            }
+            // 일부 값만 거절해도 200이고, 그때만 본문(partial_success)에 내용이 있다. 비었으면 0바이트나 2바이트다. 내용은 남기지 않는다.
+            // 근거: https://opentelemetry.io/docs/specs/otlp/ "Partial Success"
+            return body.readNBytes(EMPTY_RESPONSE_BYTES + 1).length > EMPTY_RESPONSE_BYTES ? "PARTIALLY_REJECTED" : null;
+        }
     }
 
     private String token() {

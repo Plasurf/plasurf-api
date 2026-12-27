@@ -32,10 +32,11 @@ class MetricsDisabledTest {
     private int port;
 
     @Test
-    @DisplayName("기본 보낼 주소는 Telemetry API이고, 전송기가 토큰을 보내는 주소와 같다")
+    @DisplayName("기본 간격은 60초이고, 보낼 주소는 전송기가 토큰을 보내는 Telemetry API다")
     void defaultsToTelemetryApi() {
         assertThat(context.getEnvironment().getProperty("management.otlp.metrics.export.url"))
                 .isEqualTo("https://telemetry.googleapis.com/v1/metrics");
+        assertThat(context.getEnvironment().getProperty("management.otlp.metrics.export.step")).isEqualTo("60s");
     }
 
     @Test

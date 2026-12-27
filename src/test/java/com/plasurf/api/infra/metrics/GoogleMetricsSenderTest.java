@@ -9,7 +9,9 @@ import com.plasurf.api.infra.storage.StorageAccessToken;
 import com.plasurf.api.support.FakeStorageServer;
 import com.plasurf.api.support.LogCheck;
 import io.micrometer.registry.otlp.OtlpMetricsSender;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -133,7 +135,34 @@ class GoogleMetricsSenderTest {
 
         assertEndsAtTimeout(new GoogleMetricsSender(http, () -> TOKEN), server.baseUrl());
 
-        LogCheck.all(output).hasLines(1, WARNING, "reason=TIMEOUT").lacks("응답 본문", BODY);
+        LogCheck.all(output).hasLines(1, WARNING, "reason=TIMEOUT");
+    }
+
+    @Test
+    @DisplayName("200이어도 일부 값을 거절했다는 본문이 있으면 내용 없이 한 줄 남긴다")
+    void logsPartialSuccess(CapturedOutput output) throws Exception {
+        // ExportMetricsServiceResponse{partial_success{rejected_data_points=1, error_message=BODY}}
+        byte[] message = BODY.getBytes(StandardCharsets.UTF_8);
+        var partial = new ByteArrayOutputStream();
+        partial.writeBytes(new byte[] {10, (byte) (message.length + 4), 8, 1, 18, (byte) message.length});
+        partial.writeBytes(message);
+        server.behave(FakeStorageServer.respond(200, partial.toByteArray()));
+
+        new GoogleMetricsSender(http, () -> TOKEN).send(request(server.baseUrl()));
+
+        LogCheck.all(output).hasLines(1, WARNING).hasLines(1, "WARN", "reason=PARTIALLY_REJECTED").lacks("응답 본문", BODY);
+    }
+
+    @Test
+    @DisplayName("거절한 값이 없는 200 본문은 경고하지 않는다")
+    void acceptsEmptyPartialSuccess(CapturedOutput output) throws Exception {
+        for (byte[] body : List.of(new byte[0], new byte[] {10, 0})) {
+            server.behave(FakeStorageServer.respond(200, body));
+
+            new GoogleMetricsSender(http, () -> TOKEN).send(request(server.baseUrl()));
+        }
+
+        LogCheck.all(output).hasLines(0, WARNING);
     }
 
     @Test
@@ -208,6 +237,7 @@ class GoogleMetricsSenderTest {
         HttpClient client = mock(HttpClient.class);
         HttpResponse<Object> response = mock(HttpResponse.class);
         when(response.statusCode()).thenReturn(status);
+        when(response.body()).thenReturn(InputStream.nullInputStream());
         when(client.send(any(), any())).thenAnswer(invocation -> {
             sent.add(invocation.getArgument(0));
             return response;

@@ -60,18 +60,18 @@ class MetricsExportTest {
     }
 
     @ParameterizedTest
-    @DisplayName("60초 간격이라 끌 때 마지막 값을 보내고, 연결 풀 지표와 정한 리소스 속성만 담는다")
+    @DisplayName("끌 때 마지막 값을 보내고, 연결 풀 지표와 정한 리소스 속성만 담는다")
     @CsvSource({"default, plasurf-api", "mediaprocessor, media-processor"})
     void sendsPoolMetricsOnShutdown(String profile, String serviceName) {
         receiver.behave(exchange -> {
             received.add(exchange.getRequestBody().readAllBytes());
             exchange.sendResponseHeaders(200, -1);
         });
-        context = start(profile);
+        // 첫 전송은 간격의 경계(예: 매분 0초)에 맞춰 예약된다. 60초로 두면 경계 근처에서 종료 전송과 섞인다.
+        context = start(profile, "--management.otlp.metrics.export.step=1d");
         // Boot의 기본 전송기는 토큰 없이 보낸다.
         assertThat(context.getBean(OtlpMetricsSender.class).getClass().getSimpleName()).isEqualTo("GoogleMetricsSender");
         OtlpConfig config = context.getBean(OtlpConfig.class);
-        assertThat(config.step()).isEqualTo(Duration.ofSeconds(60));
         // 타이머 하나는 값 2개(분포와 .max)라 meter 수로 세는 묶음은 100까지다. Telemetry API는 요청 하나에 값 200개까지 받는다.
         assertThat(config.batchSize()).isEqualTo(100);
         assertThat(received).isEmpty();
