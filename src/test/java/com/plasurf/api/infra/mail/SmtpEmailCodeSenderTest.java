@@ -283,12 +283,16 @@ class SmtpEmailCodeSenderTest {
         }
     }
 
-    /** 발송 대기 제한(10초)보다 SMTP 읽기 제한(0.5초)을 짧게 둬 발송기의 판정을 본다. */
+    /**
+     * 발송 대기 제한(10초)보다 SMTP 읽기 제한(3초)을 짧게 둬 발송기의 판정을 본다.
+     *
+     * 주의: 더 줄이지 않는다. 0.5초로 두면 본문을 보내기 전의 응답이 그보다 늦을 때 접수 미확인이 실패로 나온다(2026-12-27, #143).
+     */
     private static JavaMailSenderImpl smtpTo(int port) {
         JavaMailSenderImpl smtp = new JavaMailSenderImpl();
         smtp.setHost("localhost");
         smtp.setPort(port);
-        smtp.getJavaMailProperties().put("mail.smtp.timeout", "500");
+        smtp.getJavaMailProperties().put("mail.smtp.timeout", "3000");
         return smtp;
     }
 
