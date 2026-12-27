@@ -1,4 +1,17 @@
 # media-processor. Pub/Sub 푸시만 받는 내부 전용 Cloud Run 서비스다.
 # 근거: plasurf-docs infrastructure/deployment.md "실행 환경"
+# DB 접속 정보만으로 뜬다. 싣는 빈은 MediaProcessorBeans에 적는다.
 server:
   port: ${PORT:8080}
+spring:
+  datasource:
+    hikari:
+      # 처리기의 연결 예산은 인스턴스당 2개다. 근거: plasurf-docs infrastructure/postgresql.md "연결 풀과 예산"
+      maximum-pool-size: 2
+  # JPA를 쓰지 않는다. 켜면 회원 API의 엔티티와 저장소 인터페이스까지 읽고, 처리기 계정에 권한이 없는 테이블에 기대게 된다.
+  # media와 media_deletion_jobs는 JdbcTemplate으로 다룬다(회원 API의 media/repository와 같다). 그래서 ddl-auto: validate도 돌지 않는다.
+  # 엔티티 검사는 원래 media를 보지 않았다(media 엔티티가 없다). 스키마는 회원 API와 테스트가 확인한다.
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration
+      - org.springframework.boot.data.jpa.autoconfigure.DataJpaRepositoriesAutoConfiguration
