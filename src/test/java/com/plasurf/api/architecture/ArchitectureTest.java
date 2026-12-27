@@ -29,6 +29,16 @@ class ArchitectureTest {
             .should().dependOnClassesThat().resideInAnyPackage("..controller..", "com.plasurf.api.config..")
             .allowEmptyShould(true);
 
+    /**
+     * 처리기는 JPA를 싣지 않아 Spring Data 저장소와 엔티티를 두면 처리기가 뜨지 않는다. 저장소 인터페이스는 컴포넌트 스캔 필터와
+     * 관계없이 Spring Boot가 찾아 회원 API에도 싣는다. DB는 JdbcTemplate을 쓰는 {@code @Repository}로 다룬다.
+     */
+    @ArchTest
+    static final ArchRule processorDoesNotUseJpa = noClasses()
+            .that().resideInAPackage("com.plasurf.api.mediaprocessor..")
+            .should().dependOnClassesThat().resideInAnyPackage("jakarta.persistence..", "org.springframework.data..")
+            .allowEmptyShould(true);
+
     /** controller는 repository를 직접 부르지 않고 service를 거친다. */
     @ArchTest
     static final ArchRule controllerDoesNotUseRepository = noClasses()
