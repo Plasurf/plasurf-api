@@ -25,6 +25,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 /**
  * 도구 대신 가짜 실행 파일을 둬서 프로세스를 다루는 부분과, 도구를 실행하지 않고 끝나는 검사를 확인한다.
  * 실제 libvips는 ImageConverterTest가 쓴다. docker exec는 끊어도 안의 프로세스가 남아 여기서 확인한다.
+ * 근거: plasurf-docs policies/product-policy.md "이미지 업로드와 변환"(상한과 형식), design/data-lifecycle.md "업로드와 변환"(시간과 재시도)
  */
 @DisplayName("이미지 변환 도구 실행")
 class ImageConverterProcessTest {
@@ -48,7 +49,7 @@ class ImageConverterProcessTest {
     @Test
     @DisplayName("20MiB를 1바이트 넘으면 형식을 보기 전에 TOO_LARGE다")
     void tooManyBytes() throws IOException {
-        byte[] source = new byte[ImageConverter.MAX_SOURCE_BYTES + 1];
+        byte[] source = new byte[20 * 1024 * 1024 + 1];
 
         assertRejectedWithoutTool(source, Failure.TOO_LARGE);
     }
@@ -158,6 +159,22 @@ class ImageConverterProcessTest {
 
         assertThat(result).isEqualTo(new Retryable(Cause.UNAVAILABLE));
         assertThat(work).isEmptyDirectory();
+    }
+
+    @Test
+    @DisplayName("임시 폴더를 지우지 못해도 변환 결과를 돌려준다")
+    void undeletableDirectory() throws IOException {
+        Path script = script("for a in \"$@\"; do case \"$a\" in TMPDIR=*) d=\"${a#TMPDIR=}\" ;; esac; done\n"
+                + "mkdir \"$d/locked\"\nchmod 000 \"$d/locked\"\nexit 1\n");
+
+        ConversionResult result = converter(script).convert(TestImages.png(8, 8), LIMIT);
+
+        assertThat(result).isEqualTo(new Rejected(Failure.PROCESSING_FAILED));
+        // 남은 폴더의 권한을 돌려놔야 테스트가 끝날 때 지워진다.
+        try (Stream<Path> left = Files.list(work)) {
+            Path locked = left.findFirst().orElseThrow().resolve("locked");
+            Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString("rwx------"));
+        }
     }
 
     @Test

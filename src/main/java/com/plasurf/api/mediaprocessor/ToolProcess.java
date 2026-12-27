@@ -49,8 +49,7 @@ final class ToolProcess {
      * @param deadline System.nanoTime() 기준
      */
     static Outcome run(List<String> command, long deadline) {
-        long remaining = deadline - System.nanoTime();
-        if (remaining <= 0) {
+        if (deadline - System.nanoTime() <= 0) {
             return new Outcome.TimedOut();
         }
         Process process;
@@ -69,7 +68,7 @@ final class ToolProcess {
             // 입력을 주지 않으므로 닫지 못해도 결과에는 영향이 없다.
         }
         try {
-            if (!process.waitFor(remaining, TimeUnit.NANOSECONDS)) {
+            if (!process.waitFor(deadline - System.nanoTime(), TimeUnit.NANOSECONDS)) {
                 return new Outcome.TimedOut();
             }
             return new Outcome.Exited(process.exitValue(),

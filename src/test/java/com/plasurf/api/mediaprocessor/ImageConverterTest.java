@@ -160,7 +160,7 @@ class ImageConverterTest {
         @Test
         @DisplayName("파일이 20MiB와 같으면 바꾼다")
         void maxBytes() {
-            byte[] source = Arrays.copyOf(TestImages.jpeg(64, 64), ImageConverter.MAX_SOURCE_BYTES);
+            byte[] source = Arrays.copyOf(TestImages.jpeg(64, 64), 20 * 1024 * 1024);
 
             assertThat(converted(source).width()).isEqualTo(64);
         }

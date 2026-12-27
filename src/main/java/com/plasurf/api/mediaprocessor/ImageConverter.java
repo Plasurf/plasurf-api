@@ -6,6 +6,7 @@ import com.plasurf.api.mediaprocessor.ConversionResult.Failure;
 import com.plasurf.api.mediaprocessor.ConversionResult.Rejected;
 import com.plasurf.api.mediaprocessor.ConversionResult.Retryable;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -191,7 +192,8 @@ public class ImageConverter {
             for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
                 Files.delete(path);
             }
-        } catch (IOException e) {
+        } catch (IOException | UncheckedIOException e) {
+            // Files.walk는 훑는 중의 오류를 UncheckedIOException으로 던진다. 잡지 않으면 끝난 변환의 결과가 예외로 바뀐다.
             log.error("임시 파일을 지우지 못했다: {}", e.getClass().getSimpleName());
         }
     }
