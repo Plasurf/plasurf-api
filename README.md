@@ -24,6 +24,7 @@ cd plasurf-api
 `plasurf-docs/`나 `plasurf-infra/`가 비어 있으면 `git submodule update --init`. 둘 다 private 레포라 접근 권한이 필요하다.
 
 - 테스트는 Docker가 필요하다. Testcontainers가 PostgreSQL을 띄우고 `plasurf-infra/migrations/sql`을 Flyway로 적용한다(아래 "DB").
+- 이미지 변환 테스트는 `Dockerfile`의 `image-tools` 단계를 빌드해 그 안의 libvips를 쓴다. 처음에는 패키지를 받느라 더 걸린다. 로컬에 libvips를 설치하지 않는다.
 
 ## 실행
 
@@ -64,7 +65,7 @@ set -a; . ./.env; set +a
 ./gradlew bootRun --args='--spring.profiles.active=api'
 ```
 
-- 이미지 처리는 `api` 자리에 `mediaprocessor`를 넣는다.
+- 이미지 처리(`mediaprocessor`)는 변환 도구(libvips)가 있어야 해서 `bootRun`이 아니라 아래 Docker 이미지로 실행하고, 프로필에 `mediaprocessor`를 넣는다.
 - 로컬 비밀값을 쓸 때는 `api,local`로 실행한다(아래 "비밀값").
 - Docker: `docker build -t plasurf-api .` 후 `docker run -e DB_URL=... -e DB_USERNAME=... -e DB_PASSWORD=... plasurf-api --spring.profiles.active=api`
 - DB를 멈출 때는 `docker compose stop`. 계정을 다시 만들려면 `docker compose down -v`로 데이터를 지우고 `docker compose run --rm migrate`부터 다시 한다. 계정은 데이터 폴더를 처음 만들 때만 만든다.
@@ -118,7 +119,9 @@ curl -i http://127.0.0.1:8080/api/v1/consent-documents/example/v1
 
 ## 회원 이미지 업로드와 미리보기
 
-업로드 발급은 `uploads` 버킷의 10분짜리 `PUT` 서명 주소를, 미리보기는 `media` 버킷의 5분짜리 서명 주소를 준다. 키는 공용 장소 사진과 같다. 변환 처리기가 아직 없어 올린 이미지는 `pending`에 머문다.
+업로드 발급은 `uploads` 버킷의 10분짜리 `PUT` 서명 주소를, 미리보기는 `media` 버킷의 5분짜리 서명 주소를 준다. 키는 공용 장소 사진과 같다. 업로드 완료를 받아 처리하는 부분이 아직 없어 올린 이미지는 `pending`에 머문다.
+
+파일 하나를 검사하고 WebP로 바꾸는 변환기(`mediaprocessor` 패키지)는 있고, 아직 부르는 곳이 없다. 실행 이미지에 든 libvips를 별도 프로세스로 실행한다. 받는 형식과 상한, 결과 기준은 plasurf-docs `policies/product-policy.md` "이미지 업로드와 변환"을 따른다. 촬영 방향대로 돌려 저장하고 색은 sRGB로 바꾸며, 메타데이터는 남기지 않는다.
 
 | 설정 상태 | 동작 |
 |---|---|
