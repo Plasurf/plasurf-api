@@ -9,8 +9,10 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -47,8 +49,9 @@ final class ToolProcess {
      * 인터럽트됐으면 스레드의 인터럽트 표시를 다시 세운다.
      *
      * @param deadline System.nanoTime() 기준
+     * @param unconfirmed 강제 종료했지만 끝난 것을 확인하지 못했을 때, 끝나면 완료되는 값을 받는다
      */
-    static Outcome run(List<String> command, long deadline) {
+    static Outcome run(List<String> command, long deadline, Consumer<Future<?>> unconfirmed) {
         if (deadline - System.nanoTime() <= 0) {
             return new Outcome.TimedOut();
         }
@@ -81,7 +84,7 @@ final class ToolProcess {
         } catch (ExecutionException e) {
             return new Outcome.Exited(process.exitValue(), "");
         } finally {
-            kill(process);
+            kill(process, unconfirmed);
         }
     }
 
@@ -96,7 +99,7 @@ final class ToolProcess {
     }
 
     /** 자식 목록을 먼저 잡는다. 부모가 끝난 뒤에는 자식을 찾을 수 없다. */
-    private static void kill(Process process) {
+    private static void kill(Process process, Consumer<Future<?>> unconfirmed) {
         List<ProcessHandle> children = process.descendants().toList();
         if (!process.isAlive() && children.isEmpty()) {
             return;
@@ -107,12 +110,13 @@ final class ToolProcess {
         exits.add(process.onExit());
         children.forEach(child -> exits.add(child.onExit()));
         // join은 인터럽트에 끊기지 않는다. 인터럽트로 여기 왔을 때도 끝난 것을 확인해야 한다.
+        CompletableFuture<Void> all = CompletableFuture.allOf(exits.toArray(CompletableFuture[]::new));
         try {
-            CompletableFuture.allOf(exits.toArray(CompletableFuture[]::new))
-                    .orTimeout(KILL_WAIT_SECONDS, TimeUnit.SECONDS)
-                    .join();
+            // orTimeout은 그 값 자체를 실패로 끝낸다. 복사본에 걸어야 뒤에 실제로 끝난 것을 알 수 있다.
+            all.copy().orTimeout(KILL_WAIT_SECONDS, TimeUnit.SECONDS).join();
         } catch (CompletionException e) {
             log.error("이미지 변환 도구를 강제 종료했지만 끝난 것을 확인하지 못했다.");
+            unconfirmed.accept(all);
         }
     }
 }

@@ -14,6 +14,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
 import java.util.stream.Stream;
 import org.slf4j.Logger;
@@ -50,10 +52,13 @@ public class ImageConverter {
     private final Path workDirectory;
     /** 한 번에 하나만 바꾼다. 50MP 한 장이 메모리 수백 MiB를 쓴다. */
     private final Semaphore permit = new Semaphore(1);
+    /** 강제 종료했지만 끝난 것을 확인하지 못한 프로세스. 끝나기 전에 다음 변환이 겹치면 처리기의 메모리 2 GiB를 넘을 수 있다. */
+    private volatile Future<?> unconfirmedExit = CompletableFuture.completedFuture(null);
 
     /**
      * @param commandPrefix 도구 명령 앞에 붙일 것. 운영은 비어 있다
-     * @param workDirectory 임시 폴더를 만들 곳. 도구를 실행하는 쪽에서도 같은 경로로 보여야 한다
+     * @param workDirectory 임시 폴더를 만들 곳. 도구를 실행하는 쪽에서도 같은 경로로 보여야 한다. 변환기 전용이라
+     *                      남아 있는 것은 지운다
      */
     public ImageConverter(List<String> commandPrefix, Path workDirectory) {
         this.commandPrefix = List.copyOf(commandPrefix);
@@ -93,9 +98,27 @@ public class ImageConverter {
             return new Retryable(Cause.BUSY);
         }
         try {
+            if (!unconfirmedExit.isDone()) {
+                return new Retryable(Cause.BUSY);
+            }
+            deleteLeftovers();
             return inTemporaryDirectory(source, format.get(), deadline);
         } finally {
             permit.release();
+        }
+    }
+
+    /** 다음 변환은 이 프로세스가 끝날 때까지 받지 않는다. */
+    void holdUntil(Future<?> exit) {
+        unconfirmedExit = exit;
+    }
+
+    /** 앞선 변환이 지우지 못한 파일. Cloud Run의 임시 폴더는 메모리를 쓴다. */
+    private void deleteLeftovers() {
+        try (Stream<Path> left = Files.list(workDirectory)) {
+            left.toList().forEach(ImageConverter::delete);
+        } catch (IOException | UncheckedIOException e) {
+            log.error("남은 임시 파일을 찾지 못했다: {}", e.getClass().getSimpleName());
         }
     }
 
@@ -159,7 +182,7 @@ public class ImageConverter {
         List<String> command = new ArrayList<>(commandPrefix);
         command.addAll(List.of("env", "VIPS_BLOCK_UNTRUSTED=1", "VIPS_CONCURRENCY=1", "TMPDIR=" + directory));
         command.addAll(List.of(arguments));
-        return ToolProcess.run(command, deadline);
+        return ToolProcess.run(command, deadline, this::holdUntil);
     }
 
     private static Optional<ConversionResult> failure(ToolProcess.Outcome outcome) {
