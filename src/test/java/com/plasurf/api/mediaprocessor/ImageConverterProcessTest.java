@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
@@ -230,6 +231,34 @@ class ImageConverterProcessTest {
         assertThat(result.get()).isEqualTo(new Retryable(Cause.INTERRUPTED));
         assertThat(flag).isTrue();
         assertStopped();
+        assertThat(work).isEmptyDirectory();
+    }
+
+    @Test
+    @DisplayName("강제 종료한 프로세스가 끝난 것을 확인하지 못했으면 끝날 때까지 다음 변환을 받지 않는다")
+    void waitsForUnconfirmedExit() throws IOException {
+        ImageConverter converter = converter(script("exit 1\n"));
+        CompletableFuture<Void> exit = new CompletableFuture<>();
+        converter.holdUntil(exit);
+
+        ConversionResult during = converter.convert(TestImages.png(8, 8), LIMIT);
+        exit.complete(null);
+        ConversionResult after = converter.convert(TestImages.png(8, 8), LIMIT);
+
+        assertThat(during).isEqualTo(new Retryable(Cause.BUSY));
+        assertThat(after).isEqualTo(new Rejected(Failure.PROCESSING_FAILED));
+    }
+
+    @Test
+    @DisplayName("지우지 못하고 남은 임시 파일은 다음 변환을 시작할 때 지운다")
+    void removesLeftovers() throws IOException {
+        Path leftover = Files.createDirectories(work.resolve("image-old/inner"));
+        Files.writeString(leftover.resolve("source.png"), "old");
+        Path script = script("[ -e '%s' ] && echo called >> '%s'\nexit 1\n".formatted(leftover, called));
+
+        converter(script).convert(TestImages.png(8, 8), LIMIT);
+
+        assertThat(called).doesNotExist();
         assertThat(work).isEmptyDirectory();
     }
 
