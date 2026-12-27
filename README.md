@@ -49,11 +49,6 @@ docker compose run --rm migrate
 
 앱은 `.env`의 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`로 접속한다.
 
-### 로그 형식
-
-- 두 프로필 모두 표준 출력에 한 줄 JSON으로 남긴다. 필드는 `time`, `severity`, `message`, `logger`, `thread`이고, 요청 안에서는 `requestId`(`X-Request-Id`와 같은 값), 형식이 맞는 `traceparent` 헤더가 있으면 `logging.googleapis.com/trace`(추적 ID), 예외가 있으면 `stack_trace`(최대 100,000자)가 붙는다. 형식은 `common/log/CloudLoggingFormatter`다.
-- 로컬에서 글자 로그로 보려면 `.env`에 `LOGGING_STRUCTURED_FORMAT_CONSOLE=`처럼 값을 비워 둔다(`.env.example`에 있는 줄). 이미 만든 `.env`에는 이 줄을 직접 더한다.
-
 - 회원 API는 `http://127.0.0.1:8080/api/v1` 아래에 있다. 로컬 웹(`http://127.0.0.1:3000`)과 호스트를 `127.0.0.1`로 맞춘다.
 - 로컬 웹은 Chrome으로 연다. Safari 27.2(macOS 26.7)는 로컬 `http` 주소의 `Secure` 쿠키를 다음 요청에 보내지 않아 가입과 로그인 유지가 되지 않는다(2026-12-24 확인).
 - 웹이 부를 수 있는 출처는 `.env`의 `PLASURF_ALLOWED_ORIGINS`(쉼표로 여러 개)다. 줄을 지우면 운영 값 `https://plasurf.com`만 허용한다. 설정은 `application-api.yml`의 `plasurf.allowed-origins`.
@@ -82,6 +77,11 @@ set -a; . ./.env; set +a
 - Docker: `docker build -t plasurf-api .` 후 `docker run -e DB_URL=... -e DB_USERNAME=... -e DB_PASSWORD=... plasurf-api --spring.profiles.active=api`
 - `mediaprocessor`로 띄울 때는 `-e PLASURF_STORAGE_UPLOADS_BUCKET=... -e PLASURF_STORAGE_MEDIA_BUCKET=...`를 더하고 `--spring.profiles.active=mediaprocessor`를 준다.
 - DB를 멈출 때는 `docker compose stop`. 계정을 다시 만들려면 `docker compose down -v`로 데이터를 지우고 `docker compose run --rm migrate`부터 다시 한다. 계정은 데이터 폴더를 처음 만들 때만 만든다.
+
+### 로그 형식
+
+- 두 프로필 모두 표준 출력에 한 줄 JSON으로 남긴다. 필드는 `time`, `severity`, `message`, `logger`, `thread`이고, 요청 안에서는 `requestId`(`X-Request-Id`와 같은 값), 형식이 맞는 `traceparent` 헤더가 있으면 `logging.googleapis.com/trace`(추적 ID), 예외가 있으면 `stack_trace`(최대 100,000자)가 붙는다. 형식은 `common/log/CloudLoggingFormatter`다.
+- 로컬에서 글자 로그로 보려면 `.env`에 `LOGGING_STRUCTURED_FORMAT_CONSOLE=`처럼 값을 비워 둔다(`.env.example`에 있는 줄). 이미 만든 `.env`에는 이 줄을 직접 더한다.
 
 ## DB
 
