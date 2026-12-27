@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.plasurf.api.support.FakeOAuthProviders.FakeClient;
 import com.zaxxer.hikari.HikariDataSource;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -60,6 +61,13 @@ public abstract class OAuthApiTest {
     @Autowired
     @Qualifier("googleClient")
     protected FakeClient google;
+
+    @Autowired
+    protected MeterRegistry meters;
+
+    protected double interruptions(String stage) {
+        return Counters.value(meters, "plasurf.oauth.interruptions", "stage", stage);
+    }
 
     protected final JdbcTemplate owner = PostgresTestDatabase.migrateJdbc();
     protected final HttpClient http = HttpClient.newHttpClient();

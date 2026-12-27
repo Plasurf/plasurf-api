@@ -109,6 +109,7 @@ class OAuthCallbackTest extends OAuthApiTest {
         @Test
         @DisplayName("DB 연결을 얻지 못하면 콜백은 소비하지 않은 failed다")
         void noConnection(CapturedOutput output) throws Exception {
+            double before = interruptions("CALLBACK");
             Attempt attempt = begin("kakao", null);
             LogCheck log = LogCheck.fromNow(output);
 
@@ -116,6 +117,7 @@ class OAuthCallbackTest extends OAuthApiTest {
 
             log.hasLine("ERROR", "DB 오류로 OAuth 요청을 중단했다", "stage=consume");
             assertThat(count("member_oauth_requests")).isEqualTo(1);
+            assertThat(interruptions("CALLBACK")).isEqualTo(before + 1);
         }
     }
 
@@ -177,6 +179,7 @@ class OAuthCallbackTest extends OAuthApiTest {
         @Test
         @DisplayName("소비 중 DB 오류는 failed이고 쿠키를 건드리지 않는다")
         void consumeFails(CapturedOutput output) throws Exception {
+            double before = interruptions("CALLBACK");
             Attempt attempt = begin("kakao", null);
             LogCheck log = LogCheck.fromNow(output);
 
@@ -188,6 +191,7 @@ class OAuthCallbackTest extends OAuthApiTest {
 
             log.hasLine("ERROR", "DB 오류로 OAuth 요청을 중단했다", "stage=consume");
             assertThat(kakao.exchanges).isEmpty();
+            assertThat(interruptions("CALLBACK")).isEqualTo(before + 1);
         }
 
         @Test
@@ -251,8 +255,11 @@ class OAuthCallbackTest extends OAuthApiTest {
             Attempt attempt = begin("kakao", "/a");
             kakao.behavior = behavior;
             LogCheck log = LogCheck.fromNow(output);
+            double before = interruptions("CALLBACK");
 
             assertStopped(callback("kakao", attempt, "code=secret-code-51"), result);
+
+            assertThat(interruptions("CALLBACK")).as("공급자 오류와 예상하지 못한 오류는 세지 않는다").isEqualTo(before);
 
             log.lacks("인증 코드", "secret-code-51").lacks("state", attempt.state());
         }
@@ -277,6 +284,7 @@ class OAuthCallbackTest extends OAuthApiTest {
         @ValueSource(strings = {"oauth_identities", "member_sessions"})
         @DisplayName("식별자를 확인한 뒤의 DB 오류는 failed다")
         void signInFails(String table, CapturedOutput output) throws Exception {
+            double before = interruptions("CALLBACK");
             insertLinkedMember("ACTIVE", null);
             Attempt attempt = begin("kakao", "/a");
             LogCheck log = LogCheck.fromNow(output);
@@ -285,6 +293,7 @@ class OAuthCallbackTest extends OAuthApiTest {
                     () -> assertStopped(callback("kakao", attempt, "code=c1"), "failed"));
 
             log.hasLine("ERROR", "DB 오류로 OAuth 요청을 중단했다", "stage=signIn");
+            assertThat(interruptions("CALLBACK")).isEqualTo(before + 1);
         }
 
         @Test

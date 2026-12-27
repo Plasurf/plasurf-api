@@ -8,8 +8,10 @@ import com.plasurf.api.common.token.RandomToken;
 import com.plasurf.api.infra.mail.EmailCodeSender;
 import com.plasurf.api.infra.mail.EmailSendResult;
 import com.plasurf.api.support.ConsentDocumentFixtures;
+import com.plasurf.api.support.Counters;
 import com.plasurf.api.support.LogCheck;
 import com.plasurf.api.support.PostgresTestDatabase;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -99,6 +101,9 @@ class SignupEmailChallengeTest {
 
     @Autowired
     MovableClock clock;
+
+    @Autowired
+    MeterRegistry meters;
 
     // 결과 기록 트랜잭션(executeWithoutResult)만 실패시키려고 감싼다. 다른 호출은 진짜로 실행된다.
     @MockitoSpyBean
@@ -381,7 +386,11 @@ class SignupEmailChallengeTest {
             }
             String token = insertSession(NOW.plus(Duration.ofMinutes(20)), null);
 
+            double rateLimited = rateLimited();
+
             HttpResponse<String> res = send(token, " SURFER@example.com ");
+
+            assertThat(rateLimited()).isEqualTo(rateLimited + 1);
 
             assertThat(res.statusCode()).isEqualTo(429);
             assertThat(json.readTree(res.body()).get("code").asString()).isEqualTo("EMAIL_CHALLENGE_RATE_LIMITED");
@@ -676,5 +685,9 @@ class SignupEmailChallengeTest {
         owner.update("DELETE FROM consent_document_versions");
         sender.reset();
         clock.now = NOW;
+    }
+
+    private double rateLimited() {
+        return Counters.value(meters, "plasurf.mail.rate_limited", "realm", "MEMBER", "purpose", "SIGNUP");
     }
 }

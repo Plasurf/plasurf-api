@@ -151,16 +151,19 @@ class OAuthStartTest extends OAuthApiTest {
         @Test
         @DisplayName("저장이 실패하면 503이고 ERROR 로그를 남긴다")
         void insertFails(CapturedOutput output) throws Exception {
+            double before = interruptions("START");
             LogCheck log = LogCheck.fromNow(output);
             withoutPrivilege("INSERT", "member_oauth_requests",
                     () -> assertStartError(start("kakao", null), 503, "OAUTH_START_UNAVAILABLE"));
 
             log.hasLine("ERROR", "DB 오류로 OAuth 요청을 중단했다", "stage=start");
+            assertThat(interruptions("START")).isEqualTo(before + 1);
         }
 
         @Test
         @DisplayName("DB 연결을 얻지 못하면 503이고 아무것도 저장하지 않는다")
         void noConnection(CapturedOutput output) throws Exception {
+            double before = interruptions("START");
             LogCheck log = LogCheck.fromNow(output);
 
             withPool(dataSource.getMaximumPoolSize(),
@@ -168,6 +171,7 @@ class OAuthStartTest extends OAuthApiTest {
 
             log.hasLine("ERROR", "DB 오류로 OAuth 요청을 중단했다", "stage=start");
             assertThat(count("member_oauth_requests")).isZero();
+            assertThat(interruptions("START")).isEqualTo(before + 1);
         }
     }
 }

@@ -15,10 +15,12 @@ import com.plasurf.api.infra.mail.EmailCodePurpose;
 import com.plasurf.api.infra.mail.EmailCodeSender;
 import com.plasurf.api.infra.mail.EmailSendResult;
 import com.plasurf.api.social.controller.SocialFixture;
+import com.plasurf.api.support.Counters;
 import com.plasurf.api.support.FixedTestClock;
 import com.plasurf.api.support.HeldLock;
 import com.plasurf.api.support.LogCheck;
 import com.plasurf.api.support.PostgresTestDatabase;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.lang.reflect.Field;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -98,6 +100,9 @@ class ProfileDeletionChallengeTest {
 
     @Autowired
     ScriptedSender sender;
+
+    @Autowired
+    MeterRegistry meters;
 
     // 결과 기록이나 활성화 트랜잭션만 실패시키려고 감싼다. 다른 호출은 진짜로 실행된다.
     @MockitoSpyBean
@@ -534,9 +539,11 @@ class ProfileDeletionChallengeTest {
                 clock.set(clock.instant().plusSeconds(60));
             }
             f.deleteProfile(deleted);
+            double rateLimited = rateLimited();
 
             HttpResponse<String> res = send(session, me);
 
+            assertThat(rateLimited()).isEqualTo(rateLimited + 1);
             f.assertError(res, 429, "EMAIL_CHALLENGE_RATE_LIMITED");
             // 첫 발송(NOW)이 10분 구간을 벗어나는 NOW+10분까지. 지금은 NOW+5분이다.
             assertThat(res.headers().firstValue("Retry-After")).hasValue("300");
@@ -747,5 +754,9 @@ class ProfileDeletionChallengeTest {
                 done.completeExceptionally(e);
             }
         });
+    }
+
+    private double rateLimited() {
+        return Counters.value(meters, "plasurf.mail.rate_limited", "realm", "MEMBER", "purpose", "PROFILE_DELETE");
     }
 }

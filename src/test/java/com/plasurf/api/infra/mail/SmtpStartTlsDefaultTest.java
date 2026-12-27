@@ -3,6 +3,8 @@ package com.plasurf.api.infra.mail;
 import static com.plasurf.api.infra.mail.SmtpEmailCodeSenderTest.MAILPIT;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.plasurf.api.infra.metrics.MemberMetrics;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -64,7 +66,8 @@ class SmtpStartTlsDefaultTest {
         URI messages = URI.create("http://" + MAILPIT.getHost() + ":" + MAILPIT.getMappedPort(8025) + "/api/v1/messages");
         http.send(HttpRequest.newBuilder(messages).DELETE().build(), HttpResponse.BodyHandlers.discarding());
 
-        EmailSendResult result = new EmailCodeDelivery(Optional.of(sender), Duration.ofSeconds(10))
+        EmailSendResult result = new EmailCodeDelivery(Optional.of(sender), Duration.ofSeconds(10),
+                new MemberMetrics(new SimpleMeterRegistry()))
                 .deliver("user@example.com", "123456");
 
         assertThat(mailSender.getJavaMailProperties())

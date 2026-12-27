@@ -2,6 +2,11 @@ package com.plasurf.api.infra.mail;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.plasurf.api.infra.metrics.MemberMetrics;
+import com.plasurf.api.support.Counters;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -15,12 +20,14 @@ class EmailCodeDeliveryTest {
 
     private static final Duration TIMEOUT = Duration.ofMillis(200);
 
+    private final MeterRegistry registry = new SimpleMeterRegistry();
+
     @Test
     @DisplayName("가짜 발송기는 접수로 답하고 받은 코드를 남긴다")
     void inMemoryAccepts() {
         InMemoryEmailCodeSender sender = new InMemoryEmailCodeSender();
 
-        EmailSendResult result = new EmailCodeDelivery(Optional.of(sender), TIMEOUT).deliver("a@example.com", "000123");
+        EmailSendResult result = delivery(sender).deliver("a@example.com", "000123");
 
         assertThat(result).isEqualTo(EmailSendResult.ACCEPTED);
         assertThat(sender.sent()).containsExactly(new InMemoryEmailCodeSender.SentCode("a@example.com", "000123"));
@@ -53,7 +60,7 @@ class EmailCodeDeliveryTest {
             return EmailSendResult.ACCEPTED;
         };
 
-        assertThat(new EmailCodeDelivery(Optional.of(slow), TIMEOUT).deliver("a@example.com", "000123")).isEqualTo(EmailSendResult.UNCONFIRMED);
+        assertThat(delivery(slow).deliver("a@example.com", "000123")).isEqualTo(EmailSendResult.UNCONFIRMED);
     }
 
     @Test
@@ -63,7 +70,7 @@ class EmailCodeDeliveryTest {
             throw new IllegalStateException("연결 실패");
         };
 
-        assertThat(new EmailCodeDelivery(Optional.of(broken), TIMEOUT).deliver("a@example.com", "000123")).isEqualTo(EmailSendResult.FAILED);
+        assertThat(delivery(broken).deliver("a@example.com", "000123")).isEqualTo(EmailSendResult.FAILED);
     }
 
     @Test
@@ -75,7 +82,7 @@ class EmailCodeDeliveryTest {
             return EmailSendResult.ACCEPTED;
         };
 
-        EmailSendResult result = new EmailCodeDelivery(Optional.of(signupOnly), TIMEOUT)
+        EmailSendResult result = delivery(signupOnly)
                 .deliver(EmailCodePurpose.PROFILE_DELETE, "a@example.com", "000123");
 
         assertThat(result).isEqualTo(EmailSendResult.FAILED);
@@ -85,6 +92,50 @@ class EmailCodeDeliveryTest {
     @Test
     @DisplayName("발송기를 고르지 않았으면 실패다")
     void failsWithoutSender() {
-        assertThat(new EmailCodeDelivery(Optional.empty(), TIMEOUT).deliver("a@example.com", "000123")).isEqualTo(EmailSendResult.FAILED);
+        assertThat(delivery(null).deliver("a@example.com", "000123")).isEqualTo(EmailSendResult.FAILED);
+    }
+
+    @Test
+    @DisplayName("접수, 실패, 시간 초과, 인터럽트, 발송기 없음을 용도와 결과마다 한 번씩 센다")
+    void countsEveryOutcomeOnce() {
+        EmailCodeSender accepted = (email, code) -> EmailSendResult.ACCEPTED;
+        EmailCodeSender unconfirmed = (email, code) -> EmailSendResult.UNCONFIRMED;
+        EmailCodeSender broken = (email, code) -> {
+            throw new IllegalStateException("연결 실패");
+        };
+        EmailCodeSender stuck = (email, code) -> {
+            try {
+                Thread.sleep(Duration.ofSeconds(5));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return EmailSendResult.ACCEPTED;
+        };
+
+        delivery(accepted).deliver("a@example.com", "000123");
+        delivery(unconfirmed).deliver("a@example.com", "000123");
+        delivery(broken).deliver("a@example.com", "000123");
+        delivery(null).deliver("a@example.com", "000123");
+        delivery(stuck).deliver("a@example.com", "000123");
+        Thread.currentThread().interrupt();
+        try {
+            delivery(stuck).deliver("a@example.com", "000123");
+        } finally {
+            Thread.interrupted();
+        }
+
+        assertThat(sends("ACCEPTED")).isEqualTo(1);
+        assertThat(sends("FAILED")).isEqualTo(2);
+        assertThat(sends("UNCONFIRMED")).isEqualTo(3);
+        assertThat(registry.get("plasurf.mail.sends").counters()).extracting(Counter::count)
+                .satisfies(counts -> assertThat(counts.stream().mapToDouble(Double::doubleValue).sum()).isEqualTo(6));
+    }
+
+    private EmailCodeDelivery delivery(EmailCodeSender sender) {
+        return new EmailCodeDelivery(Optional.ofNullable(sender), TIMEOUT, new MemberMetrics(registry));
+    }
+
+    private double sends(String result) {
+        return Counters.value(registry, "plasurf.mail.sends", "realm", "MEMBER", "purpose", "SIGNUP", "result", result);
     }
 }

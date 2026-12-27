@@ -23,6 +23,7 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -60,9 +61,9 @@ class MetricsExportTest {
     }
 
     @ParameterizedTest
-    @DisplayName("끌 때 마지막 값을 보내고, 연결 풀 지표와 정한 리소스 속성만 담는다")
+    @DisplayName("끌 때 마지막 값을 보내고, 연결 풀 지표와 정한 업무 지표, 리소스 속성만 담는다")
     @CsvSource({"default, plasurf-api", "mediaprocessor, media-processor"})
-    void sendsPoolMetricsOnShutdown(String profile, String serviceName) {
+    void sendsMetricsOnShutdown(String profile, String serviceName) {
         receiver.behave(exchange -> {
             received.add(exchange.getRequestBody().readAllBytes());
             exchange.sendResponseHeaders(200, -1);
@@ -80,8 +81,14 @@ class MetricsExportTest {
 
         assertThat(received).hasSize(1);
         OtlpMessage message = OtlpMessage.parse(received.getFirst());
-        assertThat(message.names()).containsExactlyElementsOf(POOL_METRICS);
-        assertThat(message.points()).hasSize(5).allSatisfy(point -> assertThat(point).matches(".*\\{pool=HikariPool-[0-9]+}"));
+        // 값 하나마다 이름과 라벨이 정확히 정해진 조합이다. 처음부터 0으로 있고, 요청 하나의 상한 200개보다 훨씬 적다.
+        List<String> business = profile.equals("default") ? memberPoints() : mediaPoints();
+        assertThat(message.points()).filteredOn(point -> point.startsWith("hikaricp.")).hasSize(5)
+                .allSatisfy(point -> assertThat(point).matches(".*\\{pool=HikariPool-[0-9]+}"));
+        assertThat(message.names()).containsAll(POOL_METRICS);
+        assertThat(message.points()).filteredOn(point -> !point.startsWith("hikaricp."))
+                .map(MetricsExportTest::sortedLabels)
+                .containsExactlyInAnyOrderElementsOf(business);
         assertThat(message.resource()).containsOnlyKeys("gcp.project_id", "cloud.region", "cloud.platform", "service.name",
                         "service.instance.id", "telemetry.sdk.name", "telemetry.sdk.language", "telemetry.sdk.version")
                 .containsAllEntriesOf(Map.of("gcp.project_id", "test-project", "cloud.region", "test-region",
@@ -126,6 +133,35 @@ class MetricsExportTest {
                 .lacks("응답 본문", BODY)
                 .lacks("Micrometer의 실패 로그", "Failed to publish metrics")
                 .lacks("전송 라이브러리의 실패 로그", "Failed to export");
+    }
+
+    private static List<String> memberPoints() {
+        List<String> points = new ArrayList<>();
+        for (String purpose : List.of("SIGNUP", "PROFILE_DELETE", "WITHDRAWAL_REQUEST", "PASSWORD_RESET")) {
+            for (String result : List.of("ACCEPTED", "FAILED", "UNCONFIRMED")) {
+                points.add("plasurf.mail.sends{purpose=" + purpose + ", realm=MEMBER, result=" + result + "}");
+            }
+            points.add("plasurf.mail.rate_limited{purpose=" + purpose + ", realm=MEMBER}");
+        }
+        points.add("plasurf.login.blocks{realm=MEMBER, scope=ACCOUNT}");
+        points.add("plasurf.login.blocks{realm=MEMBER, scope=SOURCE}");
+        points.add("plasurf.oauth.interruptions{stage=START}");
+        points.add("plasurf.oauth.interruptions{stage=CALLBACK}");
+        return points;
+    }
+
+    private static List<String> mediaPoints() {
+        return Stream.of("UNSUPPORTED_TYPE", "TOO_LARGE", "PROCESSING_FAILED")
+                .map(code -> "plasurf.media.conversion_failures{code=" + code + "}")
+                .toList();
+    }
+
+    /** 라벨 순서는 정해져 있지 않아 이름순으로 맞춘다. */
+    private static String sortedLabels(String point) {
+        int open = point.indexOf('{');
+        String[] labels = point.substring(open + 1, point.length() - 1).split(", ");
+        Arrays.sort(labels);
+        return point.substring(0, open) + "{" + String.join(", ", labels) + "}";
     }
 
     /** 회원 API는 다른 테스트처럼 프로필 없이 띄운다. 그래야 테스트 설정의 키가 쓰인다. */

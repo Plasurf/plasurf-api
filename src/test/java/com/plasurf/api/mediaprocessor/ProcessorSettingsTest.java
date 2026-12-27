@@ -37,6 +37,6 @@ class ProcessorSettingsTest {
     }
 
     private static ImageProcessingService service(String uploads, String media, Duration limit) {
-        return new ImageProcessingService(null, null, null, null, null, uploads, media, limit);
+        return new ImageProcessingService(null, null, null, null, null, uploads, media, limit, null);
     }
 }
