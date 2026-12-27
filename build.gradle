@@ -54,4 +54,6 @@ dependencies {
 
 tasks.named('test') {
     useJUnitPlatform()
+    // 테스트 이미지를 java.awt로 그린다. 맥에서는 이때 자바가 화면 있는 앱으로 등록돼 실행할 때마다 Dock에 아이콘이 뜬다.
+    systemProperty 'java.awt.headless', 'true'
 }
