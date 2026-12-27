@@ -78,6 +78,11 @@ set -a; . ./.env; set +a
 - `mediaprocessor`로 띄울 때는 `-e PLASURF_STORAGE_UPLOADS_BUCKET=... -e PLASURF_STORAGE_MEDIA_BUCKET=...`를 더하고 `--spring.profiles.active=mediaprocessor`를 준다.
 - DB를 멈출 때는 `docker compose stop`. 계정을 다시 만들려면 `docker compose down -v`로 데이터를 지우고 `docker compose run --rm migrate`부터 다시 한다. 계정은 데이터 폴더를 처음 만들 때만 만든다.
 
+### 로그 형식
+
+- 두 프로필 모두 표준 출력에 한 줄 JSON으로 남긴다. 필드는 `time`, `severity`, `message`, `logger`, `thread`이고, 요청 안에서는 `requestId`(`X-Request-Id`와 같은 값), 형식이 맞는 `traceparent` 헤더가 있으면 `logging.googleapis.com/trace`(추적 ID), 예외가 있으면 `stack_trace`가 붙는다. `message`와 `stack_trace`는 각각 40,000자에서 자른다(Cloud Logging은 한 건에 256KiB까지 받는다). 형식은 `common/log/CloudLoggingFormatter`다.
+- 로컬에서 글자 로그로 보려면 `.env`에 `LOGGING_STRUCTURED_FORMAT_CONSOLE=`처럼 값을 비워 둔다(`.env.example`에 있는 줄). 이미 만든 `.env`에는 이 줄을 직접 더한다. JSON으로 되돌릴 때는 줄을 지우고 새 셸에서 실행하거나 `unset LOGGING_STRUCTURED_FORMAT_CONSOLE`을 한다. Docker로 띄울 때는 `-e LOGGING_STRUCTURED_FORMAT_CONSOLE=`을 준다.
+
 ## DB
 
 PostgreSQL 18. 스키마의 원본은 plasurf-infra 레포의 `migrations/sql`이고, 이 레포는 서브모듈(`plasurf-infra/`)로 받는다. 서브모듈 커밋이 이 레포가 따르는 스키마 버전이다. 이 레포에는 마이그레이션 파일을 두지 않는다.
@@ -160,7 +165,7 @@ plasurf-api/
 │   ├── MemberApiBeans, MediaProcessorBeans  프로필마다 싣는 빈 (위 "이 레포가 만드는 것")
 │   ├── auth/ profile/ place/ ...   기능 도메인 9개 (아래 표)
 │   ├── mediaprocessor/             이미지 처리
-│   ├── common/                     도메인과 무관한 공통 코드 (오류 응답, 요청 ID, 요청 출처, 토큰)
+│   ├── common/                     도메인과 무관한 공통 코드 (오류 응답, 요청 ID, 로그 형식, 요청 출처, 토큰)
 │   ├── infra/                      외부 연동 (mail, storage)
 │   └── config/                     Spring 설정
 ├── src/main/resources/             application.yml과 프로필별 yml
@@ -205,7 +210,7 @@ plasurf-api/
 
 ## 공통 규칙
 
-- 모든 응답에 `X-Request-Id`가 붙는다. 오류 본문의 `requestId`, 로그의 요청 ID와 같은 값이다.
+- 모든 응답에 `X-Request-Id`가 붙는다. 오류 본문의 `requestId`, 로그의 요청 ID와 같은 값이다. 로그 형식은 위 "로그 형식"을 본다.
 - 오류 응답은 `{ code, message, requestId }` 형식이다. 기능 코드에서는 `ApiException`을 던진다.
 - 가입, 로그인, OAuth 시작, 쿠키로 인증하는 상태 변경은 `AllowedOrigins.verify()`로 `Origin`을 허용 출처와 정확히 비교한다. 없거나 다르면 403 `FORBIDDEN`. CORS도 같은 허용 출처를 쓰고, 다른 출처의 요청은 같은 403으로 막는다. 근거: plasurf-docs `infrastructure/deployment.md` "쿠키와 요청 출처 검증"
 - 인증 응답과 오류 응답에는 `Cache-Control: private, no-store`(`CacheHeaders`)를 붙인다. 공개 응답인 동의 문서 원문의 성공 응답만 `public, max-age=3600`이다.
