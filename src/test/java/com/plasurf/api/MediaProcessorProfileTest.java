@@ -31,7 +31,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 /**
- * 처리기는 DB 접속 정보만으로 뜨고 회원 API를 싣지 않는다.
+ * 처리기는 DB 접속 정보와 버킷 이름만으로 뜨고 회원 API를 싣지 않는다.
  *
  * 주의: spring.config.location으로 테스트 설정(classpath:/config/)을 읽지 않는다. 읽으면 테스트용 HMAC 키와 메일 설정이 들어가
  * 키 없이 뜨는지 확인할 수 없다.
@@ -39,7 +39,8 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
  */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        args = "--spring.config.location=optional:classpath:/")
+        args = {"--spring.config.location=optional:classpath:/",
+            "--plasurf.storage.uploads-bucket=uploads", "--plasurf.storage.media-bucket=media"})
 @ActiveProfiles("mediaprocessor")
 @Import(PostgresTestDatabase.class)
 @DisplayName("mediaprocessor 프로필")
@@ -51,7 +52,8 @@ class MediaProcessorProfileTest {
             "com.plasurf.api.MediaProcessorBeans",
             "com.plasurf.api.config.ClockConfig",
             "com.plasurf.api.common.error.GlobalExceptionHandler",
-            "com.plasurf.api.common.web.RequestIdFilter");
+            "com.plasurf.api.common.web.RequestIdFilter",
+            "com.plasurf.api.infra.storage.CloudStorageObjects");
 
     private final ApplicationContext context;
     private final HttpClient http = HttpClient.newHttpClient();
