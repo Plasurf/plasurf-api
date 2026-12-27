@@ -117,7 +117,15 @@ class Relationship {
   log.error("저장 실패: accountId={}", accountId, e); // O
   ```
 
-## 10. 주석
+## 10. 지표
+
+근거: plasurf-docs `infrastructure/operations.md` "앱에서 보내는 지표"
+
+- 보낼 지표는 `application.yml`의 `management.metrics.enable`에 이름을 적어야 나간다. 적지 않은 것은 만들어지지 않는다. 설정과 전송 방식은 [README](../README.md) "지표".
+- 라벨은 정해진 값(enum 등)만 쓴다. 이메일, IP, ID, 예외 메시지를 넣지 않는다.
+- 전송기(`infra/metrics`)는 예외를 던지지 않는다. 던지면 전송 라이브러리가 스택과 메시지를 로그에 남긴다.
+
+## 11. 주석
 
 - 무엇을 하는지보다 왜 그렇게 했는지를 적는다.
 - 일부러 다른 방법을 버렸다면 무엇을 버렸고 왜인지 적는다.
