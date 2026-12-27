@@ -8,26 +8,33 @@ import java.io.IOException;
 @FunctionalInterface
 interface StorageAccessToken {
 
+    String READ_ONLY = "https://www.googleapis.com/auth/devstorage.read_only";
+    /** 표시용 파일을 만드는 이미지 처리기만 쓴다. 근거: plasurf-docs infrastructure/deployment.md "객체 저장소" */
+    String READ_WRITE = "https://www.googleapis.com/auth/devstorage.read_write";
+
     String get() throws IOException;
 
     /**
-     * 실행 환경의 서비스 계정(ADC)으로 받는 읽기 전용 토큰. 토큰은 라이브러리가 만료 전까지 보관한다.
+     * 실행 환경의 서비스 계정(ADC)으로 받는 토큰. 범위는 쓰는 쪽이 정한다. 토큰은 라이브러리가 만료 전까지 보관한다.
      */
     final class ApplicationDefault implements StorageAccessToken {
-
-        private static final String READ_ONLY = "https://www.googleapis.com/auth/devstorage.read_only";
 
         /** ADC가 가장 먼저 보는 환경 변수. 자격 증명 파일의 경로다. */
         private static final String CREDENTIALS_FILE = "GOOGLE_APPLICATION_CREDENTIALS";
 
+        private final String scope;
         private volatile GoogleCredentials credentials;
+
+        ApplicationDefault(String scope) {
+            this.scope = scope;
+        }
 
         /** 자격 증명을 처음 쓸 때 찾는다. 시작할 때 찾으면 메타데이터 서버가 느린 만큼 앱 시작이 늦어진다. */
         @Override
         public String get() throws IOException {
             GoogleCredentials current = credentials;
             if (current == null) {
-                current = find(System.getenv(CREDENTIALS_FILE), GoogleCredentials::getApplicationDefault).createScoped(READ_ONLY);
+                current = find(System.getenv(CREDENTIALS_FILE), GoogleCredentials::getApplicationDefault).createScoped(scope);
                 credentials = current;
             }
             current.refreshIfExpired();

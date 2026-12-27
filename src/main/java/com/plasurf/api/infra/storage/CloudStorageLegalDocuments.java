@@ -75,7 +75,7 @@ public class CloudStorageLegalDocuments implements LegalDocuments {
         // HTTP/1.1로 고정한다. HTTP/2는 연결 하나를 같이 써서, 응답 없이 끊긴 연결이 남으면 뒤 요청도 시간 초과가 된다.
         // 리다이렉트는 따라가지 않는다(기본값). 토큰이 다른 주소로 가지 않게 하려는 것이다.
         this(baseUrl, bucket, timeout, HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build(),
-                new StorageAccessToken.ApplicationDefault());
+                new StorageAccessToken.ApplicationDefault(StorageAccessToken.READ_ONLY));
     }
 
     CloudStorageLegalDocuments(String baseUrl, String bucket, Duration timeout, HttpClient http, StorageAccessToken accessToken) {
@@ -171,7 +171,7 @@ public class CloudStorageLegalDocuments implements LegalDocuments {
     }
 
     /** 값을 적었는데 잘못된 경우는 요청마다 503을 내지 않고 시작할 때 실패한다. */
-    private static String requireOrigin(String value) {
+    static String requireOrigin(String value) {
         URI uri;
         try {
             uri = URI.create(value);
