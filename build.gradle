@@ -35,6 +35,12 @@ dependencies {
     // 실행 환경의 서비스 계정(ADC)으로 Cloud Storage 읽기 토큰을 받는다(infra/storage/CloudStorageLegalDocuments). Boot BOM에 없어 버전을 적는다.
     // 공식 클라이언트 google-cloud-storage는 넣지 않는다. 파일 하나를 읽는 데 jar 91개 57MB가 든다. 이 라이브러리는 21개 6MB다(2026-12-23 측정).
     implementation 'com.google.auth:google-auth-library-oauth2-http:1.61.0'
+    // 앱 지표를 OTLP로 Google Telemetry API에 보낸다(infra/metrics). 연결 풀 지표를 Micrometer가 이미 세고, 형식이 OpenTelemetry라 보낼 곳을 바꿀 수 있다.
+    // actuator와 추적(tracing)은 넣지 않는다. 셋을 더하면 jar 15개(클래스 없는 starter 포함), 3.8MB가 는다(2026-12-28 측정). 버전은 Spring Boot BOM이 정한다.
+    // 근거: plasurf-docs infrastructure/operations.md "앱에서 보내는 지표", "수집 방식"
+    implementation 'org.springframework.boot:spring-boot-starter-micrometer-metrics'
+    implementation 'org.springframework.boot:spring-boot-opentelemetry'
+    implementation 'io.micrometer:micrometer-registry-otlp'
 
     compileOnly 'org.projectlombok:lombok'
     annotationProcessor 'org.projectlombok:lombok'

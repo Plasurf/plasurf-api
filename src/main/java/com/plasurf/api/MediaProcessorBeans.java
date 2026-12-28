@@ -3,6 +3,7 @@ package com.plasurf.api;
 import com.plasurf.api.common.error.GlobalExceptionHandler;
 import com.plasurf.api.common.web.RequestIdFilter;
 import com.plasurf.api.config.ClockConfig;
+import com.plasurf.api.infra.metrics.MetricsConfig;
 import com.plasurf.api.infra.storage.CloudStorageObjects;
 import java.sql.Connection;
 import javax.sql.DataSource;
@@ -23,7 +24,7 @@ import org.springframework.context.annotation.Profile;
  */
 @Configuration(proxyBeanMethods = false)
 @Profile("mediaprocessor")
-@Import({ClockConfig.class, RequestIdFilter.class, GlobalExceptionHandler.class, CloudStorageObjects.class})
+@Import({ClockConfig.class, RequestIdFilter.class, GlobalExceptionHandler.class, CloudStorageObjects.class, MetricsConfig.class})
 @ComponentScan(
         basePackages = "com.plasurf.api.mediaprocessor",
         excludeFilters = @ComponentScan.Filter(type = FilterType.CUSTOM, classes = TypeExcludeFilter.class))

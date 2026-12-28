@@ -83,6 +83,21 @@ set -a; . ./.env; set +a
 - 두 프로필 모두 표준 출력에 한 줄 JSON으로 남긴다. 필드는 `time`, `severity`, `message`, `logger`, `thread`이고, 요청 안에서는 `requestId`(`X-Request-Id`와 같은 값), 형식이 맞는 `traceparent` 헤더가 있으면 `logging.googleapis.com/trace`(추적 ID), 예외가 있으면 `stack_trace`가 붙는다. `message`와 `stack_trace`는 각각 40,000자에서 자른다(Cloud Logging은 한 건에 256KiB까지 받는다). 형식은 `common/log/CloudLoggingFormatter`다.
 - 로컬에서 글자 로그로 보려면 `.env`에 `LOGGING_STRUCTURED_FORMAT_CONSOLE=`처럼 값을 비워 둔다(`.env.example`에 있는 줄). 이미 만든 `.env`에는 이 줄을 직접 더한다. JSON으로 되돌릴 때는 줄을 지우고 새 셸에서 실행하거나 `unset LOGGING_STRUCTURED_FORMAT_CONSOLE`을 한다. Docker로 띄울 때는 `-e LOGGING_STRUCTURED_FORMAT_CONSOLE=`을 준다.
 
+### 지표
+
+두 프로필 모두 지표를 OTLP(protobuf)로 Google Telemetry API(`https://telemetry.googleapis.com/v1/metrics`)에 보낸다. **기본은 꺼짐이다.** 근거: plasurf-docs `infrastructure/operations.md` "앱에서 보내는 지표", "수집 방식".
+
+| 환경 변수 | 값 |
+|---|---|
+| `PLASURF_METRICS_ENABLED` | `true`일 때만 보낸다. 기본 `false`. 빈 문자열로 두면 앱이 시작하지 않는다 |
+| `PLASURF_METRICS_PROJECT_ID` | 지표를 받을 프로젝트(`gcp.project_id`). 켰는데 비면 시작하지 않는다 |
+| `PLASURF_METRICS_LOCATION` | 리전(`cloud.region`). 켰는데 비면 시작하지 않는다 |
+
+- 보내는 지표는 `hikaricp.connections.active`, `.pending`, `.acquire`(`.acquire.max` 포함), `.timeout`이고 라벨은 `pool`이다. 다른 지표는 만들지 않는다. 더하려면 `application.yml`의 `management.metrics.enable`에 적는다.
+- 리소스 속성은 `gcp.project_id`, `cloud.region`, `cloud.platform=gcp_cloud_run`, `service.name`(`plasurf-api`, `media-processor`), `service.instance.id`(시작할 때 만든 UUID)와 Micrometer가 더하는 `telemetry.sdk.*` 셋이다.
+- 60초마다 보내고 끌 때 한 번 더 보낸다. 값은 누적이라 실패해도 다시 보내지 않는다. 전송은 토큰 발급부터 2초에 끊고, 실패하면 `지표를 보내지 못했다: reason=...` 경고 한 줄만 남긴다. 200이어도 일부 값을 거절했으면 `reason=PARTIALLY_REJECTED`다.
+- 인증은 실행 환경의 서비스 계정(ADC, 범위 `monitoring.write`)이다. 토큰은 위 기본 주소로만 보낸다.
+
 ## DB
 
 PostgreSQL 18. 스키마의 원본은 plasurf-infra 레포의 `migrations/sql`이고, 이 레포는 서브모듈(`plasurf-infra/`)로 받는다. 서브모듈 커밋이 이 레포가 따르는 스키마 버전이다. 이 레포에는 마이그레이션 파일을 두지 않는다.
@@ -166,7 +181,7 @@ plasurf-api/
 │   ├── auth/ profile/ place/ ...   기능 도메인 9개 (아래 표)
 │   ├── mediaprocessor/             이미지 처리
 │   ├── common/                     도메인과 무관한 공통 코드 (오류 응답, 요청 ID, 로그 형식, 요청 출처, 토큰)
-│   ├── infra/                      외부 연동 (mail, storage)
+│   ├── infra/                      외부 연동 (mail, metrics, oauth, storage)
 │   └── config/                     Spring 설정
 ├── src/main/resources/             application.yml과 프로필별 yml
 ├── src/test/java/.../architecture/ 패키지 의존 규칙 테스트 (ArchUnit)

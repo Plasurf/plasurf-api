@@ -3,6 +3,7 @@ package com.plasurf.api.support;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.flywaydb.core.Flyway;
@@ -56,6 +57,11 @@ public class PostgresTestDatabase {
             registry.add("DB_USERNAME", () -> MEMBER_USER);
             registry.add("DB_PASSWORD", () -> MEMBER_PASSWORD);
         };
+    }
+
+    /** 테스트 프레임워크 없이 {@code SpringApplication}으로 띄우는 테스트의 접속 정보. 컨텍스트를 테스트 안에서 닫을 때 쓴다. */
+    public static List<String> arguments() {
+        return List.of("--DB_URL=" + CONTAINER.getJdbcUrl(), "--DB_USERNAME=" + MEMBER_USER, "--DB_PASSWORD=" + MEMBER_PASSWORD);
     }
 
     /**

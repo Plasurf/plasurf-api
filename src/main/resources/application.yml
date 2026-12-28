@@ -24,6 +24,44 @@ spring:
       # 근거: plasurf-docs infrastructure/postgresql.md "접근과 권한" ("스키마 변경 권한은 migrate Job 전용 계정에 둔다")
       ddl-auto: validate
 
+# 앱 지표. 기본은 꺼짐이고, 켜면 60초마다(끌 때 한 번 더) Google Telemetry API로 보낸다. 전송기는 infra/metrics.
+# 근거: plasurf-docs infrastructure/operations.md "앱에서 보내는 지표", "수집 방식"
+management:
+  metrics:
+    enable:
+      # 적은 지표만 만들고 나머지(JVM, HTTP 등)는 모두 끈다. 지표를 더하면 여기에 이름을 적는다. 이름은 점 단위 앞부분이 같아도 맞는다.
+      all: false
+      "[hikaricp.connections.active]": true
+      "[hikaricp.connections.pending]": true
+      "[hikaricp.connections.acquire]": true
+      "[hikaricp.connections.timeout]": true
+  otlp:
+    metrics:
+      export:
+        # true나 false만 쓴다. 빈 문자열은 Boot가 읽지 못해 앱이 시작하지 않는다.
+        enabled: ${PLASURF_METRICS_ENABLED:false}
+        # 이 주소로만 토큰을 보낸다.
+        url: https://telemetry.googleapis.com/v1/metrics
+        step: 60s
+        # Telemetry API는 요청 하나에 값 200개까지 받는다. 묶음은 meter 수로 세고 타이머 하나는 값 2개(분포와 .max)라 절반으로 둔다.
+        # 근거: https://docs.cloud.google.com/monitoring/quotas
+        batch-size: 100
+  # 지표에 붙는 리소스 속성. Micrometer가 telemetry.sdk.* 셋을 더한다.
+  opentelemetry:
+    resource-attributes:
+      "[gcp.project_id]": ${plasurf.metrics.project-id}
+      "[cloud.region]": ${plasurf.metrics.location}
+      "[cloud.platform]": gcp_cloud_run
+      "[service.name]": ${spring.application.name}
+      # 시작할 때 한 번 만든다. 인스턴스마다 달라야 값이 섞이지 않는다.
+      "[service.instance.id]": ${random.uuid}
+
+plasurf:
+  metrics:
+    # 지표를 켰는데 비어 있으면 앱이 시작하지 않는다. 없으면 Telemetry API가 거절한다.
+    project-id: ${PLASURF_METRICS_PROJECT_ID:}
+    location: ${PLASURF_METRICS_LOCATION:}
+
 logging:
   structured:
     format:
