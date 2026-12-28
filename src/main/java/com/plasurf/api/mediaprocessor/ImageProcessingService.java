@@ -168,7 +168,7 @@ class ImageProcessingService {
      * 근거: plasurf-docs design/data-lifecycle.md "업로드와 변환"
      */
     private Outcome store(StorageEvent event, Row row, Converted converted, long deadline) {
-        boolean created = storage.create(mediaBucket, row.displayKey(), converted.content(), "image/webp", "private, no-store",
+        boolean created = storage.create(mediaBucket, row.displayKey(), converted.content(), "image/webp", event.kind().cacheControl,
                 Map.of(SOURCE_GENERATION, event.generation()), deadline);
         if (created) {
             return new Outcome(null, converted.content().length, converted.width(), converted.height(), true);

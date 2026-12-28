@@ -24,8 +24,17 @@ record StorageEvent(Kind kind, UUID imageId, String objectName, String generatio
 
     /** MEMBER는 회원 이미지, PLACE는 관리자가 올린 공용 장소 사진이다. */
     enum Kind {
-        MEMBER,
-        PLACE
+        /** 비공개로 바꾸거나 차단한 뒤 브라우저에 사본이 남지 않게 한다. */
+        MEMBER("private, no-store"),
+        /** 장소에 연결할 때 바꾸지 않으므로 처음 저장할 때 정한다. */
+        PLACE("private, max-age=60");
+
+        /** 표시용 파일의 Cache-Control. 근거: plasurf-docs infrastructure/deployment.md "객체 저장소" */
+        final String cacheControl;
+
+        Kind(String cacheControl) {
+            this.cacheControl = cacheControl;
+        }
     }
 
     /** 원본 키. 근거: plasurf-docs design/data-model.md "media", "place_photo_uploads" */

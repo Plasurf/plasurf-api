@@ -186,6 +186,16 @@ class PlacePhotoEventTest {
         assertThat(storage.media.get(displayKey).content()).isEqualTo(FakeImageTool.result());
     }
 
+    /** 회원 이미지의 값(private, no-store)은 StorageEventTest가 확인한다. */
+    @Test
+    @DisplayName("표시용 파일은 브라우저가 60초까지 다시 쓰도록 private, max-age=60으로 저장한다")
+    void storesCacheableFile() throws Exception {
+        deliver();
+
+        assertThat(storage.uploadedObjects.get(displayKey)).contains("\"contentType\":\"image/webp\"",
+                "\"cacheControl\":\"private, max-age=60\"");
+    }
+
     @ParameterizedTest
     @CsvSource({"fail, PROCESSING_FAILED", "gif, UNSUPPORTED_TYPE", "large, TOO_LARGE"})
     @DisplayName("최종 실패는 FAILED와 코드를 저장하고 두 키를 비우며 원본과 표시용 삭제 작업을 등록한다. 실패 지표는 함께 센다")
