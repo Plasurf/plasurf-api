@@ -7,12 +7,14 @@ import static org.assertj.core.api.Assertions.tuple;
 import com.plasurf.api.infra.storage.CloudStorageObjects;
 import com.plasurf.api.record.controller.PlaceFixture;
 import com.plasurf.api.social.controller.SocialFixture;
+import com.plasurf.api.support.Counters;
 import com.plasurf.api.support.FakeStorageServer;
 import com.plasurf.api.support.FixedTestClock;
 import com.plasurf.api.support.HeldLock;
 import com.plasurf.api.support.LogCheck;
 import com.plasurf.api.support.PostgresTestDatabase;
 import com.zaxxer.hikari.HikariDataSource;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -113,6 +115,12 @@ class StorageEventTest {
 
     @Autowired
     Environment environment;
+
+    @Autowired
+    ConversionFailureMetrics metrics;
+
+    @Autowired
+    MeterRegistry meters;
 
     private final HttpClient http = HttpClient.newHttpClient();
     private final JdbcTemplate owner = PostgresTestDatabase.migrateJdbc();
@@ -639,9 +647,95 @@ class StorageEventTest {
         assertThat(environment.getProperty("logging.level.com.google.api.client.http")).isEqualTo("OFF");
     }
 
+    @Nested
+    @DisplayName("변환 실패 지표")
+    class FailureMetric {
+
+        @Test
+        @DisplayName("FAILED를 커밋하면 그 코드로 한 번 센다. 다시 받은 알림은 세지 않는다")
+        void countsCommittedFailure() throws Exception {
+            storage.display(displayKey, "1", new byte[1]);
+            double before = failures("PROCESSING_FAILED");
+            double othersBefore = failures("UNSUPPORTED_TYPE") + failures("TOO_LARGE");
+
+            assertThat(deliver()).isEqualTo(204);
+            assertThat(deliver()).isEqualTo(204);
+
+            assertThat(failures("PROCESSING_FAILED")).isEqualTo(before + 1);
+            assertThat(failures("UNSUPPORTED_TYPE") + failures("TOO_LARGE")).isEqualTo(othersBefore);
+        }
+
+        @Test
+        @DisplayName("READY와 다시 받는 알림은 세지 않는다")
+        void skipsReadyAndRetry() throws Exception {
+            double before = allFailures();
+            storage.override("upload", FakeStorageServer.respond(500, new byte[0]));
+
+            assertThat(deliver()).isEqualTo(503);
+            storage.reset();
+            storage.source(sourceKey, GENERATION, PHOTO);
+            assertThat(deliver()).isEqualTo(204);
+
+            assertReady(FakeImageTool.result().length);
+            assertThat(allFailures()).isEqualTo(before);
+        }
+
+        @Test
+        @DisplayName("그 사이 다른 쪽이 끝내 바꾸지 않은 행은 세지 않는다")
+        void skipsSettledByOthers() throws Exception {
+            storage.display(displayKey, "1", new byte[1]);
+            storage.override("stat", exchange -> {
+                change("FAILED");
+                FakeStorageServer.respond(200, "{\"size\":\"1\"}".getBytes(StandardCharsets.UTF_8)).handle(exchange);
+            });
+            double before = allFailures();
+
+            assertThat(deliver()).isEqualTo(204);
+
+            assertThat(allFailures()).isEqualTo(before);
+        }
+
+        /** 문장은 모두 성공하고 커밋에서만 실패하게 한다. 그래야 커밋 전에 세면 드러난다. */
+        @Test
+        @DisplayName("FAILED를 커밋하지 못하면 세지 않는다")
+        void skipsRolledBack() throws Exception {
+            storage.display(displayKey, "1", new byte[1]);
+            owner.execute("CREATE FUNCTION test_commit_failure() RETURNS trigger LANGUAGE plpgsql "
+                    + "AS $$ BEGIN RAISE EXCEPTION 'test_commit_failure'; END $$");
+            owner.execute("CREATE CONSTRAINT TRIGGER test_commit_failure AFTER INSERT ON media_deletion_jobs "
+                    + "DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION test_commit_failure()");
+            double before = allFailures();
+            try {
+                assertThat(deliver()).isEqualTo(503);
+
+                assertUntouchedRow();
+                assertThat(allFailures()).isEqualTo(before);
+            } finally {
+                owner.execute("DROP FUNCTION test_commit_failure() CASCADE");
+            }
+        }
+
+        private double failures(String code) {
+            return Counters.value(meters, "plasurf.media.conversion_failures", "code", code);
+        }
+
+        private double allFailures() {
+            return failures("UNSUPPORTED_TYPE") + failures("TOO_LARGE") + failures("PROCESSING_FAILED");
+        }
+    }
+
+    @Test
+    @DisplayName("처리기에는 회원 API 업무 지표가 없다")
+    void hasNoMemberMetrics() {
+        assertThat(meters.getMeters()).extracting(meter -> meter.getId().getName())
+                .filteredOn(name -> name.startsWith("plasurf."))
+                .isNotEmpty()
+                .containsOnly("plasurf.media.conversion_failures");
+    }
+
     private ImageProcessingService anotherInstance() {
         return new ImageProcessingService(repository, objects, tool.converter(), transactionManager, clock, StorageStub.UPLOADS,
-                StorageStub.MEDIA, Duration.ofSeconds(5));
+                StorageStub.MEDIA, Duration.ofSeconds(5), metrics);
     }
 
     private StorageEvent finalized() {

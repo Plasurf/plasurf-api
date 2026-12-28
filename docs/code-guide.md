@@ -123,6 +123,8 @@ class Relationship {
 
 - 보낼 지표는 `application.yml`의 `management.metrics.enable`에 이름을 적어야 나간다. 적지 않은 것은 만들어지지 않는다. 설정과 전송 방식은 [README](../README.md) "지표".
 - 라벨은 정해진 값(enum 등)만 쓴다. 이메일, IP, ID, 예외 메시지를 넣지 않는다.
+- 업무 지표의 이름과 라벨 이름은 `infra/metrics/MetricNames`에 적는다. 세는 메서드(`MemberMetrics`, 처리기는 `mediaprocessor/ConversionFailureMetrics`)는 enum만 받고, 라벨 조합을 생성자에서 모두 등록한다.
+- DB에 쓴 결과를 세는 지표는 커밋된 뒤에 센다.
 - 전송기(`infra/metrics`)는 예외를 던지지 않는다. 던지면 전송 라이브러리가 스택과 메시지를 로그에 남긴다.
 
 ## 11. 주석

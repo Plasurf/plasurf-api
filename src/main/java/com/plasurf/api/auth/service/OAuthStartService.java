@@ -7,6 +7,8 @@ import com.plasurf.api.common.error.ErrorCode;
 import com.plasurf.api.common.token.RandomToken;
 import com.plasurf.api.common.web.ApiPaths;
 import com.plasurf.api.common.web.MemberPrincipal;
+import com.plasurf.api.infra.metrics.MemberMetrics;
+import com.plasurf.api.infra.metrics.MemberMetrics.OAuthStage;
 import com.plasurf.api.infra.oauth.OAuthClient;
 import com.plasurf.api.infra.oauth.OAuthProvider;
 import java.time.Clock;
@@ -34,7 +36,7 @@ public class OAuthStartService {
     /** 인증 시도의 유효기간. 브라우저 확인용 쿠키의 Max-Age도 같다(같은 절). */
     public static final Duration LIFETIME = Duration.ofMinutes(10);
 
-    /** DB 오류로 멈춘 OAuth 요청의 로그 문구. 운영 지표가 이 문구를 센다(plasurf-docs infrastructure/operations.md). */
+    /** DB 오류로 멈춘 OAuth 요청의 로그 문구. 횟수는 지표 plasurf.oauth.interruptions가 센다(plasurf-docs infrastructure/operations.md). */
     static final String DATABASE_FAILURE = "DB 오류로 OAuth 요청을 중단했다: provider={} purpose={} stage={} cause={}";
 
     private final OAuthClients clients;
@@ -43,6 +45,7 @@ public class OAuthStartService {
     private final MemberSessionGuard memberSessionGuard;
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
+    private final MemberMetrics metrics;
 
     /**
      * @param authorizationUrl 브라우저가 열 공급자 인증 URL
@@ -93,6 +96,7 @@ public class OAuthStartService {
         } catch (DataAccessException | TransactionException e) {
             // 연결을 얻지 못하면 TransactionException이다. 메시지는 남기지 않고 종류만 남긴다.
             log.error(DATABASE_FAILURE, provider.code(), purpose.name(), "start", e.getClass().getSimpleName());
+            metrics.oauthInterrupted(OAuthStage.START);
             throw new ApiException(ErrorCode.OAUTH_START_UNAVAILABLE);
         }
         return new Started(url, browser.value());

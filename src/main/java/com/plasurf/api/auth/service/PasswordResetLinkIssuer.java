@@ -10,6 +10,7 @@ import com.plasurf.api.common.web.MemberLocks;
 import com.plasurf.api.infra.mail.EmailCodeDelivery;
 import com.plasurf.api.infra.mail.EmailCodePurpose;
 import com.plasurf.api.infra.mail.EmailSendResult;
+import com.plasurf.api.infra.metrics.MemberMetrics;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.UUID;
@@ -38,12 +39,14 @@ class PasswordResetLinkIssuer {
     private final MemberLocks memberLocks;
     private final OAuthAddresses addresses;
     private final TransactionTemplate transaction;
+    private final MemberMetrics metrics;
     private final Clock clock;
 
     /** 트랜잭션 밖에서 부른다. 안에서 부르면 메일을 기다리는 동안 잠금과 DB 연결을 쥔다. */
     @Transactional(propagation = Propagation.NEVER)
     void issue(String normalizedEmail, SourceAddress source) {
         if (!throttle.tryRecord(normalizedEmail, source)) {
+            metrics.mailRateLimited(EmailCodePurpose.PASSWORD_RESET);
             return;
         }
         byte[] secret = LinkToken.newSecret();

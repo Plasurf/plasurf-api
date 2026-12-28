@@ -13,10 +13,12 @@ import com.plasurf.api.common.token.AccessTokenIssuer;
 import com.plasurf.api.infra.mail.EmailCodePurpose;
 import com.plasurf.api.infra.mail.EmailSendResult;
 import com.plasurf.api.social.controller.SocialFixture;
+import com.plasurf.api.support.Counters;
 import com.plasurf.api.support.FixedTestClock;
 import com.plasurf.api.support.HeldLock;
 import com.plasurf.api.support.LogCheck;
 import com.plasurf.api.support.PostgresTestDatabase;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -72,6 +74,9 @@ class PasswordResetRequestTest {
 
     @Autowired
     ScriptedSender sender;
+
+    @Autowired
+    MeterRegistry meters;
 
     @Autowired
     PasswordResetLinkQueue queue;
@@ -181,6 +186,23 @@ class PasswordResetRequestTest {
             assertThat(count("SELECT count(*) FROM email_verifications")).isZero();
         }
         logs.lacks("이메일", target).lacks("링크", "#token=");
+    }
+
+    @Test
+    @DisplayName("한도를 넘긴 요청도 202이고, 그 요청만 메일 한도 초과로 센다. 없는 이메일도 같다")
+    void countsRateLimited() throws Exception {
+        for (String address : new String[] {email, "nobody@example.com"}) {
+            double before = rateLimited();
+            for (int i = 0; i < 3; i++) {
+                assertThat(requestAndWait(address).statusCode()).isEqualTo(202);
+            }
+            assertThat(rateLimited()).as("한도까지").isEqualTo(before);
+
+            assertThat(requestAndWait(address).statusCode()).isEqualTo(202);
+
+            assertThat(rateLimited()).as("한도 다음").isEqualTo(before + 1);
+        }
+        assertThat(sender.sent).hasSize(3);
     }
 
     @Test
@@ -397,5 +419,9 @@ class PasswordResetRequestTest {
     private void scheduleWithdrawal(Instant purgeAfter) {
         owner.update("UPDATE accounts SET status = 'WITHDRAWAL_PENDING', withdrawal_requested_at = ?, purge_after = ? WHERE id = ?",
                 ts(NOW), ts(purgeAfter), account);
+    }
+
+    private double rateLimited() {
+        return Counters.value(meters, "plasurf.mail.rate_limited", "realm", "MEMBER", "purpose", "PASSWORD_RESET");
     }
 }

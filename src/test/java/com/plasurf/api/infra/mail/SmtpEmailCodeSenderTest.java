@@ -3,7 +3,9 @@ package com.plasurf.api.infra.mail;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.plasurf.api.infra.mail.FakeSmtpServer.Behavior;
+import com.plasurf.api.infra.metrics.MemberMetrics;
 import com.plasurf.api.support.LogCheck;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.URI;
@@ -218,7 +220,8 @@ class SmtpEmailCodeSenderTest {
             smtp.setHost("localhost");
             smtp.setPort(server.port());
             smtp.setJavaMailProperties(mailSender.getJavaMailProperties());
-            EmailCodeDelivery delivery = new EmailCodeDelivery(Optional.of(sender(smtp)), Duration.ofSeconds(2));
+            EmailCodeDelivery delivery = new EmailCodeDelivery(Optional.of(sender(smtp)), Duration.ofSeconds(2),
+                    new MemberMetrics(new SimpleMeterRegistry()));
 
             EmailSendResult result = delivery.deliver("user@example.com", "123456");
 
@@ -297,7 +300,8 @@ class SmtpEmailCodeSenderTest {
     }
 
     private static EmailCodeDelivery delivery(JavaMailSenderImpl smtp) {
-        return new EmailCodeDelivery(Optional.of(sender(smtp)), Duration.ofSeconds(10));
+        return new EmailCodeDelivery(Optional.of(sender(smtp)), Duration.ofSeconds(10),
+                    new MemberMetrics(new SimpleMeterRegistry()));
     }
 
     private static SmtpEmailCodeSender sender(JavaMailSenderImpl smtp) {

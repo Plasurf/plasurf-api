@@ -1,5 +1,6 @@
 package com.plasurf.api.infra.mail;
 
+import com.plasurf.api.infra.metrics.MemberMetrics;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
@@ -25,11 +26,14 @@ public class EmailCodeDelivery {
     /** 비어 있으면 발송기를 고르지 않은 설정이다. 그때는 늘 실패로 답한다(메일 없이 성공하지 않게, PR #20 리뷰). */
     private final Optional<EmailCodeSender> sender;
     private final Duration timeout;
+    private final MemberMetrics metrics;
 
     /** 제한 시간은 문서에 값이 없어 직접 정했다(기본 5초, 2026-12-10 C3 작업 지시). */
-    public EmailCodeDelivery(Optional<EmailCodeSender> sender, @Value("${plasurf.mail.send-timeout:5s}") Duration timeout) {
+    public EmailCodeDelivery(Optional<EmailCodeSender> sender, @Value("${plasurf.mail.send-timeout:5s}") Duration timeout,
+            MemberMetrics metrics) {
         this.sender = sender;
         this.timeout = timeout;
+        this.metrics = metrics;
     }
 
     public Duration timeout() {
@@ -42,6 +46,12 @@ public class EmailCodeDelivery {
     }
 
     public EmailSendResult deliver(EmailCodePurpose purpose, String email, String code) {
+        EmailSendResult result = attempt(purpose, email, code);
+        metrics.mailSent(purpose, result);
+        return result;
+    }
+
+    private EmailSendResult attempt(EmailCodePurpose purpose, String email, String code) {
         if (sender.isEmpty()) {
             log.error("메일 발송기가 없어 보내지 못했다. plasurf.mail.sender를 확인한다.");
             return EmailSendResult.FAILED;

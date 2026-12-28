@@ -11,6 +11,7 @@ import com.plasurf.api.common.error.ErrorCode;
 import com.plasurf.api.common.web.MemberPrincipal;
 import com.plasurf.api.infra.mail.EmailCodeDelivery;
 import com.plasurf.api.infra.mail.EmailCodePurpose;
+import com.plasurf.api.infra.metrics.MemberMetrics;
 import com.plasurf.api.profile.entity.Profile;
 import com.plasurf.api.profile.entity.ProfileStatus;
 import com.plasurf.api.profile.repository.ProfileRepository;
@@ -38,6 +39,7 @@ public class ProfileDeletionChallengeService {
     private final EmailCodeDigester digester;
     private final EmailCodeDelivery delivery;
     private final EmailCodeIssuer emailCodeIssuer;
+    private final MemberMetrics metrics;
 
     /**
      * 마지막 활성 프로필이어도 보낸다. 마지막인지는 삭제를 확정할 때 확인한다(문서).
@@ -56,6 +58,7 @@ public class ProfileDeletionChallengeService {
         List<Instant> sendTimes = emailVerificationRepository.findProfileDeletionSendTimes(
                 member.accountId(), now.minus(EmailVerification.SEND_WINDOW));
         EmailVerification.retryAfter(sendTimes, now).ifPresent(wait -> {
+            metrics.mailRateLimited(EmailCodePurpose.PROFILE_DELETE);
             throw new ApiException(ErrorCode.EMAIL_CHALLENGE_RATE_LIMITED, wait);
         });
         Account account = accountRepository.findById(member.accountId()).orElseThrow();

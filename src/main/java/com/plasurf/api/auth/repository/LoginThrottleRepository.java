@@ -45,6 +45,7 @@ public class LoginThrottleRepository {
      * last_failed_at과 expires_at은 뒤로 가지 않는다. 동시 요청은 잡은 시각 순서와 다르게 반영될 수 있어(늦은 시각이 먼저 커밋),
      *   그냥 :now로 쓰면 마지막 실패 뒤 24시간 전에 집계가 정리될 수 있다(PR #36 리뷰).
      * WHERE: 차단 중인 시도는 집계하지 않는다. 차단 확인을 함께 통과한 동시 요청이 차단 뒤에 기록해도 행이 바뀌지 않는다.
+     * RETURNING: 쓴 뒤의 failure_count는 이번 실패가 차단을 만든 때만 0이다. 새 행은 1, 쌓이는 중은 1 이상이고, 차단 중이면 돌려주는 행이 없다.
      */
     private static final String RECORD_FAILURE = """
             INSERT INTO login_throttles AS t (realm, scope_type, scope_key, window_started_at, failure_count, penalty_level,
@@ -58,6 +59,7 @@ public class LoginThrottleRepository {
                 last_failed_at = GREATEST(t.last_failed_at, :now),
                 expires_at = GREATEST(t.expires_at, :now + make_interval(secs => :retentionSeconds), %5$s)
             WHERE t.blocked_until IS NULL OR t.blocked_until <= :now
+            RETURNING failure_count = 0
             """.formatted(RESTARTS, BLOCKS, COUNT, PENALTY, BLOCKED_UNTIL);
 
     private final JdbcClient jdbc;
@@ -80,8 +82,9 @@ public class LoginThrottleRepository {
                 .toList();
     }
 
-    public void recordFailure(LoginThrottleScope scope, byte[] scopeKey, Instant now) {
-        jdbc.sql(RECORD_FAILURE)
+    /** @return 이번 실패가 새 차단을 만들었으면 true */
+    public boolean recordFailure(LoginThrottleScope scope, byte[] scopeKey, Instant now) {
+        return jdbc.sql(RECORD_FAILURE)
                 .param("realm", LoginThrottleScope.MEMBER_REALM)
                 .param("scopeType", scope.name())
                 .param("scopeKey", scopeKey)
@@ -91,7 +94,9 @@ public class LoginThrottleRepository {
                 .param("firstWaitSeconds", scope.getFirstWait().toSeconds())
                 .param("maxWaitSeconds", scope.getMaxWait().toSeconds())
                 .param("retentionSeconds", LoginThrottleScope.RETENTION.toSeconds())
-                .update();
+                .query(Boolean.class)
+                .optional()
+                .orElse(false);
     }
 
     /**

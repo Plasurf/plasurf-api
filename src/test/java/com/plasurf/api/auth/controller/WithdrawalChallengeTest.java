@@ -13,10 +13,12 @@ import com.plasurf.api.common.token.AccessTokenIssuer;
 import com.plasurf.api.infra.mail.EmailCodePurpose;
 import com.plasurf.api.infra.mail.EmailSendResult;
 import com.plasurf.api.social.controller.SocialFixture;
+import com.plasurf.api.support.Counters;
 import com.plasurf.api.support.FixedTestClock;
 import com.plasurf.api.support.HeldLock;
 import com.plasurf.api.support.LogCheck;
 import com.plasurf.api.support.PostgresTestDatabase;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
@@ -88,6 +90,9 @@ class WithdrawalChallengeTest {
     private UUID account;
     private UUID me;
     private UUID session;
+
+    @Autowired
+    MeterRegistry meters;
 
     @BeforeEach
     void setUp() {
@@ -226,9 +231,11 @@ class WithdrawalChallengeTest {
             challengeId(send(i % 2 == 0 ? session : session(account)));
             clock.set(clock.instant().plusSeconds(60));
         }
+        double rateLimited = rateLimited();
 
         HttpResponse<String> res = send(session);
 
+        assertThat(rateLimited()).isEqualTo(rateLimited + 1);
         f.assertError(res, 429, "EMAIL_CHALLENGE_RATE_LIMITED");
         assertThat(res.headers().firstValue("Retry-After")).hasValue("300");
         assertThat(sender.sent).hasSize(5);
@@ -332,5 +339,9 @@ class WithdrawalChallengeTest {
 
     private int rowCount() {
         return jdbc.queryForObject("SELECT count(*) FROM email_verifications", Integer.class);
+    }
+
+    private double rateLimited() {
+        return Counters.value(meters, "plasurf.mail.rate_limited", "realm", "MEMBER", "purpose", "WITHDRAWAL_REQUEST");
     }
 }

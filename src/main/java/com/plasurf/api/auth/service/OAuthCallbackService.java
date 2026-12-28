@@ -9,6 +9,8 @@ import com.plasurf.api.auth.repository.MemberOAuthRequestRepository;
 import com.plasurf.api.auth.repository.OAuthIdentityRepository;
 import com.plasurf.api.common.token.RandomToken;
 import com.plasurf.api.common.token.WithdrawalRecoveryTokens;
+import com.plasurf.api.infra.metrics.MemberMetrics;
+import com.plasurf.api.infra.metrics.MemberMetrics.OAuthStage;
 import com.plasurf.api.infra.oauth.OAuthClient;
 import com.plasurf.api.infra.oauth.OAuthIdentification;
 import com.plasurf.api.infra.oauth.OAuthProvider;
@@ -54,6 +56,7 @@ public class OAuthCallbackService {
     private final WithdrawalRecoveryTokens withdrawalRecoveryTokens;
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
+    private final MemberMetrics metrics;
 
     /** 결과 화면의 result 값. 근거: openapi member/authentication.yaml OAuthResult */
     public enum Result {
@@ -116,6 +119,7 @@ public class OAuthCallbackService {
                     RandomToken.hashOf(state), provider.code(), RandomToken.hashOf(browserToken), clock.instant()));
         } catch (DataAccessException | TransactionException e) {
             log.error(OAuthStartService.DATABASE_FAILURE, provider.code(), "unknown", "consume", e.getClass().getSimpleName());
+            metrics.oauthInterrupted(OAuthStage.CALLBACK);
             return Outcome.unconsumed(Result.FAILED);
         } catch (RuntimeException e) {
             unexpected(provider, "unknown", "consume", e);
@@ -163,6 +167,7 @@ public class OAuthCallbackService {
             };
         } catch (DataAccessException | TransactionException e) {
             log.error(OAuthStartService.DATABASE_FAILURE, provider.code(), purpose, stage, e.getClass().getSimpleName());
+            metrics.oauthInterrupted(OAuthStage.CALLBACK);
             return Outcome.of(Result.FAILED);
         } catch (RuntimeException e) {
             unexpected(provider, purpose, stage, e);

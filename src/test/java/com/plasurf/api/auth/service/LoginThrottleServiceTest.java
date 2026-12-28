@@ -3,9 +3,13 @@ package com.plasurf.api.auth.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
+import com.plasurf.api.auth.entity.LoginThrottleScope;
 import com.plasurf.api.auth.entity.SourceAddress;
+import com.plasurf.api.auth.repository.LoginThrottleRepository;
 import com.plasurf.api.common.error.ApiException;
+import com.plasurf.api.support.Counters;
 import com.plasurf.api.support.PostgresTestDatabase;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -47,6 +51,12 @@ class LoginThrottleServiceTest {
 
     @Autowired
     TransactionTemplate transaction;
+
+    @Autowired
+    LoginThrottleRepository repository;
+
+    @Autowired
+    MeterRegistry meters;
 
     private LoginThrottleService.Keys keys;
 
@@ -232,6 +242,68 @@ class LoginThrottleServiceTest {
         Map<String, Object> row = row("ACCOUNT", keys.account());
         assertThat(instant(row, "blocked_until")).isEqualTo(later.plus(Duration.ofMinutes(1)));
         assertThat(instant(row, "last_failed_at")).isEqualTo(later);
+    }
+
+    @Test
+    @DisplayName("저장소는 새 행의 첫 실패, 쌓이는 중, 차단 중(바뀐 행 없음)에는 거짓이고 새 차단을 만든 실패만 참이다")
+    void reportsOnlyNewBlock() {
+        List<Boolean> blocked = IntStream.range(0, 6)
+                .mapToObj(i -> repository.recordFailure(LoginThrottleScope.ACCOUNT, keys.account(), T))
+                .toList();
+
+        assertThat(blocked).containsExactly(false, false, false, false, true, false);
+        // 차단이 끝난 뒤의 첫 실패는 있던 행을 바꾸지만 새 차단이 아니다.
+        assertThat(repository.recordFailure(LoginThrottleScope.ACCOUNT, keys.account(), T.plus(Duration.ofMinutes(1)))).isFalse();
+    }
+
+    @Test
+    @DisplayName("차단 지표는 새 차단을 만든 실패에서 범위마다 한 번 센다. 차단 중의 실패는 세지 않는다")
+    void countsNewBlocks() {
+        double account = blocks("ACCOUNT");
+        double source = blocks("SOURCE");
+
+        fail(keys, 4, T);
+        assertThat(blocks("ACCOUNT")).as("4회 실패 뒤").isEqualTo(account);
+        fail(keys, 4, T);
+
+        assertThat(blocks("ACCOUNT")).isEqualTo(account + 1);
+        assertThat(blocks("SOURCE")).isEqualTo(source);
+        for (int i = 0; i < 95; i++) {
+            fail(service.keysOf("user" + i + "@example.com", SOURCE), 1, T);
+        }
+        assertThat(blocks("SOURCE")).isEqualTo(source + 1);
+        assertThat(blocks("ACCOUNT")).isEqualTo(account + 1);
+    }
+
+    @Test
+    @DisplayName("바깥 트랜잭션이 커밋된 뒤에 센다")
+    void countsAfterCommit() {
+        double before = blocks("ACCOUNT");
+
+        transaction.executeWithoutResult(status -> {
+            fail(keys, 5, T);
+            assertThat(blocks("ACCOUNT")).as("커밋 전").isEqualTo(before);
+        });
+
+        assertThat(blocks("ACCOUNT")).isEqualTo(before + 1);
+    }
+
+    @Test
+    @DisplayName("바깥 트랜잭션이 롤백되면 세지 않는다")
+    void skipsRolledBackBlock() {
+        double before = blocks("ACCOUNT");
+
+        transaction.executeWithoutResult(status -> {
+            fail(keys, 5, T);
+            status.setRollbackOnly();
+        });
+
+        assertThat(count("ACCOUNT", keys.account())).isZero();
+        assertThat(blocks("ACCOUNT")).isEqualTo(before);
+    }
+
+    private double blocks(String scope) {
+        return Counters.value(meters, "plasurf.login.blocks", "realm", "MEMBER", "scope", scope);
     }
 
     private void fail(LoginThrottleService.Keys target, int times, Instant at) {
