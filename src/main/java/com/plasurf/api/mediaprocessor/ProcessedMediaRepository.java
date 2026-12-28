@@ -23,6 +23,7 @@ class ProcessedMediaRepository implements ProcessedImageRepository {
             + "height = ?, unattached_expires_at = ?, source_storage_key = NULL, updated_at = ? WHERE id = ?";
     private static final String MARK_FAILED = "UPDATE media SET status = 'FAILED', error_code = ?, source_storage_key = NULL, updated_at = ? "
             + "WHERE id = ?";
+
     private final JdbcTemplate jdbc;
 
     @Override

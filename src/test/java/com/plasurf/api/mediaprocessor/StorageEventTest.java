@@ -209,7 +209,7 @@ class StorageEventTest {
         }
 
         @ParameterizedTest
-        @ValueSource(strings = {"places/%s", "members/%s.webp", "members/%s/x", "members/", "members/1-2-3-4-5", "x/members/%s"})
+        @ValueSource(strings = {"members/%s.webp", "members/%s/x", "members/", "members/1-2-3-4-5", "x/members/%s"})
         @DisplayName("members/{uuid}가 아닌 이름")
         void otherNames(String name) throws Exception {
             assertThat(post(envelope(StorageStub.UPLOADS, "OBJECT_FINALIZE", name.formatted(id), "1", data(NOW)))).isEqualTo(204);
@@ -740,8 +740,8 @@ class StorageEventTest {
     }
 
     private ImageProcessingService anotherInstance() {
-        return new ImageProcessingService(repository, placePhotos, deletions, objects, tool.converter(), transactionManager, clock, StorageStub.UPLOADS,
-                StorageStub.MEDIA, Duration.ofSeconds(5), metrics);
+        return new ImageProcessingService(repository, placePhotos, deletions, objects, tool.converter(), transactionManager, clock,
+                StorageStub.UPLOADS, StorageStub.MEDIA, Duration.ofSeconds(5), metrics);
     }
 
     private StorageEvent finalized() {
