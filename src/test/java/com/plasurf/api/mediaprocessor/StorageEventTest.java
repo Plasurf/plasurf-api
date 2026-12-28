@@ -108,6 +108,12 @@ class StorageEventTest {
     ProcessedMediaRepository repository;
 
     @Autowired
+    ProcessedPlacePhotoRepository placePhotos;
+
+    @Autowired
+    ProcessorDeletionJobs deletions;
+
+    @Autowired
     CloudStorageObjects objects;
 
     @Autowired
@@ -203,7 +209,7 @@ class StorageEventTest {
         }
 
         @ParameterizedTest
-        @ValueSource(strings = {"places/%s", "members/%s.webp", "members/%s/x", "members/", "members/1-2-3-4-5", "x/members/%s"})
+        @ValueSource(strings = {"members/%s.webp", "members/%s/x", "members/", "members/1-2-3-4-5", "x/members/%s"})
         @DisplayName("members/{uuid}가 아닌 이름")
         void otherNames(String name) throws Exception {
             assertThat(post(envelope(StorageStub.UPLOADS, "OBJECT_FINALIZE", name.formatted(id), "1", data(NOW)))).isEqualTo(204);
@@ -734,12 +740,12 @@ class StorageEventTest {
     }
 
     private ImageProcessingService anotherInstance() {
-        return new ImageProcessingService(repository, objects, tool.converter(), transactionManager, clock, StorageStub.UPLOADS,
-                StorageStub.MEDIA, Duration.ofSeconds(5), metrics);
+        return new ImageProcessingService(repository, placePhotos, deletions, objects, tool.converter(), transactionManager, clock,
+                StorageStub.UPLOADS, StorageStub.MEDIA, Duration.ofSeconds(5), metrics);
     }
 
     private StorageEvent finalized() {
-        return new StorageEvent(id, sourceKey, String.valueOf(GENERATION), NOW);
+        return new StorageEvent(StorageEvent.Kind.MEMBER, id, sourceKey, String.valueOf(GENERATION), NOW);
     }
 
     private void change(String change) {
@@ -777,12 +783,12 @@ class StorageEventTest {
         return http.send(request, HttpResponse.BodyHandlers.ofString()).statusCode();
     }
 
-    private static String data(Instant uploadedAt) {
+    static String data(Instant uploadedAt) {
         return "{\"kind\":\"storage#object\",\"timeCreated\":\"" + uploadedAt + "\"}";
     }
 
     /** Pub/Sub 푸시 봉투. payload_format은 JSON_API_V1이다. */
-    private static String envelope(String bucket, String eventType, String name, String generation, String data) {
+    static String envelope(String bucket, String eventType, String name, String generation, String data) {
         return "{\"message\":{\"attributes\":{\"bucketId\":\"" + bucket + "\",\"eventType\":\"" + eventType + "\",\"objectId\":\"" + name
                 + "\",\"objectGeneration\":\"" + generation + "\"},\"data\":\""
                 + Base64.getEncoder().encodeToString(data.getBytes(StandardCharsets.UTF_8))

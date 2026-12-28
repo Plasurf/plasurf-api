@@ -76,6 +76,12 @@ set -a; . ./.env; set +a
 - 로컬 비밀값을 쓸 때는 `api,local`로 실행한다(아래 "비밀값").
 - Docker: `docker build -t plasurf-api .` 후 `docker run -e DB_URL=... -e DB_USERNAME=... -e DB_PASSWORD=... plasurf-api --spring.profiles.active=api`
 - `mediaprocessor`로 띄울 때는 `-e PLASURF_STORAGE_UPLOADS_BUCKET=... -e PLASURF_STORAGE_MEDIA_BUCKET=...`를 더하고 `--spring.profiles.active=mediaprocessor`를 준다.
+  - 공용 장소 사진까지 처리하려면 처리기 전용 계정으로 띄운다. 회원 API 계정(`plasurf_member`)은 `place_photo_uploads`를 읽기만 해서 장소 사진 알림에 503을 답한다. 이름과 권한은 plasurf-infra의 운영 계정과 같다. 비밀번호를 정해 아래처럼 만들고 `DB_USERNAME`, `DB_PASSWORD`에 준다.
+
+    ```bash
+    docker compose exec -T postgres psql -U postgres -d plasurf -c "CREATE ROLE plasurf_media LOGIN PASSWORD '<비밀번호>'; GRANT SELECT, UPDATE ON media, place_photo_uploads TO plasurf_media; GRANT INSERT ON media_deletion_jobs TO plasurf_media;"
+    ```
+
 - DB를 멈출 때는 `docker compose stop`. 계정을 다시 만들려면 `docker compose down -v`로 데이터를 지우고 `docker compose run --rm migrate`부터 다시 한다. 계정은 데이터 폴더를 처음 만들 때만 만든다.
 
 ### 로그 형식
@@ -160,7 +166,7 @@ curl -i http://127.0.0.1:8080/api/v1/consent-documents/example/v1
 
 업로드 발급은 `uploads` 버킷의 10분짜리 `PUT` 서명 주소를, 미리보기는 `media` 버킷의 5분짜리 서명 주소를 준다. 키는 공용 장소 사진과 같다. 올린 이미지는 `mediaprocessor`가 업로드 완료 알림을 받아 처리하기 전까지 `pending`이다. 로컬의 가짜 저장소는 알림을 보내지 않는다. 발급은 계정마다 직전 60분에 60회까지이고 넘으면 `429 MEDIA_UPLOAD_RATE_LIMITED`와 `Retry-After`를 준다.
 
-`mediaprocessor`는 알림의 원본을 받아 검사하고 WebP로 바꿔 저장한 뒤 상태를 반영한다. 실행 이미지에 든 libvips를 별도 프로세스로 실행한다. 받는 형식과 상한, 결과 기준은 plasurf-docs `policies/product-policy.md` "이미지 업로드와 변환"을 따른다. 촬영 방향대로 돌려 저장하고 색은 sRGB로 바꾸며, 메타데이터는 남기지 않는다.
+`mediaprocessor`는 알림의 원본을 받아 검사하고 WebP로 바꿔 저장한 뒤 상태를 반영한다. 실행 이미지에 든 libvips를 별도 프로세스로 실행한다. 받는 형식과 상한, 결과 기준은 plasurf-docs `policies/product-policy.md` "이미지 업로드와 변환"을 따른다. 촬영 방향대로 돌려 저장하고 색은 sRGB로 바꾸며, 메타데이터는 남기지 않는다. 관리자가 올린 공용 장소 사진(`places/{uploadId}`)도 같은 방식으로 처리해 `place_photo_uploads`에 반영한다.
 
 | 설정 상태 | 동작 |
 |---|---|
