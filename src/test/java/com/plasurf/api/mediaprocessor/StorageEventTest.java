@@ -783,12 +783,12 @@ class StorageEventTest {
         return http.send(request, HttpResponse.BodyHandlers.ofString()).statusCode();
     }
 
-    private static String data(Instant uploadedAt) {
+    static String data(Instant uploadedAt) {
         return "{\"kind\":\"storage#object\",\"timeCreated\":\"" + uploadedAt + "\"}";
     }
 
     /** Pub/Sub 푸시 봉투. payload_format은 JSON_API_V1이다. */
-    private static String envelope(String bucket, String eventType, String name, String generation, String data) {
+    static String envelope(String bucket, String eventType, String name, String generation, String data) {
         return "{\"message\":{\"attributes\":{\"bucketId\":\"" + bucket + "\",\"eventType\":\"" + eventType + "\",\"objectId\":\"" + name
                 + "\",\"objectGeneration\":\"" + generation + "\"},\"data\":\""
                 + Base64.getEncoder().encodeToString(data.getBytes(StandardCharsets.UTF_8))
