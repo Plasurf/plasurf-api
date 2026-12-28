@@ -18,9 +18,11 @@ plasurf-docs는 private 레포라 접근 권한이 필요하다.
 
 | 브랜치 | 용도 |
 | --- | --- |
-| `main` | 배포 기준. 직접 push하지 않고 `dev`에서 PR로만 합친다 |
+| `main` | 직접 push하지 않고 `dev`에서 PR로만 합친다 |
 | `dev` | 통합 브랜치. 직접 push하지 않고 작업 브랜치에서 PR로만 합친다 |
 | 작업 브랜치 | 항상 최신 `dev`에서 만든다 |
+
+운영 배포는 `dev`에 포함된 커밋에 `vX.Y.Z` 태그를 붙이고 승인받아 한다([docs/deployment.md](docs/deployment.md)).
 
 - 브랜치 이름은 `{타입}/{작업내용}`. 영문 소문자를 쓰고 단어는 하이픈(`-`)으로 잇는다.
   - 예: `feat/signup-session`, `fix/refresh-rotation`, `test/profile-limit`, `ref/error-response`, `chore/gradle-setup`, `docs/code-guide`

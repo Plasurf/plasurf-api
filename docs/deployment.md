@@ -1,0 +1,74 @@
+# 운영 배포와 롤백
+
+회원 API(`plasurf-api`, `asia-northeast3`)의 배포 절차다. 정책의 기준은 plasurf-docs `infrastructure/operations.md` "배포와 롤백"이다.
+
+## 흐름
+
+1. `dev`에 병합하면 CI가 돌고, 성공하면 이미지가 올라간다([README.md](../README.md) "이미지 올리기").
+2. 배포할 `dev` 커밋에 `vX.Y.Z` 태그를 붙여 push한다. `.github/workflows/deploy.yml`이 시작된다.
+
+   ```bash
+   git fetch origin
+   git tag v1.0.0 <dev의 커밋>
+   git push origin v1.0.0
+   ```
+
+3. `verify` 작업이 `.github/scripts/verify-release.sh`로 확인한다. 하나라도 아니면 승인을 받기 전에 멈춘다.
+   - 태그가 `vX.Y.Z` 형식이고 커밋이 `dev`에 있다.
+   - 그 커밋의 `dev` push CI가 성공했다.
+   - `github-actions[bot]`이 커밋 상태 `이미지 digest`를 적었다. 배포 때 새로 빌드하지 않는다.
+   - `production` 환경이 있고, 필수 승인자가 있고, `v*` 태그만 허용한다. 환경이 없는 채로 배포 작업이 돌면 GitHub가 보호 없는 환경을 만들어 승인 없이 배포되기 때문이다.
+4. 승인자가 요약을 보고 승인한다.
+5. `deploy` 작업이 `.github/scripts/deploy.sh`로 배포한다. 저장소의 `api:<커밋 SHA>`가 기록한 digest와 다르면 멈춘다. 새 리비전이 준비되면 트래픽 100%를 옮긴다. 준비되지 못하면 실패로 끝나고 이전 리비전이 계속 받는다.
+
+배포는 한 번에 하나만 돌고 도는 배포는 취소하지 않는다. 앞 실행이 끝나거나 거절될 때까지 다음 태그는 기다린다. GitHub는 대기 실행을 하나만 남기므로 태그를 연달아 붙이면 중간 것은 취소된다.
+
+## 승인자가 볼 것
+
+`verify` 작업의 요약에 태그, 커밋과 제목, CI, digest, DB 버전, 직전 배포가 있다.
+
+- **DB 버전**은 태그 커밋과 직전에 성공한 배포 커밋이 가리키는 plasurf-infra의 가장 큰 마이그레이션 번호다. 둘이 다르거나 직전 배포가 없으면, plasurf-infra의 마이그레이션이 그 번호까지 성공한 것을 확인하고 승인한다. 워크플로는 이를 자동으로 확인하지 않는다.
+  - 번호가 같아도 그 뒤에 실패하거나 중단된 배포가 있으면 운영 DB의 버전을 확인한다. 마이그레이션은 성공하고 앱 배포만 실패했을 수 있다.
+  - 회원 API는 시작할 때 엔티티와 테이블을 비교하므로 컬럼이 없으면 새 리비전이 뜨지 않는다. 함수나 인덱스가 빠진 것은 이 비교로 잡지 못한다.
+  - 번호가 없는 `afterMigrate` 스크립트만 바뀐 경우는 버전에 드러나지 않는다.
+- **직전 배포**는 GitHub의 배포 기록이다. 손으로 롤백했다면 지금 트래픽을 받는 버전과 다를 수 있다.
+
+## 롤백
+
+`deploy` 작업의 요약에 롤백 대상 리비전과 명령이 있다. Cloud Run 권한이 있는 사람이 운영 프로젝트를 지정해 실행한다.
+
+```bash
+gcloud run services update-traffic plasurf-api --region asia-northeast3 --to-revisions <롤백 대상>=100 --project <운영 프로젝트>
+```
+
+- 도는 배포가 없을 때 한다. 배포가 도는 중에 롤백하면 그 배포가 트래픽을 다시 새 리비전으로 옮길 수 있다.
+- 배포가 중간에 끊겼으면 그 실행의 로그와 요약에 적힌 "배포 전 리비전"으로 되돌린다. 다시 실행하기 전에 적어 둔다. 다시 실행하면 그때 받는 리비전이 새 기준이 된다.
+- 요약에 명령이 없으면(첫 배포, 트래픽이 나뉘어 있던 경우) `gcloud run revisions list --service plasurf-api`로 대상을 고른다.
+- 롤백하면 트래픽이 그 리비전에 고정된다. 다음 배포가 다시 새 리비전으로 옮긴다.
+- DB 마이그레이션은 되돌아가지 않는다. 이전 버전이 지금 스키마에서 동작하는지 먼저 확인한다.
+
+## 필요한 GitHub 설정
+
+첫 태그를 붙이기 전에 이 순서로 한다.
+
+1. `production` 환경을 만든다. 필수 승인자를 지정하고, 자기 승인 방지는 끄고, 배포 ref는 태그 `v*` 하나만 허용한다. 관리자의 보호 규칙 우회(`Allow administrators to bypass configured protection rules`)도 끈다. 켜져 있으면 승인자가 아닌 관리자가 승인 없이 배포를 진행할 수 있고, `verify`는 이 옵션을 확인하지 않는다.
+2. `v*` 태그 규칙을 만든다. 정한 사람만 만들 수 있고 이동과 삭제를 막는다. 배포 워크플로와 스크립트는 태그가 가리키는 커밋의 것이 돌기 때문이다.
+3. infra에서 회원 API를 켠 뒤 `production` 환경의 비밀값 `GCP_DEPLOY_ACCOUNT`를 등록한다.
+
+| 이름 | 종류 | 쓰는 작업 |
+|---|---|---|
+| `PLASURF_INFRA_DEPLOY_KEY` | 저장소 비밀값 (CI와 같음) | `verify` |
+| `GCP_WORKLOAD_IDENTITY_PROVIDER` | 저장소 비밀값 (이미지 올리기와 같음) | `deploy` |
+| `GCP_IMAGE_REPOSITORY` | 저장소 비밀값 (이미지 올리기와 같음) | `deploy` |
+| `GCP_DEPLOY_ACCOUNT` | `production` 환경 비밀값 | `deploy` |
+
+## plasurf-infra에서 준비할 것
+
+- Cloud SQL을 적용하고 마이그레이션을 실행한다.
+- 비밀값을 등록한 뒤 `enable_api`로 `plasurf-api` 서비스를 만든다. 처음 쓸 `api_image`는 이 레포의 `image.yml`이 올린 이미지다.
+- `enable_github_actions`가 켜져 있으면 배포 계정이 함께 생긴다. 값은 `terraform output github_deploy_accounts`로 본다.
+- 배포 계정은 이 레포의 `production` 환경 작업만 쓸 수 있다. 환경 이름을 바꾸면 infra의 허용 조건도 바꾼다.
+
+## 아직 포함되지 않는 것
+
+이미지 처리기(`media-processor`)는 같은 이미지를 쓰지만 이 워크플로가 배포하지 않는다. 배포 계정은 `plasurf-api` 서비스만 바꿀 수 있고, infra에는 처리기용 배포 권한과 이미지 변경을 유지하는 `ignore_changes`가 아직 없다.

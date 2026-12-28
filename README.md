@@ -264,7 +264,7 @@ dev로 가는 PR은 코드래빗이 리뷰한다. 설정은 [.coderabbit.yaml](.
 
 ### 이미지 올리기
 
-`dev` push로 돈 CI가 성공하면 `.github/workflows/image.yml`이 그 커밋의 이미지를 `linux/amd64`로 빌드해 Artifact Registry에 `api:<전체 커밋 SHA>`로 올린다. 배포는 하지 않는다.
+`dev` push로 돈 CI가 성공하면 `.github/workflows/image.yml`이 그 커밋의 이미지를 `linux/amd64`로 빌드해 Artifact Registry에 `api:<전체 커밋 SHA>`로 올린다. 배포는 하지 않는다. 운영 배포는 `v*` 태그와 승인으로 따로 한다([docs/deployment.md](docs/deployment.md)).
 
 - 같은 태그가 이미 있으면 다시 만들지 않는다. 워크플로를 다시 실행해도 같은 digest가 나온다.
 - digest는 그 커밋의 상태 `이미지 digest`에 적는다.
@@ -281,10 +281,6 @@ dev로 가는 PR은 코드래빗이 리뷰한다. 설정은 [.coderabbit.yaml](.
 
 값은 plasurf-infra를 적용한 사람이 `terraform output github_actions`로 확인한다.
 
-## 아직 없는 것
-
-- 인증(Spring Security): 인증 작업을 시작할 때 추가한다.
-
 ## 문서
 
 - 작업 지침: [CLAUDE.md](CLAUDE.md)
@@ -292,4 +288,5 @@ dev로 가는 PR은 코드래빗이 리뷰한다. 설정은 [.coderabbit.yaml](.
 - PR 리뷰 규칙: [REVIEW.md](REVIEW.md)
 - 코드 작성 기준: [docs/code-guide.md](docs/code-guide.md)
 - 테스트 작성 기준: [docs/test-guide.md](docs/test-guide.md)
+- 운영 배포와 롤백: [docs/deployment.md](docs/deployment.md)
 - API 계약과 정책: [plasurf-docs](plasurf-docs/README.md)
