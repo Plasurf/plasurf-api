@@ -45,6 +45,8 @@ found=$(call docker buildx imagetools inspect "$REPOSITORY/api:$SHA" --format '{
 
 before=$(describe) || fail "배포 전 서비스 상태를 조회하지 못했습니다."
 previous=$(serving "$before")
+# 배포가 중간에 끊겨도 되돌릴 리비전을 알 수 있게 바꾸기 전에 적는다. 다시 실행하면 그때 받는 리비전이 기준이 된다.
+echo "배포 전 리비전: ${previous:-하나로 정할 수 없음}" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
 check="배포 전 리비전: ${previous:-하나로 정할 수 없음}. 지금 트래픽을 받는 리비전을 Cloud Run에서 확인하세요."
 gc run services update "$SERVICE" --region "$REGION" --image "$REPOSITORY/api@$DIGEST" >/dev/null ||

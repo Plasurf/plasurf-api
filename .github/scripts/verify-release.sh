@@ -108,7 +108,10 @@ title=$(git log -1 --format=%s "$sha")
   echo
   if [ "$version" != "$previous_version" ]; then
     echo "**plasurf-infra의 마이그레이션이 V${version}까지 성공했는지 확인한 뒤 승인하세요.**"
-    echo
+  else
+    # 마이그레이션만 성공하고 앱 배포가 실패하면 직전 성공 배포의 번호와 실제 DB가 다르다.
+    echo "DB 버전이 직전에 성공한 배포와 같습니다. 그 뒤에 실패하거나 중단된 배포가 있으면 운영 DB에 적용된 버전과 이 커밋이 맞는지 확인한 뒤 승인하세요."
   fi
+  echo
   echo "이미지 처리기는 이 배포에 들어 있지 않습니다."
 } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
