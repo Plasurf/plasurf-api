@@ -14,7 +14,7 @@ spring:
         # 앱 내부 값(초). DB가 답하지 않을 때 문장 시간 제한(3초)의 취소도 닿지 않을 수 있어 소켓에서 끊는다.
         socketTimeout: 5
   # JPA를 쓰지 않는다. 켜면 회원 API의 엔티티와 저장소 인터페이스까지 읽고, 처리기 계정에 권한이 없는 테이블에 기대게 된다.
-  # media와 media_deletion_jobs는 JdbcTemplate으로 다룬다(회원 API의 media/repository와 같다). 그래서 ddl-auto: validate도 돌지 않는다.
+  # media, place_photo_uploads, media_deletion_jobs는 JdbcTemplate으로 다룬다(회원 API의 media/repository와 같다). 그래서 ddl-auto: validate도 돌지 않는다.
   # 엔티티 검사는 원래 media를 보지 않았다(media 엔티티가 없다). 스키마는 회원 API와 테스트가 확인한다.
   autoconfigure:
     exclude:
