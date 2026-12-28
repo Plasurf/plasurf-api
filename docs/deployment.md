@@ -48,7 +48,7 @@ gcloud run services update-traffic plasurf-api --region asia-northeast3 --to-rev
 
 첫 태그를 붙이기 전에 이 순서로 한다.
 
-1. `production` 환경을 만든다. 필수 승인자를 지정하고, 자기 승인 방지는 끄고, 배포 ref는 태그 `v*` 하나만 허용한다.
+1. `production` 환경을 만든다. 필수 승인자를 지정하고, 자기 승인 방지는 끄고, 배포 ref는 태그 `v*` 하나만 허용한다. 관리자의 보호 규칙 우회(`Allow administrators to bypass configured protection rules`)도 끈다. 켜져 있으면 승인자가 아닌 관리자가 승인 없이 배포를 진행할 수 있고, `verify`는 이 옵션을 확인하지 않는다.
 2. `v*` 태그 규칙을 만든다. 정한 사람만 만들 수 있고 이동과 삭제를 막는다. 배포 워크플로와 스크립트는 태그가 가리키는 커밋의 것이 돌기 때문이다.
 3. infra에서 회원 API를 켠 뒤 `production` 환경의 비밀값 `GCP_DEPLOY_ACCOUNT`를 등록한다.
 
