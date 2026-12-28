@@ -108,6 +108,12 @@ class StorageEventTest {
     ProcessedMediaRepository repository;
 
     @Autowired
+    ProcessedPlacePhotoRepository placePhotos;
+
+    @Autowired
+    ProcessorDeletionJobs deletions;
+
+    @Autowired
     CloudStorageObjects objects;
 
     @Autowired
@@ -734,12 +740,12 @@ class StorageEventTest {
     }
 
     private ImageProcessingService anotherInstance() {
-        return new ImageProcessingService(repository, objects, tool.converter(), transactionManager, clock, StorageStub.UPLOADS,
+        return new ImageProcessingService(repository, placePhotos, deletions, objects, tool.converter(), transactionManager, clock, StorageStub.UPLOADS,
                 StorageStub.MEDIA, Duration.ofSeconds(5), metrics);
     }
 
     private StorageEvent finalized() {
-        return new StorageEvent(id, sourceKey, String.valueOf(GENERATION), NOW);
+        return new StorageEvent(StorageEvent.Kind.MEMBER, id, sourceKey, String.valueOf(GENERATION), NOW);
     }
 
     private void change(String change) {
