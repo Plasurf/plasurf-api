@@ -202,7 +202,7 @@ plasurf-api/
 ├── docker/postgres/                로컬과 테스트 DB의 계정 생성 스크립트와 회원 계정 권한
 ├── docker/local-consents/          로컬 확인용 예시 동의 문서(원문과 행을 넣는 SQL)
 ├── docker-compose.yml              로컬 DB, 메일, 가짜 저장소
-├── .github/                        CI, PR 리뷰 워크플로, PR 템플릿, 이슈 템플릿, CODEOWNERS
+├── .github/                        CI와 이미지 올리기 워크플로, PR 리뷰 스크립트, PR 템플릿, 이슈 템플릿, CODEOWNERS
 ├── .claude/skills/                 Claude Code 스킬: pr-write(PR 본문), pr-review(로컬 리뷰)
 ├── REVIEW.md                       PR 리뷰 규칙 (R-01~R-12)
 └── Dockerfile
@@ -261,6 +261,25 @@ PR과 `main`, `dev` push마다 `.github/workflows/ci.yml`이 돈다. 세 검사�
 - 빌드와 테스트: plasurf-infra 서브모듈을 읽기 전용 배포 키(시크릿 `PLASURF_INFRA_DEPLOY_KEY`)로 받은 뒤 `./gradlew build`. 포크에서 온 PR은 시크릿이 없어 실패한다.
 
 dev로 가는 PR은 코드래빗이 리뷰한다. 설정은 [.coderabbit.yaml](.coderabbit.yaml), 규칙은 [REVIEW.md](REVIEW.md), 읽는 법과 머지 기준은 [CONTRIBUTING.md](CONTRIBUTING.md) "PR 리뷰"에 있다.
+
+### 이미지 올리기
+
+`dev` push로 돈 CI가 성공하면 `.github/workflows/image.yml`이 그 커밋의 이미지를 `linux/amd64`로 빌드해 Artifact Registry에 `api:<전체 커밋 SHA>`로 올린다. 배포는 하지 않는다.
+
+- 같은 태그가 이미 있으면 다시 만들지 않는다. 워크플로를 다시 실행해도 같은 digest가 나온다.
+- digest는 그 커밋의 상태 `이미지 digest`에 적는다.
+- GCP에는 장기 키 없이 인증한다. plasurf-infra가 `dev`에서 실행된 `image.yml`만 허용하므로, 파일 이름이나 기준 브랜치를 바꾸면 plasurf-infra의 허용 목록도 바꾼다.
+
+아래 값을 저장소의 Actions 설정에 등록해야 돈다. `GCP_IMAGE_PUSH`가 `true`가 아니면 작업을 건너뛴다. 비밀값 세 개를 먼저 넣고 변수를 켠다.
+
+| 이름 | 종류 | 값 |
+|---|---|---|
+| `GCP_WORKLOAD_IDENTITY_PROVIDER` | 비밀값 | Workload Identity 공급자의 전체 이름 |
+| `GCP_IMAGE_PUSH_ACCOUNT` | 비밀값 | 이미지 올리기 전용 서비스 계정 |
+| `GCP_IMAGE_REPOSITORY` | 비밀값 | Artifact Registry 저장소 주소 (이미지 이름 앞까지) |
+| `GCP_IMAGE_PUSH` | 변수 | `true`면 올린다 |
+
+값은 plasurf-infra를 적용한 사람이 `terraform output github_actions`로 확인한다.
 
 ## 아직 없는 것
 
