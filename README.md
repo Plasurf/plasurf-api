@@ -76,6 +76,12 @@ set -a; . ./.env; set +a
 - 로컬 비밀값을 쓸 때는 `api,local`로 실행한다(아래 "비밀값").
 - Docker: `docker build -t plasurf-api .` 후 `docker run -e DB_URL=... -e DB_USERNAME=... -e DB_PASSWORD=... plasurf-api --spring.profiles.active=api`
 - `mediaprocessor`로 띄울 때는 `-e PLASURF_STORAGE_UPLOADS_BUCKET=... -e PLASURF_STORAGE_MEDIA_BUCKET=...`를 더하고 `--spring.profiles.active=mediaprocessor`를 준다.
+  - 공용 장소 사진까지 처리하려면 처리기 전용 계정으로 띄운다. 회원 API 계정(`plasurf_member`)은 `place_photo_uploads`를 읽기만 해서 장소 사진 알림에 503을 답한다. 비밀번호를 정해 아래처럼 만들고 `DB_USERNAME`, `DB_PASSWORD`에 준다.
+
+    ```bash
+    docker compose exec -T postgres psql -U postgres -d plasurf -c "CREATE ROLE plasurf_processor LOGIN PASSWORD '<비밀번호>'; GRANT SELECT, UPDATE ON media, place_photo_uploads TO plasurf_processor; GRANT INSERT ON media_deletion_jobs TO plasurf_processor;"
+    ```
+
 - DB를 멈출 때는 `docker compose stop`. 계정을 다시 만들려면 `docker compose down -v`로 데이터를 지우고 `docker compose run --rm migrate`부터 다시 한다. 계정은 데이터 폴더를 처음 만들 때만 만든다.
 
 ### 로그 형식
