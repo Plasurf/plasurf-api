@@ -39,8 +39,8 @@ public final class PlaceFixture {
 
     UUID label(String code, String name, boolean active) {
         UUID id = UUID.randomUUID();
-        owner.update("INSERT INTO place_labels (id, code, name, active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-                id, code, name, active, ts(NOW), ts(NOW));
+        owner.update("INSERT INTO place_labels (id, code, name, type, active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                id, code, name, "atmosphere", active, ts(NOW), ts(NOW));
         return id;
     }
 
