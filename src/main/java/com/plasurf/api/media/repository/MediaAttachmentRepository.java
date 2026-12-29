@@ -36,14 +36,14 @@ public class MediaAttachmentRepository {
     private static final String MARK_DELETING = "UPDATE media SET status = 'DELETING', updated_at = :now WHERE id = :id AND status = 'READY' "
             + "RETURNING owner_profile_id, storage_key";
     /** 회원 파일은 소유 프로필을 기록한다. 계정 파기 작업과는 무관하게 등록한다(data-model media_deletion_jobs). */
-    private static final String QUEUE_DELETION = "INSERT INTO media_deletion_jobs (id, owner_profile_id, object_key, status, attempt_count, "
-            + "created_at, updated_at) VALUES (uuidv7(), :owner, :key, 'QUEUED', 0, :now, :now)";
+    private static final String QUEUE_DELETION = "INSERT INTO media_deletion_jobs (id, owner_profile_id, bucket_code, object_key, status, "
+            + "attempt_count, created_at, updated_at) VALUES (uuidv7(), :owner, 'media', :key, 'QUEUED', 0, :now, :now)";
     private static final String LOCK_READY_OF = "SELECT id FROM media WHERE owner_profile_id = :owner AND status = 'READY' ORDER BY id FOR NO KEY UPDATE";
     /** MARK_DELETING과 QUEUE_DELETION을 한 문장으로 한다. 프로필 하나의 이미지 전체라 한 장씩 하면 왕복이 장수의 두 배가 된다. */
     private static final String DELETE_ALL_READY_OF = "WITH deleting AS (UPDATE media SET status = 'DELETING', updated_at = :now "
             + "WHERE owner_profile_id = :owner AND status = 'READY' RETURNING owner_profile_id, storage_key) "
-            + "INSERT INTO media_deletion_jobs (id, owner_profile_id, object_key, status, attempt_count, created_at, updated_at) "
-            + "SELECT uuidv7(), owner_profile_id, storage_key, 'QUEUED', 0, :now, :now FROM deleting";
+            + "INSERT INTO media_deletion_jobs (id, owner_profile_id, bucket_code, object_key, status, attempt_count, created_at, updated_at) "
+            + "SELECT uuidv7(), owner_profile_id, 'media', storage_key, 'QUEUED', 0, :now, :now FROM deleting";
 
     private final NamedParameterJdbcTemplate jdbc;
 

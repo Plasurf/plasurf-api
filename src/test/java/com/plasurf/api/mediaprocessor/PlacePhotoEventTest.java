@@ -2,6 +2,7 @@ package com.plasurf.api.mediaprocessor;
 
 import static com.plasurf.api.support.FixedTestClock.NOW;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.plasurf.api.infra.storage.CloudStorageObjects;
 import com.plasurf.api.record.controller.PlaceFixture;
@@ -21,11 +22,13 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -419,8 +422,14 @@ class PlacePhotoEventTest {
         assertJobs(sourceKey, displayKey);
     }
 
+    /** 원본 키는 uploads, 표시용 키는 media 버킷이다(data-model media_deletion_jobs). */
+    private String bucketOf(String key) {
+        return key.equals(sourceKey) ? "uploads" : "media";
+    }
+
     private void assertJobs(String... keys) {
-        assertThat(places.deletionJobs()).extracting(job -> job.get("object_key")).containsExactlyInAnyOrder((Object[]) keys);
+        assertThat(places.deletionJobs()).extracting(job -> job.get("object_key"), job -> job.get("bucket_code"))
+                .containsExactlyInAnyOrder(Arrays.stream(keys).map(key -> tuple(key, bucketOf(key))).toArray(Tuple[]::new));
         assertThat(places.deletionJobs()).allSatisfy(job -> assertThat(job).containsEntry("owner_profile_id", null)
                 .containsEntry("status", "QUEUED").containsEntry("attempt_count", 0));
     }

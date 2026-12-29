@@ -339,7 +339,7 @@ class ProfileWriteControllerTest {
             assertThat(expect(patch("{\"photoId\":\"" + second + "\"}"), 200).get("version").asString()).isEqualTo("3");
             assertThat(p.mediaRow(first)).containsEntry("status", "DELETING");
             assertThat(p.deletionJobs()).singleElement().satisfies(job -> assertThat(job).containsEntry("object_key", "media/" + first)
-                    .containsEntry("owner_profile_id", me));
+                    .containsEntry("bucket_code", "media").containsEntry("owner_profile_id", me));
 
             JsonNode removed = expect(patch("{\"photoId\":null}"), 200);
             assertThat(removed.get("photo").isNull()).isTrue();
