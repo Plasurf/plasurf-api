@@ -199,14 +199,14 @@ class ImageProcessingService {
             Failure failure = expired(event) ? Failure.PROCESSING_FAILED : outcome.failure();
             if (failure == null) {
                 repository.markReady(id, outcome.sizeBytes(), outcome.width(), outcome.height(), now.plus(UNATTACHED_RETENTION), now);
-                deletions.queue(row.ownerProfileId(), row.sourceStorageKey(), now);
+                deletions.queueSource(row.ownerProfileId(), row.sourceStorageKey(), now);
                 return new Settled("READY", null, null);
             }
             // 표시용 키도 늘 등록한다. 앞선 시도가 저장한 뒤 반영에 실패했을 수 있고, media 버킷에는 자동 삭제가 없다.
             repository.markFailed(id, failure, now);
-            deletions.queue(row.ownerProfileId(), row.sourceStorageKey(), now);
+            deletions.queueSource(row.ownerProfileId(), row.sourceStorageKey(), now);
             // 장소 사진은 잠근 행의 표시용 키가 비어 있을 수 있어 처음 읽은 키를 쓴다. 회원 이미지의 키는 바뀌지 않는다.
-            deletions.queue(row.ownerProfileId(), first.displayKey(), now);
+            deletions.queueDisplay(row.ownerProfileId(), first.displayKey(), now);
             return new Settled("FAILED_" + failure, null, failure);
         });
         // 커밋된 뒤에 센다. 롤백되면 위에서 예외로 끝난다.
@@ -228,7 +228,7 @@ class ImageProcessingService {
     private void queueOrphan(Row first, String status, Outcome outcome) {
         if (outcome.createdFile() && !status.equals("READY") && !status.equals("ATTACHED")) {
             inTransaction(() -> {
-                deletions.queue(first.ownerProfileId(), first.displayKey(), clock.instant());
+                deletions.queueDisplay(first.ownerProfileId(), first.displayKey(), clock.instant());
                 return null;
             });
         }

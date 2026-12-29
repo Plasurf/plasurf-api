@@ -24,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +34,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
+import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -823,8 +825,14 @@ class StorageEventTest {
         assertThat(storage.requests).isEmpty();
     }
 
+    /** 원본 키는 uploads, 표시용 키는 media 버킷이다(data-model media_deletion_jobs). */
+    private String bucketOf(String key) {
+        return key.equals(sourceKey) ? "uploads" : "media";
+    }
+
     private void assertJobs(String... keys) {
-        assertThat(places.deletionJobs()).extracting(job -> job.get("object_key")).containsExactly((Object[]) keys);
+        assertThat(places.deletionJobs()).extracting(job -> job.get("object_key"), job -> job.get("bucket_code"))
+                .containsExactly(Arrays.stream(keys).map(key -> tuple(key, bucketOf(key))).toArray(Tuple[]::new));
         assertThat(places.deletionJobs()).allSatisfy(job -> assertThat(job).containsEntry("owner_profile_id", me)
                 .containsEntry("status", "QUEUED").containsEntry("attempt_count", 0));
     }

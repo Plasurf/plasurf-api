@@ -50,8 +50,8 @@ public class ReportRepository {
     private static final String FIND_REPORT = "SELECT id, created_at FROM reports WHERE reporter_profile_id = ? AND snapshot_id = ?";
 
     /** 사본은 회원 파일이 아니라 증빙이라 owner_profile_id를 비운다. 채우면 계정 파기의 파일 작업에 섞인다. */
-    private static final String QUEUE_DELETION = "INSERT INTO media_deletion_jobs (id, object_key, object_version, status, attempt_count, "
-            + "created_at, updated_at) VALUES (uuidv7(), ?, ?, 'QUEUED', 0, ?, ?)";
+    private static final String QUEUE_DELETION = "INSERT INTO media_deletion_jobs (id, bucket_code, object_key, object_version, status, "
+            + "attempt_count, created_at, updated_at) VALUES (uuidv7(), 'evidence', ?, ?, 'QUEUED', 0, ?, ?)";
 
     /**
      * @param id 커밋까지 지워지지 않는 스냅샷

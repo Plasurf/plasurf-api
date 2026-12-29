@@ -218,7 +218,8 @@ class ProfileDeletionTest {
                     + "AND storage_key = ANY (string_to_array(?, ','))", String.class, target, ts(NOW), String.join(",", ready))).hasSize(4);
             assertThat(p.deletionJobs()).extracting(job -> job.get("object_key")).isEqualTo(ready);
             assertThat(p.deletionJobs()).allSatisfy(job -> assertThat(job).containsEntry("owner_profile_id", target)
-                    .containsEntry("status", "QUEUED").containsEntry("attempt_count", 0).containsEntry("account_purge_job_id", null));
+                    .containsEntry("status", "QUEUED").containsEntry("attempt_count", 0).containsEntry("account_purge_job_id", null)
+                    .containsEntry("bucket_code", "media"));
         }
 
         @Test

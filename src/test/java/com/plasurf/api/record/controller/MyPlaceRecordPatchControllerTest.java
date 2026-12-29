@@ -3,6 +3,7 @@ package com.plasurf.api.record.controller;
 import static com.plasurf.api.social.controller.SocialFixture.NOW;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.plasurf.api.common.token.AccessTokenIssuer;
 import com.plasurf.api.media.service.MediaAttachmentService;
@@ -725,6 +726,7 @@ class MyPlaceRecordPatchControllerTest {
             List<Map<String, Object>> jobs = p.deletionJobs();
             assertThat(jobs).hasSize(1);
             assertThat(jobs.getFirst().get("owner_profile_id")).isEqualTo(me);
+            assertThat(jobs.getFirst().get("bucket_code")).isEqualTo("media");
             assertThat(jobs.getFirst().get("object_key")).isEqualTo("media/" + dropped);
             assertThat(jobs.getFirst().get("status")).isEqualTo("QUEUED");
             assertThat(jobs.getFirst().get("attempt_count")).isEqualTo(0);
@@ -743,7 +745,8 @@ class MyPlaceRecordPatchControllerTest {
 
             assertThat(p.mediaRow(a).get("status")).isEqualTo("DELETING");
             assertThat(p.mediaRow(b).get("status")).isEqualTo("DELETING");
-            assertThat(p.deletionJobs()).extracting(job -> job.get("object_key")).containsExactlyInAnyOrder("media/" + a, "media/" + b);
+            assertThat(p.deletionJobs()).extracting(job -> job.get("bucket_code"), job -> job.get("object_key"))
+                    .containsExactlyInAnyOrder(tuple("media", "media/" + a), tuple("media", "media/" + b));
         }
 
         /** 트랜잭션 밖에서 부르면 잠금이 문장마다 풀려 확인과 연결이 갈라진다. 부르는 쪽 트랜잭션이 없으면 예외여야 한다(PR #66 3차 리뷰). */

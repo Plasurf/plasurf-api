@@ -39,8 +39,8 @@ public final class PlaceFixture {
 
     UUID label(String code, String name, boolean active) {
         UUID id = UUID.randomUUID();
-        owner.update("INSERT INTO place_labels (id, code, name, active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-                id, code, name, active, ts(NOW), ts(NOW));
+        owner.update("INSERT INTO place_labels (id, code, name, type, active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                id, code, name, "atmosphere", active, ts(NOW), ts(NOW));
         return id;
     }
 
@@ -202,9 +202,9 @@ public final class PlaceFixture {
         return jdbc.queryForMap("SELECT * FROM media WHERE id = ?", id);
     }
 
-    /** 파일 삭제 작업(owner_profile_id, object_key, status)을 객체 키 순서로 */
+    /** 파일 삭제 작업(owner_profile_id, bucket_code, object_key, status)을 객체 키 순서로 */
     public List<Map<String, Object>> deletionJobs() {
-        return jdbc.queryForList("SELECT owner_profile_id, object_key, status, attempt_count, account_purge_job_id, created_at "
+        return jdbc.queryForList("SELECT owner_profile_id, bucket_code, object_key, status, attempt_count, account_purge_job_id, created_at "
                 + "FROM media_deletion_jobs ORDER BY object_key");
     }
 

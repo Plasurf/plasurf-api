@@ -440,7 +440,8 @@ class PostWriteControllerTest {
             assertThat(p.mediaRow(b).get("status")).isEqualTo("DELETING");
             assertThat(p.mediaRow(a).get("status")).isEqualTo("READY");
             assertThat(p.mediaRow(c).get("unattached_expires_at")).isNull();
-            assertThat(p.deletionJobs()).singleElement().satisfies(job -> assertThat(job.get("object_key")).isEqualTo("media/" + b));
+            assertThat(p.deletionJobs()).singleElement().satisfies(job -> assertThat(job).containsEntry("bucket_code", "media")
+                    .containsEntry("object_key", "media/" + b));
         }
 
         @Test
@@ -528,6 +529,7 @@ class PostWriteControllerTest {
                 assertThat(p.mediaRow(used).get("status")).isEqualTo("READY");
             }
             assertThat(p.deletionJobs()).singleElement().satisfies(job -> {
+                assertThat(job.get("bucket_code")).isEqualTo("media");
                 assertThat(job.get("object_key")).isEqualTo("media/" + only);
                 assertThat(job.get("owner_profile_id")).isEqualTo(me);
                 assertThat(job.get("status")).isEqualTo("QUEUED");

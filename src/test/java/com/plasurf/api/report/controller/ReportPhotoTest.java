@@ -87,7 +87,7 @@ class ReportPhotoTest {
     }
 
     /** 삭제 작업 */
-    private record Job(UUID owner, String key, String version, String status) {
+    private record Job(UUID owner, String bucket, String key, String version, String status) {
     }
 
     @Value("${local.server.port}")
@@ -275,14 +275,14 @@ class ReportPhotoTest {
     }
 
     private static Job queued(String key, String version) {
-        return new Job(null, key, version, "QUEUED");
+        return new Job(null, "evidence", key, version, "QUEUED");
     }
 
     /** 증빙 사본의 삭제 작업. 사진을 뗀 회원 이미지의 삭제 작업(소유 프로필이 있다)은 뺀다. */
     private List<Job> evidenceJobs() {
-        return jdbc.query("SELECT owner_profile_id, object_key, object_version, status FROM media_deletion_jobs WHERE owner_profile_id IS NULL "
-                + "OR object_key LIKE 'reports/%' ORDER BY created_at, id",
-                (rs, row) -> new Job(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4)));
+        return jdbc.query("SELECT owner_profile_id, bucket_code, object_key, object_version, status FROM media_deletion_jobs "
+                + "WHERE owner_profile_id IS NULL OR object_key LIKE 'reports/%' ORDER BY created_at, id",
+                (rs, row) -> new Job(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5)));
     }
 
     /** 저장소에 요청한 사본이 하나도 빠지지 않고 등록됐는지. 원본의 키는 없어야 한다. */
