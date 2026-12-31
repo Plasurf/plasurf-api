@@ -1,7 +1,6 @@
-# vX.Y.Z 태그를 운영에 배포한다. verify가 승인을 받기 전에 태그와 승인 설정을 확인하고,
-# deploy는 production 환경의 승인 뒤에 그 커밋의 이미지를 digest로 띄운다. 설명: docs/deployment.md.
-# GCP 배포 권한은 이 레포의 production 환경 작업에만 있다. 환경 이름을 바꾸면 plasurf-infra의 허용 조건도 바꾼다.
-name: 배포
+# vX.Y.Z 태그로 회원 API(plasurf-api)의 배포를 요청한다. 내용은 deploy-service.yml에 있다. 설명: docs/deployment.md.
+# 이 파일의 성공한 실행이 이 서비스의 "직전 배포"다. 파일 이름을 바꾸면 그 기록이 끊긴다.
+name: 회원 API 배포
 
 on:
   push:
@@ -10,75 +9,27 @@ on:
 permissions:
   contents: read
 
-# 운영 배포는 한 번에 하나만. 도는 배포를 끊으면 트래픽 상태가 중간에 남으므로 취소하지 않는다.
+# 서비스마다 한 번에 하나만. 묶음이 같으면 한쪽이 승인을 기다리는 동안 다른 쪽이 시작하지 못한다.
+# 도는 배포를 끊으면 트래픽 상태가 중간에 남으므로 취소하지 않는다.
 concurrency:
-  group: production
+  group: production-plasurf-api
   cancel-in-progress: false
 
-env:
-  REGION: asia-northeast3
-  SERVICE: plasurf-api
-
 jobs:
-  verify:
-    name: 태그, CI, 이미지 확인
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+  release:
+    name: 회원 API
+    uses: ./.github/workflows/deploy-service.yml
+    with:
+      service: plasurf-api
+    # 부르는 작업의 권한이 상한이다. 작업마다 필요한 것만 deploy-service.yml에서 다시 좁힌다.
     permissions:
       contents: read
       actions: read
       statuses: read
-      deployments: read
-    outputs:
-      sha: ${{ steps.verify.outputs.sha }}
-      digest: ${{ steps.verify.outputs.digest }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      # DB 스키마 버전을 읽는 데 필요하다.
-      - name: plasurf-infra 서브모듈 받기
-        run: .github/scripts/fetch-infra-submodule.sh
-        env:
-          DEPLOY_KEY: ${{ secrets.PLASURF_INFRA_DEPLOY_KEY }}
-      - id: verify
-        run: .github/scripts/verify-release.sh "$GITHUB_REF_NAME"
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-  deploy:
-    name: 운영 배포
-    needs: verify
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    environment: production
-    permissions:
-      contents: read
       id-token: write
-    env:
-      REPOSITORY: ${{ secrets.GCP_IMAGE_REPOSITORY }}
-    steps:
-      # 저장소 주소에 프로젝트 ID가 들어 있다. ID만 따로 찍혀도 공개 로그에서 가린다.
-      - run: echo "::add-mask::$(echo "$REPOSITORY" | cut -d/ -f2)"
-      # 승인을 기다리는 동안 태그가 옮겨져도 확인한 커밋의 스크립트를 쓴다.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.verify.outputs.sha }}
-          persist-credentials: false
-      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
-        id: auth
-        with:
-          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ secrets.GCP_DEPLOY_ACCOUNT }}
-          token_format: access_token
-          access_token_lifetime: 900s
-          create_credentials_file: false
-          export_environment_variables: false
-      - name: digest로 배포
-        run: .github/scripts/deploy.sh
-        env:
-          TOKEN: ${{ steps.auth.outputs.access_token }}
-          TAG: ${{ github.ref_name }}
-          SHA: ${{ needs.verify.outputs.sha }}
-          DIGEST: ${{ needs.verify.outputs.digest }}
+    # secrets: inherit를 쓰지 않는다. 환경 비밀값도 이름으로 넘기지 않으면 빈 값이 된다.
+    secrets:
+      PLASURF_INFRA_DEPLOY_KEY: ${{ secrets.PLASURF_INFRA_DEPLOY_KEY }}
+      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      GCP_IMAGE_REPOSITORY: ${{ secrets.GCP_IMAGE_REPOSITORY }}
+      GCP_DEPLOY_ACCOUNT: ${{ secrets.GCP_DEPLOY_ACCOUNT }}

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# plasurf-infra(비공개 서브모듈) 하나만 읽기 전용 배포 키로 받는다. ci.yml과 deploy.yml이 함께 쓴다.
+# plasurf-infra(비공개 서브모듈) 하나만 읽기 전용 배포 키로 받는다. ci.yml과 deploy-service.yml이 함께 쓴다.
 # 환경 변수: DEPLOY_KEY(시크릿 PLASURF_INFRA_DEPLOY_KEY), RUNNER_TEMP
 set -euo pipefail
 

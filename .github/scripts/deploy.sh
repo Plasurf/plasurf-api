@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 기록된 digest의 이미지를 Cloud Run에 새 리비전으로 띄우고 트래픽을 옮긴다. deploy.yml에서 실행한다.
+# 기록된 digest의 이미지를 Cloud Run에 새 리비전으로 띄우고 트래픽을 옮긴다. deploy-service.yml에서 실행한다.
 # 환경 변수: TOKEN(GCP access token), REPOSITORY, SERVICE, REGION, TAG, SHA, DIGEST, RUNNER_TEMP
 set -euo pipefail
 
@@ -65,7 +65,7 @@ final=$(describe) || fail "트래픽을 옮긴 뒤 서비스 상태를 조회하
 [ "$(serving "$final")" = "$current" ] || fail "새 리비전 $current 이 트래픽 100%를 받지 않습니다. $check"
 
 {
-  echo "## 운영 배포 완료 $TAG"
+  echo "## 운영 배포 완료 $SERVICE $TAG"
   echo
   echo "| 항목 | 값 |"
   echo "|---|---|"
