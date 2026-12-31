@@ -1,9 +1,14 @@
 name: CI
 
+# main push에서는 image.yml이 이 파일을 불러 같은 실행에서 돌린다. 여기에 main을 더하면 두 번 돈다.
 on:
   pull_request:
   push:
-    branches: [main, dev]
+    branches: [dev]
+  workflow_call:
+    secrets:
+      PLASURF_INFRA_DEPLOY_KEY:
+        required: true
 
 permissions:
   contents: read

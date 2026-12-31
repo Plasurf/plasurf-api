@@ -27,12 +27,14 @@ cd "$(git rev-parse --show-toplevel)"
 [[ $tag =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail "$tag 태그는 vX.Y.Z 형식이 아닙니다."
 
 sha=$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}") || fail "$tag 태그가 없습니다."
-git fetch --quiet origin dev || fail "origin의 dev를 받지 못했습니다."
-git merge-base --is-ancestor "$sha" origin/dev || fail "$sha 커밋은 dev에 없습니다."
+git fetch --quiet origin main || fail "origin의 main을 받지 못했습니다."
+git merge-base --is-ancestor "$sha" origin/main || fail "$sha 커밋은 main에 없습니다. main의 병합 커밋에 태그를 붙이세요."
 
-passed=$(gh api "repos/$repo/actions/workflows/ci.yml/runs?head_sha=$sha&branch=dev&event=push&status=success" --jq .total_count) ||
-  fail "CI 결과를 조회하지 못했습니다."
-[ "$passed" -gt 0 ] || fail "$sha 커밋에는 dev에서 성공한 CI가 없습니다."
+# main의 필수 검사는 image.yml이 ci.yml을 불러 돌리므로 image.yml의 실행을 본다.
+# dev의 커밋은 병합 커밋을 통해 main에 포함되지만 main에서 돈 실행이 없어 여기서 막힌다.
+passed=$(gh api "repos/$repo/actions/workflows/image.yml/runs?head_sha=$sha&branch=main&event=push&status=success" --jq .total_count) ||
+  fail "'이미지' 워크플로 결과를 조회하지 못했습니다."
+[ "$passed" -gt 0 ] || fail "$sha 커밋에는 main에서 성공한 '이미지' 워크플로 실행이 없습니다. main의 병합 커밋에 태그를 붙이세요."
 
 # 상태는 최신순이다. 사람이나 다른 앱이 같은 이름으로 적은 상태는 세지 않는다.
 digest=$(gh api "repos/$repo/commits/$sha/statuses?per_page=100" \
@@ -101,7 +103,7 @@ title=$(git log -1 --format=%s "$sha")
   echo "|---|---|"
   echo "| 태그 | \`$tag\` |"
   echo "| 커밋 | \`$sha\` $(escape "$title") |"
-  echo "| CI | dev에서 성공 |"
+  echo "| CI | main에서 성공 |"
   echo "| 이미지 digest | \`$digest\` |"
   echo "| DB 버전 | 이 커밋 V$version, 직전 배포 ${previous_version:+V}${previous_version:-없음} |"
   echo "| 직전 배포 | $previous |"
