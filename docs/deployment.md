@@ -4,22 +4,24 @@
 
 ## 흐름
 
-1. `dev`에 병합하면 CI가 돌고, 성공하면 이미지가 올라간다([README.md](../README.md) "이미지 올리기").
-2. 배포할 `dev` 커밋에 `vX.Y.Z` 태그를 붙여 push한다. `.github/workflows/deploy.yml`이 시작된다.
+1. 작업 PR은 `dev`에 병합한다. `dev`에서는 CI만 돈다.
+2. 릴리스 PR(`dev` → `main`)을 **머지 커밋**으로 병합한다. squash나 rebase로 합치면 `main`에 `dev`와 다른 새 커밋이 생겨 두 브랜치의 기록이 갈라지고, 다음 릴리스 PR에 이미 반영한 커밋이 다시 나오거나 충돌한다.
+3. `main`의 "이미지" 워크플로가 끝나면 병합 커밋에 상태 `이미지 digest`가 있는지 확인한다([README.md](../README.md) "이미지 올리기").
+4. 그 병합 커밋에 `vX.Y.Z` 태그를 붙여 push한다. `.github/workflows/deploy.yml`이 시작된다.
 
    ```bash
    git fetch origin
-   git tag v1.0.0 <dev의 커밋>
+   git tag v1.0.0 <main의 병합 커밋>
    git push origin v1.0.0
    ```
 
-3. `verify` 작업이 `.github/scripts/verify-release.sh`로 확인한다. 하나라도 아니면 승인을 받기 전에 멈춘다.
-   - 태그가 `vX.Y.Z` 형식이고 커밋이 `dev`에 있다.
-   - 그 커밋의 `dev` push CI가 성공했다.
+5. `verify` 작업이 `.github/scripts/verify-release.sh`로 확인한다. 하나라도 아니면 승인을 받기 전에 멈춘다.
+   - 태그가 `vX.Y.Z` 형식이고 커밋이 `main`에 있다.
+   - 그 커밋의 `main` push "이미지" 워크플로(필수 검사 포함)가 성공했다. 병합 커밋을 통해 `main`에 들어온 `dev`의 커밋은 `main`에서 돈 실행이 없어 멈춘다.
    - `github-actions[bot]`이 커밋 상태 `이미지 digest`를 적었다. 배포 때 새로 빌드하지 않는다.
    - `production` 환경이 있고, 필수 승인자가 있고, `v*` 태그만 허용한다. 환경이 없는 채로 배포 작업이 돌면 GitHub가 보호 없는 환경을 만들어 승인 없이 배포되기 때문이다.
-4. 승인자가 요약을 보고 승인한다.
-5. `deploy` 작업이 `.github/scripts/deploy.sh`로 배포한다. 저장소의 `api:<커밋 SHA>`가 기록한 digest와 다르면 멈춘다. 새 리비전이 준비되면 트래픽 100%를 옮긴다. 준비되지 못하면 실패로 끝나고 이전 리비전이 계속 받는다.
+6. 승인자가 요약을 보고 승인한다.
+7. `deploy` 작업이 `.github/scripts/deploy.sh`로 배포한다. 저장소의 `api:<커밋 SHA>`가 기록한 digest와 다르면 멈춘다. 새 리비전이 준비되면 트래픽 100%를 옮긴다. 준비되지 못하면 실패로 끝나고 이전 리비전이 계속 받는다.
 
 배포는 한 번에 하나만 돌고 도는 배포는 취소하지 않는다. 앞 실행이 끝나거나 거절될 때까지 다음 태그는 기다린다. GitHub는 대기 실행을 하나만 남기므로 태그를 연달아 붙이면 중간 것은 취소된다.
 
@@ -47,9 +49,29 @@ gcloud run services update-traffic plasurf-api --region asia-northeast3 --to-rev
 - 롤백하면 트래픽이 그 리비전에 고정된다. 다음 배포가 다시 새 리비전으로 옮긴다.
 - DB 마이그레이션은 되돌아가지 않는다. 이전 버전이 지금 스키마에서 동작하는지 먼저 확인한다.
 
+## 긴급 수정
+
+운영에 바로 반영해야 하는 수정의 절차다. 복구가 급하면 이전 정상 리비전으로 먼저 [롤백](#롤백)한다.
+
+1. 현재 운영 태그와 `main` 사이에 배포하지 않은 변경이 있는지 확인한다.
+
+   ```bash
+   git fetch origin --tags
+   git log --oneline <운영 태그>..origin/main
+   ```
+
+2. 수정해서 `main`에 PR로 반영한다.
+   - 배포하지 않은 변경이 없으면 `main`에서 수정 브랜치를 만든다.
+   - 있으면 현재 운영 태그에서 수정 브랜치를 만들어 수정의 동작을 확인하고, 이번 배포에 넣을 범위를 검토한 뒤 `main`에 반영한다. 함께 배포할 수 없는 변경은 `main`에서 되돌리는 PR을 먼저 적용하고 긴급 수정 이미지를 빌드한다.
+   - 되돌린 변경은 다음 릴리스 PR을 합쳐도 `main`에 다시 들어오지 않는다. 그 변경을 배포할 때는 되돌린 커밋을 `main`에서 다시 되돌린다.
+3. `main`의 검사와 이미지 등록이 끝나면 새 태그를 붙이고 위 "흐름"대로 승인받는다.
+4. 수정 사항은 `dev`에도 바로 반영한다. 2단계에서 되돌린 변경이 있으면 `main`을 `dev`에 병합하지 말고, 최신 `dev`에서 만든 브랜치에 수정 커밋만 cherry-pick해 PR을 올린다. `main`을 병합하면 되돌리기도 함께 들어와 `dev`에서 그 변경이 사라진다.
+
 ## 필요한 GitHub 설정
 
-첫 태그를 붙이기 전에 이 순서로 한다.
+이미지 올리기의 비밀값과 변수([README.md](../README.md) "이미지 올리기")는 `main`에서 이미지를 만드는 워크플로가 `dev`에 병합된 뒤, 첫 릴리스 PR 전에 등록한다. `main`에는 머지 커밋만 허용하는 룰셋을 권한다.
+
+아래는 첫 태그를 붙이기 전에 이 순서로 한다.
 
 1. `production` 환경을 만든다. 필수 승인자를 지정하고, 자기 승인 방지는 끄고, 배포 ref는 태그 `v*` 하나만 허용한다. 관리자의 보호 규칙 우회(`Allow administrators to bypass configured protection rules`)도 끈다. 켜져 있으면 승인자가 아닌 관리자가 승인 없이 배포를 진행할 수 있고, `verify`는 이 옵션을 확인하지 않는다.
 2. `v*` 태그 규칙을 만든다. 정한 사람만 만들 수 있고 이동과 삭제를 막는다. 배포 워크플로와 스크립트는 태그가 가리키는 커밋의 것이 돌기 때문이다.
@@ -71,4 +93,4 @@ gcloud run services update-traffic plasurf-api --region asia-northeast3 --to-rev
 
 ## 아직 포함되지 않는 것
 
-이미지 처리기(`media-processor`)는 같은 이미지를 쓰지만 이 워크플로가 배포하지 않는다. 배포 계정은 `plasurf-api` 서비스만 바꿀 수 있고, infra에는 처리기용 배포 권한과 이미지 변경을 유지하는 `ignore_changes`가 아직 없다.
+이미지 처리기(`media-processor`)는 같은 이미지를 쓰지만 이 워크플로가 배포하지 않는다. plasurf-infra에는 처리기를 배포할 권한(회원 API의 배포 계정)과 이미지 변경을 유지하는 `ignore_changes`가 있지만, 이 워크플로에는 처리기를 배포하는 단계가 없다.

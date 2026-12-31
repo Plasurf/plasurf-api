@@ -1,29 +1,32 @@
-# dev의 CI가 성공하면 그 커밋의 이미지를 빌드해 Artifact Registry에 올리고 digest를 커밋에 기록한다.
+# main에 push되면 ci.yml의 필수 검사를 돌리고, 통과하면 그 커밋의 이미지를 빌드해 Artifact Registry에 올리고 digest를 커밋에 기록한다.
 # 배포는 하지 않는다. 설명: README.md "이미지 올리기".
-# GCP 이미지 업로드 권한은 dev에서 실행된 이 파일에만 있다. 파일 이름을 바꾸면 plasurf-infra의 허용 목록도 바꾼다.
+# GCP 이미지 업로드 권한은 main에서 실행된 이 파일에만 있다. 파일 이름을 바꾸면 plasurf-infra의 허용 목록도 바꾼다.
+# 배포 검사(verify-release.sh)는 이 파일의 main push 실행이 성공했는지 본다.
 name: 이미지
 
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
-    branches: [dev]
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
 concurrency:
-  group: image-${{ github.event.workflow_run.head_sha }}
+  group: image-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    # 검사 작업에는 GCP 비밀값을 넘기지 않는다. secrets: inherit를 쓰지 않는다.
+    secrets:
+      PLASURF_INFRA_DEPLOY_KEY: ${{ secrets.PLASURF_INFRA_DEPLOY_KEY }}
+
   push:
     name: 이미지 업로드
-    # dev push로 돈 CI가 성공했을 때만. GCP 값을 등록하고 저장소 변수 GCP_IMAGE_PUSH를 true로 두면 실행한다.
-    if: >-
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
-      vars.GCP_IMAGE_PUSH == 'true'
+    needs: ci
+    # 검사가 통과해야 돈다. GCP 값을 등록하고 저장소 변수 GCP_IMAGE_PUSH를 true로 두면 실행한다.
+    if: vars.GCP_IMAGE_PUSH == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -31,14 +34,12 @@ jobs:
       id-token: write
       statuses: write
     env:
-      SHA: ${{ github.event.workflow_run.head_sha }}
+      SHA: ${{ github.sha }}
       REPOSITORY: ${{ secrets.GCP_IMAGE_REPOSITORY }}
     steps:
-      # 이 실행의 기본 커밋은 dev의 최신 커밋이라, CI가 검사한 커밋을 지정해서 받는다.
       # GCP 권한을 받는 작업이므로 액션을 커밋으로 고정한다.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
       # 저장소 주소에 프로젝트 ID가 들어 있다. ID만 따로 찍혀도 공개 로그에서 가린다.
       - run: echo "::add-mask::$(echo "$REPOSITORY" | cut -d/ -f2)"

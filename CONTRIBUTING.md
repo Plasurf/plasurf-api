@@ -18,11 +18,11 @@ plasurf-docs는 private 레포라 접근 권한이 필요하다.
 
 | 브랜치 | 용도 |
 | --- | --- |
-| `main` | 직접 push하지 않고 `dev`에서 PR로만 합친다 |
+| `main` | 직접 push하지 않고 PR로만 합친다. `dev`를 머지 커밋으로 합친다. 긴급 수정은 예외다 |
 | `dev` | 통합 브랜치. 직접 push하지 않고 작업 브랜치에서 PR로만 합친다 |
-| 작업 브랜치 | 항상 최신 `dev`에서 만든다 |
+| 작업 브랜치 | 항상 최신 `dev`에서 만든다. 긴급 수정 브랜치는 `main`이나 운영 태그에서 만들 수 있다 |
 
-운영 배포는 `dev`에 포함된 커밋에 `vX.Y.Z` 태그를 붙이고 승인받아 한다([docs/deployment.md](docs/deployment.md)).
+운영 배포는 `main`의 병합 커밋에 `vX.Y.Z` 태그를 붙이고 승인받아 한다. 긴급 수정은 `main`에 반영하고 `dev`에도 바로 반영한다([docs/deployment.md](docs/deployment.md) "긴급 수정").
 
 - 브랜치 이름은 `{타입}/{작업내용}`. 영문 소문자를 쓰고 단어는 하이픈(`-`)으로 잇는다.
   - 예: `feat/signup-session`, `fix/refresh-rotation`, `test/profile-limit`, `ref/error-response`, `chore/gradle-setup`, `docs/code-guide`
@@ -69,7 +69,7 @@ chore: plasurf-docs 기준 커밋을 abc1234로 갱신
 
 ## PR
 
-- 작업 브랜치에서 `dev`로 올린다. 제목은 커밋 메시지 형식을 따른다.
+- 작업 브랜치에서 `dev`로 올린다. 릴리스와 긴급 수정만 `main`으로 올린다. 제목은 커밋 메시지 형식을 따른다.
 - 본문은 `.github/pull_request_template.md`를 따른다. "의도"에 푸는 문제와 왜 지금인지 쓰고, 작업 내용의 항목마다 근거 문서(plasurf-docs 경로#절)를 단다. "테스트 계획"에는 실제로 실행한 명령과 결과를 적는다. 기준 plasurf-docs 커밋은 확인 절에 적는다.
 - 합치기 전에 CI 3개(빌드와 테스트, 비밀값 검사, Co-Authored-By 검사)가 통과해야 한다. main과 dev 룰셋이 이를 강제한다.
 - 스키마 변경이 필요하면 이 레포가 아니라 plasurf-infra 레포(`migrations/`)에서 먼저 한다.
@@ -80,7 +80,7 @@ chore: plasurf-docs 기준 커밋을 abc1234로 갱신
 리뷰 규칙은 [REVIEW.md](REVIEW.md)에 있다. 리뷰는 의도 → 필요성 → 설계 → 코드 → 테스트 순서로 본다.
 
 - 자동 리뷰는 [코드래빗](https://docs.coderabbit.ai)이 한다. 설정은 [.coderabbit.yaml](.coderabbit.yaml)에 있다. 리뷰 요약과 줄 단위 지적을 PR 댓글로 남기고, 지적은 Critical, Major, Minor, Trivial, Info로 나뉜다. 위험 라벨은 붙지 않는다.
-- 기본 브랜치(dev)로 가는 PR은 열릴 때 자동으로 리뷰한다. 초안 PR은 빠진다. 별이 10개 미만인 공개 레포는 수동 실행이 필요할 수 있으니, 리뷰가 시작되지 않으면 `@coderabbitai review` 댓글을 단다.
+- 기본 브랜치(dev)로 가는 PR은 열릴 때 자동으로 리뷰한다. 초안 PR은 빠진다. 별이 10개 미만인 공개 레포는 수동 실행이 필요할 수 있으니, 리뷰가 시작되지 않으면 `@coderabbitai review` 댓글을 단다. `main`으로 가는 긴급 수정 PR은 자동으로 리뷰하지 않으므로 같은 댓글로 요청한다.
 - 위험 점수는 리뷰를 얼마나 꼼꼼히 할지 정한다. `pr-write`와 `pr-review` 스킬이 로컬에서 계산한다. HIGH(인증, 보안 설정, 엔티티, 빌드 재료, plasurf-docs 기준 커밋, CI와 리뷰 설정)면 사람이 리뷰한다. 위험 점수만으로는 머지를 막지 않는다.
 - 머지 기준: 필수 검사(빌드와 테스트, 비밀값 검사, Co-Authored-By 검사)가 통과하고, Critical, Major 지적이 모두 아래 셋 중 하나로 처리됐다.
   - 고친다.

@@ -260,7 +260,7 @@ plasurf-api/
 
 ## CI
 
-PR과 `main`, `dev` push마다 `.github/workflows/ci.yml`이 돈다. 세 검사는 `main`, `dev` 룰셋의 필수 검사라 통과해야 머지된다.
+PR과 `dev` push마다 `.github/workflows/ci.yml`이 돈다. `main` push에서는 `.github/workflows/image.yml`이 `ci.yml`을 불러 같은 실행에서 돌린다. 세 검사는 `main`, `dev` 룰셋의 필수 검사라 통과해야 머지된다.
 
 - 비밀값 검사: gitleaks로 전체 커밋 기록을 검사하고, 찾으면 실패한다.
 - Co-Authored-By 검사: 커밋에 Claude 이름이나 Anthropic 주소가 든 `Co-Authored-By` 줄이 있으면 실패한다.
@@ -270,11 +270,11 @@ dev로 가는 PR은 코드래빗이 리뷰한다. 설정은 [.coderabbit.yaml](.
 
 ### 이미지 올리기
 
-`dev` push로 돈 CI가 성공하면 `.github/workflows/image.yml`이 그 커밋의 이미지를 `linux/amd64`로 빌드해 Artifact Registry에 `api:<전체 커밋 SHA>`로 올린다. 배포는 하지 않는다. 운영 배포는 `v*` 태그와 승인으로 따로 한다([docs/deployment.md](docs/deployment.md)).
+`dev`에서는 검사만 한다. `main`에 push하면(`dev`를 합친 때) `.github/workflows/image.yml`이 필수 검사를 돌리고, 통과하면 그 커밋의 이미지를 `linux/amd64`로 빌드해 Artifact Registry에 `api:<전체 커밋 SHA>`로 올린다. 배포는 하지 않는다. 운영 배포는 `v*` 태그와 승인으로 따로 한다([docs/deployment.md](docs/deployment.md)).
 
 - 같은 태그가 이미 있으면 다시 만들지 않는다. 워크플로를 다시 실행해도 같은 digest가 나온다.
 - digest는 그 커밋의 상태 `이미지 digest`에 적는다.
-- GCP에는 장기 키 없이 인증한다. plasurf-infra가 `dev`에서 실행된 `image.yml`만 허용하므로, 파일 이름이나 기준 브랜치를 바꾸면 plasurf-infra의 허용 목록도 바꾼다.
+- GCP에는 장기 키 없이 인증한다. plasurf-infra가 `main`에서 실행된 `image.yml`을 허용하므로, 파일 이름이나 기준 브랜치를 바꾸면 plasurf-infra의 허용 목록도 바꾼다.
 
 아래 값을 저장소의 Actions 설정에 등록해야 돈다. `GCP_IMAGE_PUSH`가 `true`가 아니면 작업을 건너뛴다. 비밀값 세 개를 먼저 넣고 변수를 켠다.
 
