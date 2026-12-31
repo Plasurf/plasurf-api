@@ -5,8 +5,6 @@ import com.plasurf.api.auth.entity.ConsentDocumentVersion;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
-import java.util.Set;
-import java.util.stream.Collectors;
 import tools.jackson.databind.annotation.JsonDeserialize;
 
 /**
@@ -26,9 +24,9 @@ public record SignupCompleteRequest(
             @NotNull @JsonDeserialize(using = StringTokenOnly.class) String version) {
     }
 
-    /** 제출한 동의를 문서 버전 키로. 같은 항목을 여러 번 보내도 하나로 본다. */
-    public Set<ConsentDocumentVersion.Key> consentKeys() {
-        return consents.stream().map(c -> new ConsentDocumentVersion.Key(c.code(), c.version())).collect(Collectors.toSet());
+    /** 제출한 동의를 문서 버전 키로. 중복은 409라 합치지 않고 보낸 그대로 넘긴다(SignupCompletionService가 비교한다). */
+    public List<ConsentDocumentVersion.Key> consentKeys() {
+        return consents.stream().map(c -> new ConsentDocumentVersion.Key(c.code(), c.version())).toList();
     }
 
     /** 기본 toString은 사용자명, 닉네임, 비밀번호를 찍는다 (docs/code-guide.md "9. 로그"). */

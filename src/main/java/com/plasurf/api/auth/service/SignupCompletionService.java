@@ -24,6 +24,7 @@ import com.plasurf.api.profile.repository.ProfileRepository;
 import com.plasurf.api.profile.service.UsernameAvailabilityService;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -72,11 +73,11 @@ public class SignupCompletionService {
     /**
      * @param token 가입 쿠키 값
      * @param password 이메일 가입이면 필수, 소셜 가입이면 null이어야 한다
-     * @param consents 제출한 동의 문서 버전. 지금 적용 중인 필수 문서 목록과 정확히 같아야 한다. 필수 문서가 빠져 있으면 503이다
+     * @param consents 제출한 동의 문서 버전. 지금 적용 중인 필수 문서를 한 번씩 담아야 한다(순서는 보지 않는다). 필수 문서가 빠져 있으면 503이다
      */
     @Transactional
     public CreatedAccount complete(String token, String rawUsername, String rawNickname, String password,
-            Set<ConsentDocumentVersion.Key> consents) {
+            List<ConsentDocumentVersion.Key> consents) {
         SignupSession session = lockSession(token);
         boolean social = session.method() == SignupMethod.SOCIAL;
         // 소셜 가입의 비밀번호를 조용히 버리면 설정된 줄 안다. 빈 문자열도 온 값이다.
@@ -103,7 +104,9 @@ public class SignupCompletionService {
         Set<ConsentDocumentVersion.Key> required = requiredConsentDocuments.findInEffectAt(now).stream()
                 .map(document -> new ConsentDocumentVersion.Key(document.getConsentCode(), document.getVersion()))
                 .collect(Collectors.toSet());
-        if (!required.equals(consents)) {
+        // 개수도 같아야 한다. 내용만 비교하면 같은 항목을 두 번 보낸 요청이 통과한다.
+        // 근거: design/api/authentication.md "가입 완료" (누락, 중복, 추가 코드, 달라진 버전은 409, 배열 순서는 비교하지 않는다)
+        if (consents.size() != required.size() || !required.equals(Set.copyOf(consents))) {
             throw new ApiException(ErrorCode.SIGNUP_CONSENTS_CHANGED);
         }
         if (!usernameAvailabilityService.isFree(username)) {

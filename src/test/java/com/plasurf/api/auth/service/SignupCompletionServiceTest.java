@@ -21,14 +21,12 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -64,8 +62,11 @@ class SignupCompletionServiceTest {
     private static final String EMAIL = "surfer@example.com";
     private static final String PASSWORD = "correct horse battery";
     private static final String SUBJECT = "kakao-subject-7f3a91";
-    private static final Set<Key> CURRENT = Set.of(new Key("termsOfService", "2026-12-01"),
-            new Key("privacy", "2026-11-01"), new Key("locationInformation", "2026-11-01"));
+    private static final Key TERMS = new Key("termsOfService", "2026-12-01");
+    private static final Key PRIVACY = new Key("privacy", "2026-11-01");
+    /** 시행 중이지만 가입 필수가 아니다. */
+    private static final Key LOCATION = new Key("locationInformation", "2026-11-01");
+    private static final List<Key> CURRENT = List.of(TERMS, PRIVACY);
 
     @Autowired
     SignupCompletionService service;
@@ -111,7 +112,7 @@ class SignupCompletionServiceTest {
                 .containsEntry("username", "surfer_01").containsEntry("nickname", "café 서퍼")
                 .containsEntry("visibility", "PUBLIC").containsEntry("status", "ACTIVE").containsEntry("content_version", 1L);
         assertThat(jdbc.queryForList("SELECT consent_code || ':' || version FROM account_consents WHERE account_id = ? ORDER BY 1",
-                String.class, created.accountId())).containsExactly("locationInformation:2026-11-01", "privacy:2026-11-01", "termsOfService:2026-12-01");
+                String.class, created.accountId())).containsExactly("privacy:2026-11-01", "termsOfService:2026-12-01");
         assertThat(jdbc.queryForObject("SELECT password_hash FROM password_credentials WHERE account_id = ?", String.class,
                 created.accountId())).startsWith("$argon2id$v=19$m=19456,t=2,p=1$");
         assertThat(jdbc.queryForObject("SELECT consumed_at FROM signup_sessions", Timestamp.class)).isEqualTo(ts(NOW));
@@ -234,18 +235,33 @@ class SignupCompletionServiceTest {
             assertThat(count("accounts")).isZero();
         }
 
+        /** 근거: design/api/authentication.md "가입 완료" (누락, 중복, 추가 코드, 달라진 버전) */
         @Test
-        @DisplayName("제출한 동의가 지금 필수 문서 버전과 다르거나 빠지면 SIGNUP_CONSENTS_CHANGED다")
+        @DisplayName("동의가 누락, 중복, 추가 코드, 다른 버전이면 SIGNUP_CONSENTS_CHANGED이고 계정 없이 가입 세션이 남는다")
         void consentsChanged() {
             String token = insertVerifiedSession(EMAIL);
+            Map<String, List<Key>> submissions = Map.of(
+                    "누락", List.of(TERMS),
+                    "다른 버전", List.of(new Key("termsOfService", "2026-11-01"), PRIVACY),
+                    "위치정보 추가", List.of(TERMS, PRIVACY, LOCATION),
+                    "모르는 코드 추가", List.of(TERMS, PRIVACY, new Key("marketing", "2026-11-01")),
+                    "중복 추가", List.of(TERMS, TERMS, PRIVACY),
+                    "개수는 같은 중복", List.of(TERMS, TERMS));
 
-            assertRejected(() -> service.complete(token, "surfer", null, PASSWORD,
-                    Set.of(new Key("termsOfService", "2026-11-01"), new Key("privacy", "2026-11-01"),
-                            new Key("locationInformation", "2026-11-01"))), "SIGNUP_CONSENTS_CHANGED");
-            assertRejected(() -> service.complete(token, "surfer", null, PASSWORD,
-                    Set.of(new Key("termsOfService", "2026-12-01"), new Key("privacy", "2026-11-01"))),
-                    "SIGNUP_CONSENTS_CHANGED");
+            submissions.forEach((name, consents) -> assertThat(catchThrowableOfType(ApiException.class,
+                    () -> service.complete(token, "surfer", null, PASSWORD, consents)))
+                    .as(name).isNotNull().extracting(ApiException::code).isEqualTo("SIGNUP_CONSENTS_CHANGED"));
+
             assertThat(count("accounts")).isZero();
+            assertThat(jdbc.queryForObject("SELECT consumed_at FROM signup_sessions", Timestamp.class)).isNull();
+        }
+
+        @Test
+        @DisplayName("동의의 배열 순서는 비교하지 않는다")
+        void consentOrderIsIgnored() {
+            service.complete(insertVerifiedSession(EMAIL), "surfer", null, PASSWORD, List.of(PRIVACY, TERMS));
+
+            assertThat(count("account_consents")).isEqualTo(2);
         }
     }
 
@@ -260,7 +276,7 @@ class SignupCompletionServiceTest {
             String token = insertVerifiedSession(EMAIL);
             owner.update("DELETE FROM consent_document_versions");
 
-            assertRejected(() -> service.complete(token, "surfer", null, PASSWORD, Set.of()), "SERVICE_UNAVAILABLE");
+            assertRejected(() -> service.complete(token, "surfer", null, PASSWORD, List.of()), "SERVICE_UNAVAILABLE");
 
             assertNothingCreated();
             insertCurrentDocuments();
@@ -269,7 +285,7 @@ class SignupCompletionServiceTest {
         }
 
         @ParameterizedTest(name = "{0}")
-        @ValueSource(strings = {"termsOfService", "privacy", "locationInformation"})
+        @ValueSource(strings = {"termsOfService", "privacy"})
         @DisplayName("한 종류라도 없으면 SERVICE_UNAVAILABLE이고 빠진 코드를 ERROR로 남긴다")
         void oneMissing(String code, CapturedOutput output) {
             String token = insertVerifiedSession(EMAIL);
@@ -277,7 +293,7 @@ class SignupCompletionServiceTest {
             LogCheck logs = LogCheck.fromNow(output);
 
             assertRejected(() -> service.complete(token, "surfer", null, PASSWORD,
-                    CURRENT.stream().filter(key -> !key.consentCode().equals(code)).collect(Collectors.toSet())),
+                    CURRENT.stream().filter(key -> !key.consentCode().equals(code)).toList()),
                     "SERVICE_UNAVAILABLE");
 
             assertNothingCreated();
@@ -304,13 +320,28 @@ class SignupCompletionServiceTest {
         }
 
         @Test
+        @DisplayName("위치정보 이용약관이 없어도 이메일 가입과 소셜 가입이 완료되고 동의는 두 행씩 남는다")
+        void completesWithoutLocationTerms() {
+            owner.update("DELETE FROM consent_document_versions WHERE consent_code = 'locationInformation'");
+            String social = insertVerifiedSession("social@example.com");
+            jdbc.update("UPDATE signup_sessions SET provider = 'kakao', provider_subject = ? WHERE session_token_hash = ?",
+                    SUBJECT, RandomToken.hashOf(social));
+
+            service.complete(insertVerifiedSession(EMAIL), "surfer", null, PASSWORD, CURRENT);
+            service.complete(social, "surfer2", null, null, CURRENT);
+
+            assertThat(count("accounts")).isEqualTo(2);
+            assertThat(count("account_consents")).isEqualTo(4);
+        }
+
+        @Test
         @DisplayName("목록에 없는 코드의 문서는 동의를 요구하지 않고 가입을 막지 않는다")
         void unknownCodeIsIgnored() {
             ConsentDocumentFixtures.insert(owner, "marketing", "2026-11-01", NOW.minus(Duration.ofDays(1)));
 
             service.complete(insertVerifiedSession(EMAIL), "surfer", null, PASSWORD, CURRENT);
 
-            assertThat(count("account_consents")).isEqualTo(3);
+            assertThat(count("account_consents")).isEqualTo(2);
         }
 
         @Test
@@ -385,7 +416,7 @@ class SignupCompletionServiceTest {
             assertThat(identity).containsEntry("account_id", created.accountId()).containsEntry("provider", "kakao")
                     .containsEntry("provider_subject", SUBJECT).containsEntry("linked_at", ts(NOW));
             assertThat(count("password_credentials")).isZero();
-            assertThat(count("account_consents")).isEqualTo(3);
+            assertThat(count("account_consents")).isEqualTo(2);
             assertThat(count("member_sessions")).isEqualTo(1);
             Map<String, Object> session = jdbc.queryForMap("SELECT * FROM signup_sessions");
             assertThat(session).containsEntry("consumed_at", ts(NOW)).containsEntry("provider", null)
