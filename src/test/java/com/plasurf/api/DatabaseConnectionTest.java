@@ -74,8 +74,8 @@ class DatabaseConnectionTest {
         UUID jobId = UUID.randomUUID();
 
         int inserted = jdbc.update("""
-                INSERT INTO media_deletion_jobs (id, object_key, status, created_at, updated_at)
-                VALUES (?, 'test/object', 'QUEUED', now(), now())
+                INSERT INTO media_deletion_jobs (id, bucket_code, object_key, status, created_at, updated_at)
+                VALUES (?, 'media', 'test/object', 'QUEUED', now(), now())
                 """, jobId);
 
         assertThat(inserted).isEqualTo(1);
