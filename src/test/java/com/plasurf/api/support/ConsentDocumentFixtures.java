@@ -4,8 +4,6 @@ import com.plasurf.api.auth.entity.ConsentDocumentVersion.Key;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
-import java.util.Set;
-import java.util.stream.Collectors;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
@@ -16,14 +14,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
 public final class ConsentDocumentFixtures {
 
     /** 문서 표의 순서 */
-    public static final List<String> REQUIRED_CODES = List.of("termsOfService", "privacy", "locationInformation");
+    public static final List<String> REQUIRED_CODES = List.of("termsOfService", "privacy");
 
     public static final String VERSION = "2026-12-01";
 
     /** insertRequired로 넣은 문서에 모두 동의한 제출값 */
-    public static final Set<Key> REQUIRED_KEYS = REQUIRED_CODES.stream()
+    public static final List<Key> REQUIRED_KEYS = REQUIRED_CODES.stream()
             .map(code -> new Key(code, VERSION))
-            .collect(Collectors.toUnmodifiableSet());
+            .toList();
 
     private ConsentDocumentFixtures() {
     }

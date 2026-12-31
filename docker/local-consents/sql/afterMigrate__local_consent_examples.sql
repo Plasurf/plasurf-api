@@ -1,5 +1,5 @@
 -- 로컬 확인용 예시 동의 문서. docker-compose.yml의 migrate만 읽는다. 테스트 DB와 운영에는 넣지 않는다.
--- 세 종류가 모두 적용 중이어야 가입을 받아서 둔다. 근거: plasurf-docs design/data-model.md "동의 문서 종류"
+-- 가입은 termsOfService와 privacy가 모두 적용 중이어야 받는다. locationInformation은 가입에 필요 없고 원문 조회 확인용이다. 근거: plasurf-docs design/data-model.md "동의 문서 종류"
 -- 원문은 ../storage/legal/ 아래에 있고 가짜 저장소(storage)가 시작할 때 읽는다.
 --
 -- Flyway 콜백이라 migrate할 때마다 실행한다. 이미 있는 행은 건드리지 않는다.

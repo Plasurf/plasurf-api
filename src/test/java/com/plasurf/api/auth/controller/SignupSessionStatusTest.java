@@ -119,7 +119,7 @@ class SignupSessionStatusTest {
      *       "동의 문서 종류" (목록에 있는 코드만 필수), api/authentication.md "가입 진행 상태 조회" (표의 순서로 반환)
      */
     @Test
-    @DisplayName("필수 동의는 문서 표의 순서로 종류마다 지금까지 적용된 가장 늦은 버전 하나이고, 미래와 옛 버전, 목록에 없는 코드는 빠진다")
+    @DisplayName("필수 동의는 문서 표의 순서로 종류마다 지금까지 적용된 가장 늦은 버전 하나이고, 미래와 옛 버전, 위치정보 이용약관, 목록에 없는 코드는 빠진다")
     void returnsLatestEffectiveConsents() throws Exception {
         insertConsent("termsOfService", "2026-01-01", "이용약관 (1월)", NOW.minus(Duration.ofDays(300)));
         insertConsent("termsOfService", "2026-11-01", "이용약관 (11월)", NOW.minus(Duration.ofDays(30)));
@@ -127,18 +127,19 @@ class SignupSessionStatusTest {
         // 경계: 적용 시작이 지금과 같으면 적용 중이다.
         insertConsent("privacy", "v2", "개인정보 수집 및 이용 v2", NOW);
         insertConsent("privacy", "v1", "개인정보 수집 및 이용 v1", NOW.minus(Duration.ofDays(100)));
-        insertConsent("locationInformation", "v1", "위치정보 이용약관", NOW.minus(Duration.ofDays(1)));
         // 경계: 지금보다 1마이크로초 뒤면 아직 아니다.
-        insertConsent("locationInformation", "v2", "위치정보 이용약관 v2", NOW.plusNanos(1_000));
+        insertConsent("privacy", "v3", "개인정보 수집 및 이용 v3", NOW.plusNanos(1_000));
+        // 위치정보 이용약관은 적용 중이어도 가입 필수가 아니다.
+        insertConsent("locationInformation", "v1", "위치정보 이용약관", NOW.minus(Duration.ofDays(1)));
         insertConsent("marketing", "v1", "마케팅", NOW.minus(Duration.ofDays(1)));
         String token = insertSession(null, NOW.plus(Duration.ofMinutes(20)), null);
 
         JsonNode consents = json.readTree(send(token).body()).get("requiredConsents");
 
         assertThat(consents.valueStream().map(consent -> consent.get("code").asString()).toList())
-                .containsExactly("termsOfService", "privacy", "locationInformation");
+                .containsExactly("termsOfService", "privacy");
         assertThat(consents.valueStream().map(consent -> consent.get("version").asString()).toList())
-                .containsExactly("2026-11-01", "v2", "v1");
+                .containsExactly("2026-11-01", "v2");
         assertThat(consents.get(1).get("title").asString()).isEqualTo("개인정보 수집 및 이용 v2");
         assertThat(consents.get(0).get("documentUrl").asString()).isEqualTo("/legal/termsOfService/2026-11-01");
         assertThat(consents.get(1).get("documentUrl").asString()).isEqualTo("/legal/privacy/v2");
@@ -150,13 +151,26 @@ class SignupSessionStatusTest {
     void encodesDocumentUrl() throws Exception {
         insertConsent("termsOfService", "2026 12/a", "이용약관", NOW);
         insertConsent("privacy", "v1", "개인정보 수집 및 이용", NOW);
-        insertConsent("locationInformation", "v1", "위치정보 이용약관", NOW);
         String token = insertSession(null, NOW.plus(Duration.ofMinutes(20)), null);
 
         JsonNode consent = json.readTree(send(token).body()).get("requiredConsents").get(0);
 
         assertThat(consent.get("version").asString()).isEqualTo("2026 12/a");
         assertThat(consent.get("documentUrl").asString()).isEqualTo("/legal/termsOfService/2026%2012%2Fa");
+    }
+
+    @Test
+    @DisplayName("위치정보 이용약관이 등록돼 있지 않아도 200이고 필수 동의는 두 개다")
+    void worksWithoutLocationTerms() throws Exception {
+        insertConsent("termsOfService", "v1", "이용약관", NOW);
+        insertConsent("privacy", "v1", "개인정보 수집 및 이용", NOW);
+        String token = insertSession(null, NOW.plus(Duration.ofMinutes(20)), null);
+
+        HttpResponse<String> res = send(token);
+
+        assertThat(res.statusCode()).isEqualTo(200);
+        assertThat(json.readTree(res.body()).get("requiredConsents").valueStream().map(consent -> consent.get("code").asString()).toList())
+                .containsExactly("termsOfService", "privacy");
     }
 
     @Test
@@ -190,7 +204,7 @@ class SignupSessionStatusTest {
         }
 
         @ParameterizedTest(name = "{0}")
-        @ValueSource(strings = {"termsOfService", "privacy", "locationInformation"})
+        @ValueSource(strings = {"termsOfService", "privacy"})
         @DisplayName("한 종류가 없을 때")
         void oneMissing(String code) throws Exception {
             insertRequired();

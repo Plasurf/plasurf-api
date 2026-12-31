@@ -21,9 +21,10 @@ public class RequiredConsentDocuments {
 
     /**
      * 가입에 필요한 문서 종류. 응답도 이 순서로 나간다. 목록에 없는 코드의 행은 필수 동의로 다루지 않는다.
+     * 위치정보 이용약관(locationInformation)은 가입이 아니라 현재 위치 기능을 쓰기 전에 받으므로 넣지 않는다.
      * 근거: plasurf-docs design/data-model.md "동의 문서 종류"
      */
-    private static final List<String> REQUIRED_CODES = List.of("termsOfService", "privacy", "locationInformation");
+    private static final List<String> REQUIRED_CODES = List.of("termsOfService", "privacy");
 
     private final ConsentDocumentVersionRepository consentDocumentVersionRepository;
 

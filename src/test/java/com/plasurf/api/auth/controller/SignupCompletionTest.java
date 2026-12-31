@@ -167,6 +167,39 @@ class SignupCompletionTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM member_sessions", Integer.class)).isZero();
     }
 
+    /**
+     * 가설: 제출한 목록을 DTO에서 집합으로 합치면 같은 항목을 두 번 보낸 요청이 통과한다. JSON 배열 그대로 비교하는지 HTTP로 본다.
+     * 근거: design/api/authentication.md "가입 완료" (누락, 중복, 추가 코드, 달라진 버전은 409, 배열 순서는 비교하지 않는다)
+     */
+    @Test
+    @DisplayName("같은 동의를 두 번 보내거나 위치정보 동의를 더 보내면 409 SIGNUP_CONSENTS_CHANGED이고 계정 없이 가입 세션이 남는다")
+    void rejectsDuplicateAndExtraConsents() throws Exception {
+        String token = insertVerifiedSession();
+        ConsentDocumentFixtures.insert(owner, "locationInformation", ConsentDocumentFixtures.VERSION, NOW.minusSeconds(60));
+
+        for (List<String> codes : List.of(
+                List.of("termsOfService", "termsOfService", "privacy"),
+                List.of("termsOfService", "privacy", "locationInformation"))) {
+            HttpResponse<String> res = complete(token, bodyWithConsents(codes));
+
+            assertError(res, 409, "SIGNUP_CONSENTS_CHANGED");
+            assertThat(res.headers().allValues("Set-Cookie")).isEmpty();
+        }
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM accounts", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT consumed_at FROM signup_sessions", Timestamp.class)).isNull();
+    }
+
+    @Test
+    @DisplayName("동의의 배열 순서를 바꿔 보내도 201이고 동의 이력은 두 행이다")
+    void acceptsAnyConsentOrder() throws Exception {
+        HttpResponse<String> res = complete(insertVerifiedSession(), bodyWithConsents(List.of("privacy", "termsOfService")));
+
+        assertThat(res.statusCode()).isEqualTo(201);
+        assertThat(jdbc.queryForList("SELECT consent_code FROM account_consents ORDER BY 1", String.class))
+                .containsExactly("privacy", "termsOfService");
+    }
+
     /** 기준: design/api/authentication.md "가입 완료 조건" (필수 동의 문서가 빠지면 계정을 만들지 않고 503, 가입 세션과 이메일 확인 유지) */
     @Test
     @DisplayName("필수 동의 문서가 없으면 503 SERVICE_UNAVAILABLE이고 계정과 쿠키를 만들지 않으며 문서를 넣으면 같은 쿠키로 가입한다")
@@ -378,6 +411,12 @@ class SignupCompletionTest {
                 .map(key -> Map.of("code", key.consentCode(), "version", key.version()))
                 .toList());
         return json.writeValueAsString(body);
+    }
+
+    private String bodyWithConsents(List<String> codes) {
+        return json.writeValueAsString(Map.of("username", "surfer", "password", PASSWORD, "consents", codes.stream()
+                .map(code -> Map.of("code", code, "version", ConsentDocumentFixtures.VERSION))
+                .toList()));
     }
 
     /** 닉네임을 JSON 이스케이프 그대로 넣은 본문. 짝 없는 서로게이트는 Java 문자열로 만들면 직렬화가 바꿀 수 있어 이스케이프로 보낸다. */

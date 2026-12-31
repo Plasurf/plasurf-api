@@ -27,7 +27,6 @@ import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -61,7 +60,7 @@ class SignupCompletionConstraintTest {
     static final Instant NOW = Instant.parse("2026-12-10T03:00:00Z");
     private static final String EMAIL = "surfer@example.com";
     private static final String USERNAME = "surfer";
-    private static final Set<Key> CURRENT = ConsentDocumentFixtures.REQUIRED_KEYS;
+    private static final List<Key> CURRENT = ConsentDocumentFixtures.REQUIRED_KEYS;
 
     @Autowired
     SignupCompletionService service;
