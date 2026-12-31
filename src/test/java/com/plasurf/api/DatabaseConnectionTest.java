@@ -83,6 +83,19 @@ class DatabaseConnectionTest {
                 jdbc.update("UPDATE media_deletion_jobs SET status = 'RUNNING' WHERE id = ?", jobId));
     }
 
+    /** 회원 백엔드는 현재 위치 동의를 더하고 종료만 기록한다. 지난 이력의 삭제는 worker 몫이다. 바뀌는 행이 없어도 권한은 확인된다. */
+    @Test
+    @DisplayName("회원 백엔드 계정은 현재 위치 동의 이력의 종료 컬럼만 고칠 수 있고 지울 수 없다")
+    void memberCanOnlyEndLocationConsent() {
+        assertThat(jdbc.update("""
+                INSERT INTO account_location_consents (id, account_id, consent_code, version, accepted_at)
+                SELECT uuidv7(), id, 'locationInformation', 'v', now() FROM accounts WHERE false
+                """)).isZero();
+        assertThat(jdbc.update("UPDATE account_location_consents SET ended_at = now(), end_reason = 'WITHDRAWN' WHERE false")).isZero();
+        assertPermissionDenied(() -> jdbc.update("UPDATE account_location_consents SET version = 'v' WHERE false"));
+        assertPermissionDenied(() -> jdbc.update("DELETE FROM account_location_consents WHERE false"));
+    }
+
     private static void assertPermissionDenied(ThrowingCallable query) {
         assertThatThrownBy(query)
                 .rootCause()

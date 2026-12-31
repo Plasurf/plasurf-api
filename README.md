@@ -45,7 +45,7 @@ docker compose run --rm migrate
 - 비밀번호는 영문과 숫자로만 만든다. 예: `openssl rand -hex 16`. `.env`는 docker compose와 셸(`. ./.env`)이 같이 읽는데, `;`, 공백, `$`, 따옴표 같은 문자는 둘이 다르게 읽는다.
 - `docker compose run --rm migrate`는 postgres를 띄워 준비될 때까지 기다린 뒤, 마이그레이션을 적용하고 끝난다. postgres는 계속 떠 있다. 종료 코드가 0이 아니면 마이그레이션이 실패한 것이니 앱을 띄우지 않는다.
 - plasurf-infra 서브모듈을 올린 뒤에도 같은 명령으로 새 마이그레이션을 적용한다.
-- 같은 명령이 로컬 확인용 예시 동의 문서 세 개(이용약관, 개인정보 수집 및 이용, 위치정보 이용약관)도 넣는다. 가입에는 이용약관과 개인정보 수집 및 이용이 모두 적용 중이어야 하고, 하나라도 없으면 503이다. 위치정보 이용약관은 가입에 필요하지 않다. **이미 로컬 DB가 있어도 `docker compose run --rm migrate`를 다시 실행해야 한다.**
+- 같은 명령이 로컬 확인용 예시 동의 문서 세 개(이용약관, 개인정보 수집 및 이용, 위치정보 이용약관)도 넣는다. 가입에는 이용약관과 개인정보 수집 및 이용이 모두 적용 중이어야 하고, 하나라도 없으면 503이다. 위치정보 이용약관은 가입에 필요하지 않고, 현재 위치 기능을 쓰기 전에 `/api/v1/me/location-consent`로 받는다. **이미 로컬 DB가 있어도 `docker compose run --rm migrate`를 다시 실행해야 한다.**
 
 앱은 `.env`의 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`로 접속한다.
 
@@ -220,7 +220,7 @@ plasurf-api/
 
 | 패키지 | 맡는 기능 | 계약 파일 |
 |---|---|---|
-| `auth` | 가입, 로그인, OAuth, 토큰 갱신, 프로필 전환, 비밀번호 재설정, 탈퇴와 복구 | `signup`, `authentication`, `account-recovery` |
+| `auth` | 가입, 로그인, OAuth, 토큰 갱신, 프로필 전환, 비밀번호 재설정, 탈퇴와 복구, 현재 위치 이용 동의 | `signup`, `authentication`, `account-recovery`, `location-consent` |
 | `profile` | 프로필 생성과 삭제, 사용자명, 기본 프로필, 프로필 조회 | `profiles` |
 | `place` | 장소 검색, 지도, 상세 | `places` |
 | `record` | 내 장소 기록(저장)과 대표 리뷰 | `records` |
