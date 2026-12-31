@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # 운영 배포를 승인받기 전에 태그와 승인 설정을 확인하고, 승인자가 볼 내용을 남긴다. 설명: docs/deployment.md.
 # plasurf-infra 서브모듈을 받은 뒤에 실행한다. sha와 digest는 $GITHUB_OUTPUT에 남긴다.
-# 환경 변수: GITHUB_REPOSITORY, GH_TOKEN
-# 사용: .github/scripts/verify-release.sh <태그>
+# 환경 변수: GITHUB_REPOSITORY, GITHUB_WORKFLOW_REF, GH_TOKEN
+# 사용: .github/scripts/verify-release.sh <태그> <plasurf-api|media-processor>
 set -euo pipefail
 
 # 값에 든 %와 줄바꿈이 워크플로 명령으로 다시 해석되지 않게 바꾼다.
@@ -21,10 +21,19 @@ escape() {
 }
 
 tag=${1:?태그를 주세요}
+service=${2:?서비스 이름을 주세요}
 repo=${GITHUB_REPOSITORY:?}
 cd "$(git rev-parse --show-toplevel)"
 
 [[ $tag =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail "$tag 태그는 vX.Y.Z 형식이 아닙니다."
+case $service in
+  plasurf-api | media-processor) ;;
+  *) fail "$service 는 모르는 서비스입니다." ;;
+esac
+# 직전 배포를 찾을 워크플로 파일. 재사용 워크플로 안에서도 GITHUB_WORKFLOW_REF는 부른 쪽 파일이다.
+[[ ${GITHUB_WORKFLOW_REF:-} =~ ^[^/@]+/[^/@]+/\.github/workflows/([A-Za-z0-9_.-]+\.yml)@.+$ ]] ||
+  fail "GITHUB_WORKFLOW_REF에서 워크플로 파일 이름을 구하지 못했습니다."
+workflow=${BASH_REMATCH[1]}
 
 sha=$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}") || fail "$tag 태그가 없습니다."
 git fetch --quiet origin main || fail "origin의 main을 받지 못했습니다."
@@ -65,22 +74,13 @@ schema_version() {
 }
 version=$(schema_version "$sha") || fail "$sha 커밋의 DB 스키마 버전을 구하지 못했습니다."
 
-# 직전에 성공한 운영 배포. 새 배포가 성공하면 GitHub가 이전 것을 inactive로 바꾸므로 둘 다 성공으로 본다.
-# 거절되거나 실패한 배포가 쌓여도 놓치지 않도록 모든 페이지를 읽는다.
-deployments=$(gh api --paginate "repos/$repo/deployments?environment=production&per_page=100" \
-  --jq '.[] | "\(.id) \(.sha) \(.ref)"') || fail "이전 배포 목록을 조회하지 못했습니다."
-previous_sha=""
-previous_ref=""
-while read -r id commit ref; do
-  [ -n "$id" ] || continue
-  state=$(gh api "repos/$repo/deployments/$id/statuses?per_page=1" --jq '.[0].state // ""') ||
-    fail "이전 배포의 상태를 조회하지 못했습니다."
-  if [ "$state" = success ] || [ "$state" = inactive ]; then
-    previous_sha=$commit
-    previous_ref=$ref
-    break
-  fi
-done <<<"$deployments"
+# 직전에 성공한 이 서비스의 배포. 두 서비스가 production 환경을 함께 써서 환경의 배포 기록에는 서로의 것이 섞인다.
+# 그래서 같은 워크플로 파일의 성공한 실행을 읽는다. 다시 실행한 것도 견줄 수 있게 시작 시각이 가장 늦은 것을 고른다.
+last=$(gh api "repos/$repo/actions/workflows/$workflow/runs?event=push&status=success&per_page=100" \
+  --jq '.workflow_runs | sort_by(.run_started_at) | last | select(. != null) | "\(.head_sha) \(.head_branch)"') ||
+  fail "이전 배포 실행을 조회하지 못했습니다."
+# 태그 push 실행의 head_branch는 태그 이름이다.
+read -r previous_sha previous_ref <<<"$last"
 
 previous="없음"
 previous_version=""
@@ -97,7 +97,7 @@ title=$(git log -1 --format=%s "$sha")
 } >>"${GITHUB_OUTPUT:-/dev/null}"
 
 {
-  echo "## 운영 배포 요청 $tag"
+  echo "## 운영 배포 요청 $tag: $service"
   echo
   echo "| 항목 | 값 |"
   echo "|---|---|"
@@ -115,5 +115,5 @@ title=$(git log -1 --format=%s "$sha")
     echo "DB 버전이 직전에 성공한 배포와 같습니다. 그 뒤에 실패하거나 중단된 배포가 있으면 운영 DB에 적용된 버전과 이 커밋이 맞는지 확인한 뒤 승인하세요."
   fi
   echo
-  echo "이미지 처리기는 이 배포에 들어 있지 않습니다."
+  echo "이 승인은 $service 서비스만 배포합니다."
 } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
