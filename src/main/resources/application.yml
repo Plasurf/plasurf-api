@@ -38,6 +38,7 @@ management:
       # 업무 지표(infra/metrics/MetricNames)
       "[plasurf.mail.sends]": true
       "[plasurf.mail.rate_limited]": true
+      "[plasurf.mail.provider_limit_exceeded]": true
       "[plasurf.login.blocks]": true
       "[plasurf.oauth.interruptions]": true
       "[plasurf.media.conversion_failures]": true

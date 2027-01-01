@@ -47,7 +47,8 @@ class MetricsDisabledTest {
         // 연결 풀과 업무 지표 밖의 것(JVM, HTTP 등)은 세지도 않는다.
         assertThat(context.getBean(MeterRegistry.class).getMeters())
                 .extracting(meter -> meter.getId().getName())
-                .containsOnly("plasurf.mail.sends", "plasurf.mail.rate_limited", "plasurf.login.blocks", "plasurf.oauth.interruptions",
+                .containsOnly("plasurf.mail.sends", "plasurf.mail.rate_limited", "plasurf.mail.provider_limit_exceeded",
+                        "plasurf.login.blocks", "plasurf.oauth.interruptions",
                         "hikaricp.connections.active", "hikaricp.connections.pending",
                         "hikaricp.connections.acquire", "hikaricp.connections.timeout");
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/actuator/health")).build();

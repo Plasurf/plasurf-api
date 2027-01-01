@@ -26,6 +26,13 @@ public class MemberMetrics {
         SOURCE
     }
 
+    /** 메일 공급자의 발송 한도 종류. 지표의 limit_type 라벨 값이다. */
+    public enum ProviderLimit {
+        REQUEST_RATE,
+        DAILY_QUOTA,
+        MONTHLY_QUOTA
+    }
+
     /** DB 오류로 중단된 소셜 로그인의 단계. 지표의 stage 라벨 값이다. */
     public enum OAuthStage {
         START,
@@ -34,6 +41,7 @@ public class MemberMetrics {
 
     private final Map<EmailCodePurpose, Map<EmailSendResult, Counter>> mailSends = new EnumMap<>(EmailCodePurpose.class);
     private final Map<EmailCodePurpose, Counter> mailRateLimited = new EnumMap<>(EmailCodePurpose.class);
+    private final Map<EmailCodePurpose, Map<ProviderLimit, Counter>> mailProviderLimits = new EnumMap<>(EmailCodePurpose.class);
     private final Map<BlockScope, Counter> loginBlocks = new EnumMap<>(BlockScope.class);
     private final Map<OAuthStage, Counter> oauthInterruptions = new EnumMap<>(OAuthStage.class);
 
@@ -49,6 +57,13 @@ public class MemberMetrics {
             mailRateLimited.put(purpose, Counter.builder(MetricNames.MAIL_RATE_LIMITED)
                     .tags(MetricNames.REALM, MEMBER, MetricNames.PURPOSE, purpose.name())
                     .register(registry));
+            Map<ProviderLimit, Counter> limits = new EnumMap<>(ProviderLimit.class);
+            for (ProviderLimit limit : ProviderLimit.values()) {
+                limits.put(limit, Counter.builder(MetricNames.MAIL_PROVIDER_LIMIT_EXCEEDED)
+                        .tags(MetricNames.REALM, MEMBER, MetricNames.PURPOSE, purpose.name(), MetricNames.LIMIT_TYPE, limit.name())
+                        .register(registry));
+            }
+            mailProviderLimits.put(purpose, limits);
         }
         for (BlockScope scope : BlockScope.values()) {
             loginBlocks.put(scope, Counter.builder(MetricNames.LOGIN_BLOCKS)
@@ -70,6 +85,11 @@ public class MemberMetrics {
     /** 서비스 요청 한도로 발송하지 않은 때 */
     public void mailRateLimited(EmailCodePurpose purpose) {
         mailRateLimited.get(purpose).increment();
+    }
+
+    /** 메일 공급자가 발송 한도 초과로 거절한 때. 응답 하나에 한 번 */
+    public void mailProviderLimitExceeded(EmailCodePurpose purpose, ProviderLimit limit) {
+        mailProviderLimits.get(purpose).get(limit).increment();
     }
 
     /** 실패가 쌓여 새 차단이 시작된 때 */
