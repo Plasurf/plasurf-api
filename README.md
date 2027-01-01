@@ -57,6 +57,8 @@ docker compose run --rm migrate
 
 인증 코드 메일은 Mailpit으로 받는다. 앱을 띄우기 전에 켜고, 받은 메일은 `http://localhost:8025`에서 본다.
 
+운영은 Resend API로 보낸다(`PLASURF_MAIL_SENDER=resend`, `PLASURF_RESEND_API_KEY`). 이렇게 두면 로컬에서도 실제 메일이 나간다.
+
 ```bash
 docker compose up -d mailpit
 ```
@@ -106,6 +108,7 @@ set -a; . ./.env; set +a
   |---|---|---|
   | `plasurf.mail.sends` | `realm`, `purpose`, `result` | 발송 접수 결과가 정해진 때 |
   | `plasurf.mail.rate_limited` | `realm`, `purpose` | 서비스 요청 한도로 보내지 않은 때 |
+  | `plasurf.mail.provider_limit_exceeded` | `realm`, `purpose`, `limit_type` | Resend가 발송 한도 초과(`429`)로 거절한 때 |
   | `plasurf.login.blocks` | `realm`, `scope` | 새 차단이 커밋된 때. 이미 차단된 시도는 세지 않는다 |
   | `plasurf.oauth.interruptions` | `stage` | 소셜 로그인이 DB 오류로 중단된 때 |
   | `plasurf.media.conversion_failures` | `code` | 이미지 처리기가 `FAILED`를 저장한 때. 처리기만 보낸다 |

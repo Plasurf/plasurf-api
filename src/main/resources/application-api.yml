@@ -70,12 +70,15 @@ plasurf:
     hmac-secret: ${PLASURF_STORAGE_HMAC_SECRET:}
 
   mail:
-    # 쓸 메일 발송기. smtp면 spring.mail의 서버로 보내고(로컬 Mailpit, 운영 발송 서비스는 배포 때 설정한다), fake면 보내지 않고 메모리에만 둔다(테스트).
-    # 값이 없으면 발송이 늘 503으로 실패한다. 근거: infra/mail/SmtpEmailCodeSender
+    # 쓸 메일 발송기. resend면 Resend API로 보내고(운영), smtp면 spring.mail의 서버로 보내고(로컬 Mailpit), fake면 보내지 않고 메모리에만 둔다(테스트).
+    # 값이 없으면 발송이 늘 503으로 실패한다. 근거: infra/mail/ResendEmailCodeSender, SmtpEmailCodeSender
     sender: ${PLASURF_MAIL_SENDER:}
     # 메일 발송 접수를 기다리는 시간. 문서에 값이 없어 정했다(2026-12-10, C3). 근거: infra/mail/EmailCodeDelivery
     send-timeout: ${PLASURF_MAIL_SEND_TIMEOUT:5s}
     from: ${PLASURF_MAIL_FROM:no-reply@plasurf.com}
+    resend:
+      # sender=resend일 때만 쓴다. 비었거나 공백, 줄바꿈이 있으면 앱이 시작하지 않는다. 운영 값은 Secret Manager.
+      api-key: ${PLASURF_RESEND_API_KEY:}
 
 spring:
   # plasurf.mail.sender=smtp일 때 쓰는 SMTP 서버. 운영 비밀번호는 Secret Manager, 로컬 값은 .env(.env.example).

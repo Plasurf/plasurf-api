@@ -142,6 +142,9 @@ class MetricsExportTest {
                 points.add("plasurf.mail.sends{purpose=" + purpose + ", realm=MEMBER, result=" + result + "}");
             }
             points.add("plasurf.mail.rate_limited{purpose=" + purpose + ", realm=MEMBER}");
+            for (String limit : List.of("REQUEST_RATE", "DAILY_QUOTA", "MONTHLY_QUOTA")) {
+                points.add("plasurf.mail.provider_limit_exceeded{limit_type=" + limit + ", purpose=" + purpose + ", realm=MEMBER}");
+            }
         }
         points.add("plasurf.login.blocks{realm=MEMBER, scope=ACCOUNT}");
         points.add("plasurf.login.blocks{realm=MEMBER, scope=SOURCE}");
