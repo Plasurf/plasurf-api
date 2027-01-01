@@ -10,6 +10,9 @@ import com.plasurf.api.support.FixedTestClock;
 import com.plasurf.api.support.LogCheck;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.math.BigDecimal;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.List;
 import java.util.UUID;
@@ -245,6 +248,24 @@ class AttachedPhotoControllerTest {
     }
 
     /** 한 작성자의 대표 리뷰, 게시글, 프로필 사진에 이미지를 하나씩 붙인다. */
+    /** 기준: design/api/README.md "오류와 재시도" (406). 본문이 없는 302는 Accept를 따지지 않는다. */
+    @Test
+    @DisplayName("프로필 사진은 Accept가 image/png여도 302다")
+    void redirectIgnoresAccept() throws Exception {
+        UUID owner = f.member();
+        UUID media = p.media(owner);
+        p.profilePhoto(owner, media);
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1" + profilePath(owner, media)))
+                .header("Authorization", f.bearer(f.member()))
+                .header("Accept", "image/png")
+                .build();
+
+        HttpResponse<String> res = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+
+        assertThat(res.statusCode()).isEqualTo(302);
+        assertThat(res.headers().firstValue("Location")).isPresent();
+    }
+
     private Attached attach(UUID author, String recordVisibility) {
         UUID place = p.place("장소");
         UUID reviewMedia = p.media(author);
