@@ -9,7 +9,7 @@ import java.util.function.Function;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 
-/** 소셜 로그인 테스트의 가짜 공급자. kakao는 PKCE와 nonce를 쓰고 google은 쓰지 않는다. naver는 구현이 없다. */
+/** 소셜 로그인 테스트의 가짜 공급자. kakao는 PKCE와 nonce를 쓰고 google은 쓰지 않는다. naver는 일부러 넣지 않았다. */
 @TestConfiguration(proxyBeanMethods = false)
 public class FakeOAuthProviders {
 

@@ -16,7 +16,7 @@ import org.springframework.core.env.Environment;
 
 /**
  * 앱 키가 있는 공급자만 빈으로 만든다. 없으면 그 공급자만 시작이 503이고 앱은 뜬다.
- * 설정: plasurf.oauth.{google|kakao}.client-id, client-secret. 빈 문자열은 없는 것이다.
+ * 설정: plasurf.oauth.{google|kakao|naver}.client-id, client-secret. 빈 문자열은 없는 것이다.
  * 근거: plasurf-docs design/api/authentication.md "소셜 로그인 시작"
  */
 @Configuration(proxyBeanMethods = false)
@@ -32,7 +32,7 @@ class OidcOAuthClientsConfig {
             // 동시 호출 상한은 공급자를 합친 수라 하나를 같이 쓴다.
             Semaphore permits = new Semaphore(OidcOAuthClient.MAX_CONCURRENT);
             HttpClient http = OidcOAuthClient.newHttpClient();
-            for (Issuer issuer : List.of(Issuer.GOOGLE, Issuer.KAKAO)) {
+            for (Issuer issuer : List.of(Issuer.GOOGLE, Issuer.KAKAO, Issuer.NAVER)) {
                 String prefix = "plasurf.oauth." + issuer.provider().code() + ".";
                 String clientId = env.getProperty(prefix + "client-id", "").strip();
                 String clientSecret = env.getProperty(prefix + "client-secret", "").strip();

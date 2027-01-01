@@ -25,6 +25,9 @@ plasurf:
     kakao:
       client-id: ${PLASURF_OAUTH_KAKAO_CLIENT_ID:}
       client-secret: ${PLASURF_OAUTH_KAKAO_CLIENT_SECRET:}
+    naver:
+      client-id: ${PLASURF_OAUTH_NAVER_CLIENT_ID:}
+      client-secret: ${PLASURF_OAUTH_NAVER_CLIENT_SECRET:}
 
   # 이메일 인증 코드의 저장용 HMAC 키. 32바이트 이상. 기본값을 두지 않아 빠지면 시작할 때 실패한다.
   # 운영 값은 Secret Manager, 로컬 값은 .env(.env.example). 근거: auth/service/EmailCodeDigester

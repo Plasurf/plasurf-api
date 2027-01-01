@@ -28,12 +28,12 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.util.UriUtils;
 
 /**
- * OpenID Connect 공급자(구글, 카카오). 인증 코드를 토큰 주소에서 ID 토큰으로 바꾸고 sub를 외부 식별자로 쓴다.
+ * OpenID Connect 공급자(구글, 카카오, 네이버). 인증 코드를 토큰 주소에서 ID 토큰으로 바꾸고 sub를 외부 식별자로 쓴다.
  * 공급자마다 다른 것은 {@link Issuer}와 앱 키뿐이다.
  * 근거: plasurf-docs design/external-integrations.md "공급자 호출 제한", design/api/authentication.md "콜백 처리 규칙"
  *
  * ID 토큰의 서명은 확인하지 않는다. 토큰 주소에서 HTTPS로 직접 받아 서버 인증서가 발급자를 확인한다
- * (https://developers.google.com/identity/openid-connect/openid-connect#obtainuserinfo). 카카오도 같이 다룬다.
+ * (https://developers.google.com/identity/openid-connect/openid-connect#obtainuserinfo). 카카오와 네이버도 같이 다룬다.
  *
  * 주의: 로그에는 공급자와 우리가 정한 실패 종류만 남긴다. 파싱 예외의 메시지와 공급자가 준 문자열에는 토큰, 코드, 비밀이 섞일 수 있다.
  */
@@ -43,7 +43,9 @@ class OidcOAuthClient implements OAuthClient {
     /**
      * 주소와 발급자. 설정으로 바꾸지 못한다. 토큰 주소를 바꿀 수 있으면 클라이언트 비밀이 다른 곳으로 갈 수 있다.
      * 근거: https://accounts.google.com/.well-known/openid-configuration,
-     *       https://kauth.kakao.com/.well-known/openid-configuration (2026-12-25)
+     *       https://kauth.kakao.com/.well-known/openid-configuration (2026-12-25),
+     *       https://nid.naver.com/.well-known/openid-configuration (2027-01-01)
+     * 네이버의 옛 주소 /oauth2.0/... 는 요청과 응답이 다르고 ID 토큰을 주지 않는다.
      */
     record Issuer(OAuthProvider provider, String authorizationEndpoint, URI tokenEndpoint, Set<String> names) {
 
@@ -53,6 +55,9 @@ class OidcOAuthClient implements OAuthClient {
 
         static final Issuer KAKAO = new Issuer(OAuthProvider.KAKAO, "https://kauth.kakao.com/oauth/authorize",
                 URI.create("https://kauth.kakao.com/oauth/token"), Set.of("https://kauth.kakao.com"));
+
+        static final Issuer NAVER = new Issuer(OAuthProvider.NAVER, "https://nid.naver.com/oauth2/authorize",
+                URI.create("https://nid.naver.com/oauth2/token"), Set.of("https://nid.naver.com"));
     }
 
     record Credentials(String clientId, String clientSecret) {
