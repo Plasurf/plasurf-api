@@ -9,7 +9,6 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.time.Clock;
 import java.util.Date;
-import java.util.Map;
 import org.eclipse.angus.mail.smtp.SMTPAddressFailedException;
 import org.eclipse.angus.mail.smtp.SMTPSendFailedException;
 import org.eclipse.angus.mail.smtp.SMTPSenderFailedException;
@@ -23,7 +22,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 /**
- * SMTP로 인증 코드 메일을 보낸다. 로컬은 Mailpit이고, 운영 발송 서비스는 배포 때 설정한다(2026-12-11 결정).
+ * SMTP로 인증 코드 메일을 보낸다. 로컬 Mailpit에 쓴다. 운영 발송은 {@link ResendEmailCodeSender}다.
  *
  * 접속 설정과 시간 제한은 application-api.yml의 spring.mail이다.
  * {@link JavaMailSenderImpl#send}를 쓰지 않는다. 연결 실패와 전송 중 응답 유실을 같은 예외로 알려 접수 미확인을 가려낼 수 없다.
@@ -33,30 +32,11 @@ import org.springframework.util.StringUtils;
 @ConditionalOnProperty(name = "plasurf.mail.sender", havingValue = "smtp")
 public class SmtpEmailCodeSender implements EmailCodeSender {
 
-    /**
-     * 메일 문구는 문서에 값이 없어 정했다(가입 2026-12-11, 이슈 #46, 프로필 삭제 2026-12-13, 이슈 #80, 계정 탈퇴 2026-12-20, 이슈 #95).
-     * 프로필 삭제와 계정 탈퇴는 잃는 것이 커서 제목과 본문에 동작을 적고, 요청하지 않은 사람이 코드를 알려 주지 않게 안내한다.
-     * "10분"의 근거: plasurf-docs design/authentication.md "이메일 확인과 발송" 5
-     */
-    private static final Map<EmailCodePurpose, Wording> WORDINGS = Map.of(
-            EmailCodePurpose.SIGNUP, new Wording("[Plasurf] 이메일 인증 코드",
-                    "Plasurf 인증 코드는 %s 입니다. 10분 동안 사용할 수 있어요. 요청하지 않았다면 이 메일을 무시해 주세요."),
-            EmailCodePurpose.PROFILE_DELETE, new Wording("[Plasurf] 프로필 삭제 인증 코드",
-                    "Plasurf 프로필 삭제 인증 코드는 %s 입니다. 10분 동안 사용할 수 있어요. "
-                            + "요청하지 않았다면 이 메일을 무시하고, 코드를 다른 사람에게 알려 주지 마세요."),
-            EmailCodePurpose.WITHDRAWAL_REQUEST, new Wording("[Plasurf] 계정 탈퇴 인증 코드",
-                    "Plasurf 계정 탈퇴 인증 코드는 %s 입니다. 10분 동안 사용할 수 있어요. "
-                            + "요청하지 않았다면 이 메일을 무시하고, 코드를 다른 사람에게 알려 주지 마세요."),
-            // 소셜 계정의 첫 비밀번호도 같은 메일이라 "재설정"이라고만 쓰지 않는다. 탈퇴 예약 계정은 더 일찍 만료될 수 있어 "최대"다.
-            EmailCodePurpose.PASSWORD_RESET, new Wording("[Plasurf] 비밀번호 설정 링크",
-                    "아래 링크에서 Plasurf 비밀번호를 설정해 주세요. 링크는 최대 30분 동안 사용할 수 있어요.\n\n%s\n\n"
-                            + "요청하지 않았다면 이 메일을 무시해 주세요."));
-
     private final JavaMailSenderImpl smtp;
     private final String from;
     private final Clock clock;
 
-    /** 발신 주소 근거: plasurf-docs infrastructure/deployment.md "이메일 발송 · Amazon SES" */
+    /** 발신 주소 근거: plasurf-docs infrastructure/deployment.md "이메일 발송 · Resend" */
     public SmtpEmailCodeSender(
             JavaMailSenderImpl smtp, @Value("${plasurf.mail.from:no-reply@plasurf.com}") String from, Clock clock) {
         this.smtp = smtp;
@@ -79,7 +59,7 @@ public class SmtpEmailCodeSender implements EmailCodeSender {
      */
     @Override
     public EmailSendResult send(EmailCodePurpose purpose, String email, String code) {
-        TrackedMessage message = compose(WORDINGS.get(purpose), email, code);
+        TrackedMessage message = compose(EmailCodeWording.of(purpose), email, code);
         Transport transport = connect();
         try {
             transport.sendMessage(message, message.getRecipients(Message.RecipientType.TO));
@@ -95,7 +75,7 @@ public class SmtpEmailCodeSender implements EmailCodeSender {
         }
     }
 
-    private TrackedMessage compose(Wording wording, String email, String code) {
+    private TrackedMessage compose(EmailCodeWording wording, String email, String code) {
         try {
             TrackedMessage message = new TrackedMessage(smtp.getSession());
             MimeMessageHelper helper = new MimeMessageHelper(message, "UTF-8");
@@ -165,10 +145,6 @@ public class SmtpEmailCodeSender implements EmailCodeSender {
             bodyStarted = true;
             super.writeTo(out, ignoreList);
         }
-    }
-
-    /** @param body 코드나 링크가 들어갈 자리 %s 하나를 가진다 */
-    private record Wording(String subject, String body) {
     }
 
     private static void close(Transport transport) {
