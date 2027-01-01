@@ -247,7 +247,6 @@ class AttachedPhotoControllerTest {
         }
     }
 
-    /** 한 작성자의 대표 리뷰, 게시글, 프로필 사진에 이미지를 하나씩 붙인다. */
     /** 기준: design/api/README.md "오류와 재시도" (406). 본문이 없는 302는 Accept를 따지지 않는다. */
     @Test
     @DisplayName("프로필 사진은 Accept가 image/png여도 302다")
@@ -266,6 +265,7 @@ class AttachedPhotoControllerTest {
         assertThat(res.headers().firstValue("Location")).isPresent();
     }
 
+    /** 한 작성자의 대표 리뷰, 게시글, 프로필 사진에 이미지를 하나씩 붙인다. */
     private Attached attach(UUID author, String recordVisibility) {
         UUID place = p.place("장소");
         UUID reviewMedia = p.media(author);
