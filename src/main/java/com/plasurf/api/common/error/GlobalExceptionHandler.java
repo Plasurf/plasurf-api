@@ -8,8 +8,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -78,6 +80,15 @@ public class GlobalExceptionHandler {
         return respond(ErrorCode.UNSUPPORTED_MEDIA_TYPE, request, new HttpHeaders());
     }
 
+    /**
+     * 오류가 없는 요청인데 Accept에 맞는 형식이 없거나 Accept 형식이 틀린 경우. 클라이언트 잘못이라 로그를 남기지 않는다.
+     * 주의: 본문을 쓸 때 판정하므로 쓰기 요청은 처리를 마친 뒤에 406이 난다.
+     */
+    @ExceptionHandler(HttpMediaTypeNotAcceptableException.class)
+    ResponseEntity<ErrorResponse> handleNotAcceptable(HttpMediaTypeNotAcceptableException e, HttpServletRequest request) {
+        return respond(ErrorCode.NOT_ACCEPTABLE, request, new HttpHeaders());
+    }
+
     @ExceptionHandler(Exception.class)
     ResponseEntity<ErrorResponse> handleUnexpected(Exception e, HttpServletRequest request) {
         // 원인은 서버 로그에만 남기고 응답에는 공통 메시지만 보낸다.
@@ -93,6 +104,8 @@ public class GlobalExceptionHandler {
             List<ErrorResponse.FieldError> fieldErrors, HttpServletRequest request, HttpHeaders headers) {
         // 문서: 오류 응답에는 Cache-Control: private, no-store
         headers.setCacheControl(CacheHeaders.PRIVATE_NO_STORE);
+        // 형식을 정해 두지 않으면 Accept를 따지다가 오류 본문까지 쓰지 못해 상태와 code를 잃는다.
+        headers.setContentType(MediaType.APPLICATION_JSON);
         ErrorResponse body = new ErrorResponse(code, message, RequestIdFilter.current(request), fieldErrors, null);
         return ResponseEntity.status(status).headers(headers).body(body);
     }

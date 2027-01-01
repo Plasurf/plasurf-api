@@ -209,6 +209,13 @@ class ProfileControllerTest {
     }
 
     @Test
+    @DisplayName("프로필 사진의 프로필 ID나 이미지 ID가 UUID가 아니면 400이다")
+    void photoRejectsBadIds() throws Exception {
+        f.assertError(f.send("GET", "/profiles/xyz/photo/" + UUID.randomUUID(), f.bearer(me), null), 400, "VALIDATION_FAILED");
+        f.assertError(f.send("GET", "/profiles/" + UUID.randomUUID() + "/photo/xyz", f.bearer(me), null), 400, "VALIDATION_FAILED");
+    }
+
+    @Test
     @DisplayName("토큰이 없으면 경로 ID가 잘못돼도 401, 토큰이 있고 경로 ID가 UUID가 아니면 400이다")
     void memberRules() throws Exception {
         f.assertError(f.send("GET", "/profiles/xyz", null, null), 401, "AUTHENTICATION_REQUIRED");
