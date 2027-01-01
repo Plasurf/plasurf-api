@@ -45,7 +45,8 @@ class OidcOAuthClient implements OAuthClient {
      * 근거: https://accounts.google.com/.well-known/openid-configuration,
      *       https://kauth.kakao.com/.well-known/openid-configuration (2026-12-25),
      *       https://nid.naver.com/.well-known/openid-configuration (2027-01-01)
-     * 네이버의 옛 주소 /oauth2.0/... 는 요청과 응답이 다르고 ID 토큰을 주지 않는다.
+     * 네이버의 OAuth 2.0 주소 /oauth2.0/... 와 섞어 쓰지 않는다. 요청과 응답이 다르다
+     * (https://github.com/naver/naveridlogin-API/issues/92).
      */
     record Issuer(OAuthProvider provider, String authorizationEndpoint, URI tokenEndpoint, Set<String> names) {
 
