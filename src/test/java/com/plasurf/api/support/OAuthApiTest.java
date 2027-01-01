@@ -34,7 +34,8 @@ import tools.jackson.databind.json.JsonMapper;
  */
 // 셸에 앱 키 환경 변수가 있어도 실제 공급자 빈이 가짜와 겹치지 않게 비운다.
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {"spring.datasource.hikari.connection-timeout=2000",
-        "plasurf.oauth.google.client-id=", "plasurf.oauth.kakao.client-id="})
+        "plasurf.oauth.google.client-id=", "plasurf.oauth.kakao.client-id=",
+        "plasurf.oauth.naver.client-id="})
 @Import({PostgresTestDatabase.class, FixedTestClock.class, FakeOAuthProviders.class})
 @ExtendWith(OutputCaptureExtension.class)
 public abstract class OAuthApiTest {

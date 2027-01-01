@@ -55,7 +55,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /**
  * 기준: plasurf-docs design/external-integrations.md "공급자 호출 제한", design/api/authentication.md "콜백 처리 규칙".
- * 로컬 가짜 토큰 주소로 시험한다. 실제 구글, 카카오와의 호출은 여기서 확인하지 못한다.
+ * 로컬 가짜 토큰 주소로 시험한다. 실제 구글, 카카오, 네이버와의 호출은 여기서 확인하지 못한다.
  */
 @ExtendWith(OutputCaptureExtension.class)
 @DisplayName("OpenID Connect 공급자 호출")
@@ -122,15 +122,34 @@ class OidcOAuthClientTest {
         assertThat(client.usesNonce()).isTrue();
     }
 
-    /** 기준: 공급자 공개 설정(.well-known/openid-configuration, 2026-12-25) */
+    /** 기준: 공급자 공개 설정(.well-known/openid-configuration, 구글과 카카오는 2026-12-25, 네이버는 2027-01-01) */
     @Test
-    @DisplayName("구글과 카카오의 주소와 발급자")
+    @DisplayName("구글, 카카오, 네이버의 주소와 발급자")
     void usesProviderAddresses() {
         assertThat(Issuer.GOOGLE).isEqualTo(new Issuer(OAuthProvider.GOOGLE, "https://accounts.google.com/o/oauth2/v2/auth",
                 URI.create("https://oauth2.googleapis.com/token"),
                 Set.of("https://accounts.google.com", "accounts.google.com")));
         assertThat(Issuer.KAKAO).isEqualTo(new Issuer(OAuthProvider.KAKAO, "https://kauth.kakao.com/oauth/authorize",
                 URI.create("https://kauth.kakao.com/oauth/token"), Set.of("https://kauth.kakao.com")));
+        assertThat(Issuer.NAVER).isEqualTo(new Issuer(OAuthProvider.NAVER, "https://nid.naver.com/oauth2/authorize",
+                URI.create("https://nid.naver.com/oauth2/token"), Set.of("https://nid.naver.com")));
+    }
+
+    @Test
+    @DisplayName("네이버는 네이버 발급자의 ID 토큰만 받고 다른 공급자의 iss는 거절이다")
+    void acceptsOnlyNaverIssuer() {
+        OidcOAuthClient naver = new OidcOAuthClient(new Issuer(OAuthProvider.NAVER, Issuer.NAVER.authorizationEndpoint(),
+                URI.create(server.baseUrl() + "/token"), Issuer.NAVER.names()), new Credentials(CLIENT_ID, SECRET), permits,
+                OidcOAuthClient.newHttpClient(), CLOCK, LONG);
+        server.behave(respond(200, tokenResponse(claims -> claims.put("iss", "https://nid.naver.com"))));
+
+        assertThat(naver.identify(exchange())).isEqualTo(new Identified(SUBJECT));
+
+        for (String other : List.of("https://accounts.google.com", "accounts.google.com", "https://kauth.kakao.com")) {
+            server.behave(respond(200, tokenResponse(claims -> claims.put("iss", other))));
+
+            assertThat(naver.identify(exchange())).as(other).isEqualTo(new Rejected());
+        }
     }
 
     @Test
