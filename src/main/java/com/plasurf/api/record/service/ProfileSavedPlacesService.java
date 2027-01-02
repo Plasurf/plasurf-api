@@ -5,6 +5,7 @@ import com.plasurf.api.common.page.CursorPage;
 import com.plasurf.api.common.page.CursorScope;
 import com.plasurf.api.common.page.PageLimit;
 import com.plasurf.api.place.dto.PlaceSummary;
+import com.plasurf.api.place.entity.PlaceNameTerm;
 import com.plasurf.api.place.service.PlaceSummaryService;
 import com.plasurf.api.profile.service.ProfileViewService;
 import com.plasurf.api.record.dto.ProfileSavedPlacePageResponse;
@@ -41,7 +42,7 @@ public class ProfileSavedPlacesService {
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ProfileSavedPlacePageResponse list(UUID viewerId, UUID targetId, String placeName, String cursor, PageLimit limit) {
-        Map<String, String> conditions = placeName == null ? Map.of() : Map.of("q", placeName);
+        Map<String, String> conditions = placeName == null ? Map.of() : Map.of(PlaceNameTerm.CURSOR_CONDITION, placeName);
         CursorScope scope = new CursorScope(ROUTE + targetId, conditions, viewerId);
         SortKey after = cursorCodec.decode(cursor, scope, SortKey.class).orElse(null);
         profileViewService.requireListAccess(viewerId, targetId);

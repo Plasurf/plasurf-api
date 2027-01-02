@@ -1,6 +1,7 @@
 package com.plasurf.api.place.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
 import com.plasurf.api.common.token.AccessTokenIssuer;
 import com.plasurf.api.record.controller.PlaceFixture;
@@ -8,6 +9,8 @@ import com.plasurf.api.social.controller.SocialFixture;
 import com.plasurf.api.support.FixedTestClock;
 import com.plasurf.api.support.PostgresTestDatabase;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.net.URLEncoder;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -93,6 +96,25 @@ class PlaceMapControllerTest {
         assertThat(names(null, AREA + "&q=0%25")).containsExactly("100% 커피");
         assertThat(names(null, AREA + "&q=_")).containsExactly("a_b");
         assertThat(names(null, AREA + "&q=%5C")).containsExactly("back\\slash");
+    }
+
+    @Test
+    @DisplayName("검색어와 장소 이름의 띄어쓰기 차이를 무시한다")
+    void ignoresSpacing() throws Exception {
+        places.place("공차 강남점");
+        places.place("공 차 홍대점");
+
+        List<String> spaced = names(null, AREA + "&q=" + enc("공 차"));
+        List<String> joined = names(null, AREA + "&q=" + enc("공차"));
+        List<String> branch = names(null, AREA + "&q=" + enc("공차강남점"));
+        List<String> blank = names(null, AREA + "&q=" + enc(Character.toString(0x3000)));
+
+        assertSoftly(softly -> {
+            softly.assertThat(spaced).as("공 차").containsExactlyInAnyOrder("공 차 홍대점", "공차 강남점");
+            softly.assertThat(joined).as("공차").containsExactlyInAnyOrder("공 차 홍대점", "공차 강남점");
+            softly.assertThat(branch).as("공차강남점").containsExactly("공차 강남점");
+            softly.assertThat(blank).as("공백뿐인 검색어").containsExactlyInAnyOrder("공 차 홍대점", "공차 강남점");
+        });
     }
 
     @Test
@@ -231,5 +253,9 @@ class PlaceMapControllerTest {
 
     private List<String> names(UUID viewer, String query) throws Exception {
         return get(viewer, query).get("items").valueStream().map(item -> item.get("name").asString()).toList();
+    }
+
+    private static String enc(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 }

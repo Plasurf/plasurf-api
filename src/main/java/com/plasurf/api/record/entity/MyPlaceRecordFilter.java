@@ -13,7 +13,7 @@ import java.util.Map;
  *
  * @param visitStatus 없으면 조건 없음. unset은 NONE(방문 상태가 null인 기록)
  * @param visibility 없으면 조건 없음
- * @param placeName 앞뒤 공백을 지우고 NFC로 정규화한 장소명 검색어. 정리 뒤 비었거나 보내지 않았으면 null(조건 없음)
+ * @param placeName NFC로 정규화하고 공백을 모두 지운 장소명 검색어(PlaceNameTerm). 정리 뒤 비었거나 보내지 않았으면 null(조건 없음)
  */
 public record MyPlaceRecordFilter(RecordView view, VisitStatus visitStatus, RecordVisibility visibility, String placeName) {
 
@@ -38,7 +38,7 @@ public record MyPlaceRecordFilter(RecordView view, VisitStatus visitStatus, Reco
 
     /**
      * 커서 범위에 넣는 조회 조건(CursorScope.conditions). 다른 view나 필터에 발급된 커서를 400 INVALID_CURSOR로 거절하려는 것이다
-     * (design/api/README.md "페이지 조회"). 없는 조건은 넣지 않는다. 검색어는 정리한 값을 넣어, 앞뒤 공백만 다른 같은 검색은 같은 조건으로 본다.
+     * (design/api/README.md "페이지 조회"). 없는 조건은 넣지 않는다. 검색어는 정리한 값을 넣어, 띄어쓰기만 다른 같은 검색은 같은 조건으로 본다.
      */
     public Map<String, String> cursorConditions() {
         Map<String, String> conditions = new HashMap<>();
@@ -50,7 +50,7 @@ public record MyPlaceRecordFilter(RecordView view, VisitStatus visitStatus, Reco
             conditions.put("visibility", visibility.code());
         }
         if (placeName != null) {
-            conditions.put("q", placeName);
+            conditions.put(PlaceNameTerm.CURSOR_CONDITION, placeName);
         }
         return conditions;
     }
