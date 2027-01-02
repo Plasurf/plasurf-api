@@ -46,6 +46,8 @@ class MetricsExportTest {
 
     private static final List<String> POOL_METRICS = List.of("hikaricp.connections.acquire", "hikaricp.connections.acquire.max",
             "hikaricp.connections.active", "hikaricp.connections.pending", "hikaricp.connections.timeout");
+    private static final List<Double> ACQUIRE_BOUNDS_MILLIS =
+            List.of(1.0, 5.0, 10.0, 50.0, 100.0, 500.0, 1000.0, 2000.0, 5000.0, 30000.0);
     private static final String BODY = "secret-response-body";
 
     private final FakeStorageServer receiver = new FakeStorageServer();
@@ -86,6 +88,15 @@ class MetricsExportTest {
         assertThat(message.points()).filteredOn(point -> point.startsWith("hikaricp.")).hasSize(5)
                 .allSatisfy(point -> assertThat(point).matches(".*\\{pool=HikariPool-[0-9]+}"));
         assertThat(message.names()).containsAll(POOL_METRICS);
+        // Google 분포 형식은 경계가 하나 이상이어야 한다. 가짜 수신 서버는 무엇이든 받으므로 이름과 관계없이 여기서 확인한다.
+        assertThat(message.histograms()).allSatisfy(histogram -> {
+            assertThat(histogram.explicitBounds()).as(histogram.name()).isNotEmpty();
+            assertThat(histogram.bucketCounts()).as(histogram.name()).isEqualTo(histogram.explicitBounds().size() + 1);
+        });
+        assertThat(message.histograms()).filteredOn(histogram -> histogram.name().equals("hikaricp.connections.acquire"))
+                .singleElement()
+                .extracting(OtlpMessage.Histogram::explicitBounds)
+                .isEqualTo(ACQUIRE_BOUNDS_MILLIS);
         assertThat(message.points()).filteredOn(point -> !point.startsWith("hikaricp."))
                 .map(MetricsExportTest::sortedLabels)
                 .containsExactlyInAnyOrderElementsOf(business);
