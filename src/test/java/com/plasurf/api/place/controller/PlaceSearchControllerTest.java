@@ -87,6 +87,16 @@ class PlaceSearchControllerTest {
         assertThat(names(null, "q=" + enc("\\"))).containsExactly("back\\slash");
     }
 
+    /** 나가나에는 가나가의 한 글자, 두 글자 조각이 모두 있다. 조각은 후보만 좁히므로 이어진 글자인지 다시 확인해야 한다. */
+    @Test
+    @DisplayName("조각이 모두 있어도 검색어가 이어서 들어 있지 않은 이름은 찾지 않는다")
+    void requiresContiguousMatch() throws Exception {
+        places.place("나가나");
+        places.place("가 나가");
+
+        assertThat(names(null, "q=" + enc("가나가"))).containsExactly("가 나가");
+    }
+
     @Test
     @DisplayName("검색어와 장소 이름의 띄어쓰기 차이를 무시한다")
     void ignoresSpacing() throws Exception {
