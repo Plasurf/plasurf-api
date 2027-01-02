@@ -3,6 +3,8 @@ package com.plasurf.api.common.error;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.plasurf.api.common.web.RequestIdFilter;
+import com.plasurf.api.support.LogCheck;
+import com.plasurf.api.support.PostgresTestDatabase;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.net.URI;
@@ -11,9 +13,15 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -27,7 +35,8 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 // 테스트 클래스 안의 클래스는 자동 등록되지 않아서 직접 넣는다.
-@Import(ErrorResponseTest.ErrorTestController.class)
+@Import({ErrorResponseTest.ErrorTestController.class, PostgresTestDatabase.class})
+@ExtendWith(OutputCaptureExtension.class)
 @DisplayName("공통 오류 응답과 요청 ID")
 class ErrorResponseTest {
 
@@ -120,6 +129,118 @@ class ErrorResponseTest {
         assertErrorBody(res, "USERNAME_UNAVAILABLE");
     }
 
+    /** fieldErrors를 더한 뒤에도 필드 오류가 없는 응답은 예전과 같은 키만 보낸다(PR #29 리뷰). */
+    @Test
+    @DisplayName("필드 오류가 없는 ApiException은 code, message, requestId만 보낸다")
+    void noFieldErrorsKeepsBody() throws Exception {
+        JsonNode body = json.readTree(send(get("/test/errors/api")).body());
+
+        assertThat(body.propertyNames()).containsExactlyInAnyOrder("code", "message", "requestId");
+    }
+
+    /** 기준: plasurf-docs design/api/openapi/common.yaml Error.fieldErrors (field, code) */
+    @Test
+    @DisplayName("필드 오류가 있는 ApiException은 fieldErrors에 field와 code를 담아 보낸다")
+    void fieldErrorsSerialized() throws Exception {
+        HttpResponse<String> res = send(get("/test/errors/field"));
+        JsonNode body = json.readTree(res.body());
+
+        assertThat(res.statusCode()).isEqualTo(400);
+        assertThat(body.propertyNames()).containsExactlyInAnyOrder("code", "message", "requestId", "fieldErrors");
+        assertThat(body.get("code").asString()).isEqualTo("PASSWORD_INVALID");
+        assertThat(body.get("fieldErrors")).hasSize(1);
+        assertThat(body.get("fieldErrors").get(0).propertyNames()).containsExactlyInAnyOrder("field", "code");
+        assertThat(body.get("fieldErrors").get(0).get("field").asString()).isEqualTo("password");
+        assertThat(body.get("fieldErrors").get(0).get("code").asString()).isEqualTo("TOO_SHORT");
+    }
+
+    /** 기준: design/api/README.md "오류와 재시도" (Retry-After는 재시도 가능 시점을 제공할 수 있을 때만) */
+    @Test
+    @DisplayName("retryAfter가 없는 ApiException에는 Retry-After가 붙지 않는다")
+    void noRetryAfterByDefault() throws Exception {
+        HttpResponse<String> res = send(get("/test/errors/api"));
+
+        assertThat(res.headers().firstValue("Retry-After")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("retryAfter가 있으면 Retry-After를 초로 올림해 붙인다")
+    void retryAfterInSeconds() throws Exception {
+        HttpResponse<String> res = send(get("/test/errors/limited"));
+
+        assertThat(res.statusCode()).isEqualTo(429);
+        assertThat(res.headers().firstValue("Retry-After")).hasValue("3");
+    }
+
+    /** 기준: design/api/README.md "오류와 재시도" (406). abc는 형식이 틀린 Accept다. */
+    @ParameterizedTest
+    @ValueSource(strings = {"application/xml", "image/png", "text/html", "abc"})
+    @DisplayName("맞는 응답 형식이 없으면 406 NOT_ACCEPTABLE을 JSON으로 응답하고 ERROR 로그를 남기지 않는다")
+    void notAcceptable(String accept, CapturedOutput output) throws Exception {
+        LogCheck log = LogCheck.fromNow(output);
+
+        HttpResponse<String> res = send(get("/test/errors/dto").setHeader("Accept", accept));
+
+        assertThat(res.statusCode()).isEqualTo(406);
+        assertJsonErrorBody(res, "NOT_ACCEPTABLE");
+        log.lacks("오류 수준 로그", "ERROR");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"application/json", "*/*"})
+    @DisplayName("맞는 Accept의 정상 응답은 그대로 200이다")
+    void acceptable(String accept) throws Exception {
+        HttpResponse<String> res = send(get("/test/errors/dto").setHeader("Accept", accept));
+
+        assertThat(res.statusCode()).isEqualTo(200);
+        assertThat(json.readTree(res.body()).get("name").asString()).isEqualTo("a");
+    }
+
+    /** 기준: design/api/openapi/common.yaml "ApiError" (오류 본문은 application/json) */
+    @ParameterizedTest
+    @ValueSource(strings = {"application/json", "application/xml", "image/png", "text/html", "abc"})
+    @DisplayName("오류 응답은 Accept와 상관없이 원래 상태와 code를 JSON으로 보낸다")
+    void errorsIgnoreAccept(String accept, CapturedOutput output) throws Exception {
+        LogCheck log = LogCheck.fromNow(output);
+
+        HttpResponse<String> invalid = send(post("/test/errors/body", "application/json", "{not json").setHeader("Accept", accept));
+        HttpResponse<String> notFound = send(get("/no-such-path").setHeader("Accept", accept));
+        HttpResponse<String> method = send(HttpRequest.newBuilder(uri("/test/errors/ok")).DELETE().header("Accept", accept));
+        HttpResponse<String> mediaType = send(post("/test/errors/body", "text/plain", "name=a").setHeader("Accept", accept));
+        HttpResponse<String> limited = send(get("/test/errors/limited").setHeader("Accept", accept));
+
+        assertThat(invalid.statusCode()).isEqualTo(400);
+        assertJsonErrorBody(invalid, "VALIDATION_FAILED");
+        assertThat(notFound.statusCode()).isEqualTo(404);
+        assertJsonErrorBody(notFound, "NOT_FOUND");
+        assertThat(method.statusCode()).isEqualTo(405);
+        assertJsonErrorBody(method, "METHOD_NOT_ALLOWED");
+        assertThat(method.headers().firstValue("Allow")).hasValueSatisfying(v -> assertThat(v).contains("GET"));
+        assertThat(mediaType.statusCode()).isEqualTo(415);
+        assertJsonErrorBody(mediaType, "UNSUPPORTED_MEDIA_TYPE");
+        assertThat(limited.statusCode()).isEqualTo(429);
+        assertJsonErrorBody(limited, "EMAIL_CHALLENGE_RATE_LIMITED");
+        assertThat(limited.headers().firstValue("Retry-After")).hasValue("3");
+        log.lacks("오류 수준 로그", "ERROR");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"image/png", "abc"})
+    @DisplayName("본문이 없는 204와 302 응답은 Accept를 따지지 않는다")
+    void noBodyIgnoresAccept(String accept) throws Exception {
+        HttpResponse<String> noContent = send(get("/test/errors/no-content").setHeader("Accept", accept));
+        HttpResponse<String> found = send(get("/test/errors/found").setHeader("Accept", accept));
+
+        assertThat(noContent.statusCode()).isEqualTo(204);
+        assertThat(found.statusCode()).isEqualTo(302);
+        assertThat(found.headers().firstValue("Location")).hasValue("/test/errors/ok");
+    }
+
+    private void assertJsonErrorBody(HttpResponse<String> res, String code) throws Exception {
+        assertThat(res.headers().firstValue("Content-Type")).hasValue("application/json");
+        assertErrorBody(res, code);
+    }
+
     private void assertErrorBody(HttpResponse<String> res, String code) throws Exception {
         JsonNode body = json.readTree(res.body());
         String headerId = res.headers().firstValue(RequestIdFilter.HEADER).orElseThrow();
@@ -160,6 +281,21 @@ class ErrorResponseTest {
         record Body(@NotBlank String name) {
         }
 
+        @GetMapping("/test/errors/dto")
+        Body dto() {
+            return new Body("a");
+        }
+
+        @GetMapping("/test/errors/no-content")
+        ResponseEntity<Void> noContent() {
+            return ResponseEntity.noContent().build();
+        }
+
+        @GetMapping("/test/errors/found")
+        ResponseEntity<Void> found() {
+            return ResponseEntity.status(302).header("Location", "/test/errors/ok").build();
+        }
+
         @GetMapping("/test/errors/ok")
         String ok() {
             return "ok";
@@ -175,9 +311,19 @@ class ErrorResponseTest {
             throw new IllegalStateException("db-password-1234");
         }
 
+        @GetMapping("/test/errors/field")
+        String field() {
+            throw new ApiException(ErrorCode.PASSWORD_INVALID, "password", "TOO_SHORT");
+        }
+
         @GetMapping("/test/errors/api")
         String api() {
             throw new ApiException(org.springframework.http.HttpStatus.CONFLICT, "USERNAME_UNAVAILABLE", "이미 사용 중인 사용자명입니다.");
+        }
+
+        @GetMapping("/test/errors/limited")
+        String limited() {
+            throw new ApiException(ErrorCode.EMAIL_CHALLENGE_RATE_LIMITED, java.time.Duration.ofMillis(2_001));
         }
     }
 }

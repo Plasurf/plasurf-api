@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://www.coderabbit.ai/integrations/schema.v2.json
+# 리뷰 규칙은 REVIEW.md, 작업 지침은 CLAUDE.md에 있다. 둘 다 코드래빗이 기본으로 읽어서 여기에 적지 않는다.
+
+# 리뷰를 한국어로 받는다(기본값 en-US).
+language: ko-KR
+reviews:
+  profile: chill
+  # 요약을 PR 본문에 쓰지 않는다. 본문은 pr-write 양식으로 사람이 관리한다.
+  high_level_summary_in_walkthrough: true
+  # 코드를 대신 고쳐 커밋하는 기능은 쓰지 않는다. 커밋은 작성자가 확인하고 올린다.
+  finishing_touches:
+    autofix:
+      enabled: false
+    unit_tests:
+      enabled: false
+    fix_ci:
+      enabled: false
+    resolve_merge_conflict:
+      enabled: false

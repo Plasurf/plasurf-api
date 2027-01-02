@@ -106,7 +106,28 @@ class Relationship {
 - 예외 메시지에도 위 값을 넣지 않는다. 예외 메시지는 오류 로그에 그대로 남는다.
 - 로그에는 요청 ID가 자동으로 붙는다(`requestId`). 응답의 `X-Request-Id`와 같은 값이라 이 값으로 요청 하나의 로그를 모아 볼 수 있다.
 
-## 10. 주석
+### 형식
+
+- 로그는 한 줄 JSON이다(`common/log/CloudLoggingFormatter`, 필드는 README "로그 형식"). 심각도는 로그 수준에서 정해진다.
+- MDC에 값을 넣어도 로그에 나오지 않는다. 필드를 늘리려면 위 형식 클래스에 적는다. 위 "남기지 않는 것"은 필드에도 적용한다.
+- 예외를 남길 때는 문장에 붙이지 말고 마지막 인자로 넘긴다. 그래야 `stack_trace`에 실린다. 외부 요청의 예외처럼 메시지에 주소나 값이 들어 있을 수 있으면 넘기지 않고 예외 종류만 적는다.
+
+  ```java
+  log.error("저장 실패: " + e);                     // X: 스택이 남지 않는다
+  log.error("저장 실패: accountId={}", accountId, e); // O
+  ```
+
+## 10. 지표
+
+근거: plasurf-docs `infrastructure/operations.md` "앱에서 보내는 지표"
+
+- 보낼 지표는 `application.yml`의 `management.metrics.enable`에 이름을 적어야 나간다. 적지 않은 것은 만들어지지 않는다. 설정과 전송 방식은 [README](../README.md) "지표".
+- 라벨은 정해진 값(enum 등)만 쓴다. 이메일, IP, ID, 예외 메시지를 넣지 않는다.
+- 업무 지표의 이름과 라벨 이름은 `infra/metrics/MetricNames`에 적는다. 세는 메서드(`MemberMetrics`, 처리기는 `mediaprocessor/ConversionFailureMetrics`)는 enum만 받고, 라벨 조합을 생성자에서 모두 등록한다.
+- DB에 쓴 결과를 세는 지표는 커밋된 뒤에 센다.
+- 전송기(`infra/metrics`)는 예외를 던지지 않는다. 던지면 전송 라이브러리가 스택과 메시지를 로그에 남긴다.
+
+## 11. 주석
 
 - 무엇을 하는지보다 왜 그렇게 했는지를 적는다.
 - 일부러 다른 방법을 버렸다면 무엇을 버렸고 왜인지 적는다.

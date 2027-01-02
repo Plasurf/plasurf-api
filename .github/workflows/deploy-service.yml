@@ -1,0 +1,92 @@
+# deploy.yml(회원 API)과 deploy-media-processor.yml(이미지 처리기)이 부르는 서비스 하나의 배포.
+# verify가 승인을 받기 전에 태그와 승인 설정을 확인하고, deploy는 production 환경의 승인 뒤에 그 커밋의 이미지를 digest로 띄운다.
+# 설명: docs/deployment.md.
+# GCP 배포 권한은 이 레포의 production 환경 작업에만 있다. 환경 이름을 바꾸면 plasurf-infra의 허용 조건도 바꾼다.
+name: 서비스 배포
+
+on:
+  workflow_call:
+    inputs:
+      service:
+        required: true
+        type: string
+    # required는 부른 쪽이 넘겼는지만 본다. GCP_DEPLOY_ACCOUNT의 값은 deploy 작업의 production 환경에서 온다.
+    secrets:
+      PLASURF_INFRA_DEPLOY_KEY:
+        required: true
+      GCP_WORKLOAD_IDENTITY_PROVIDER:
+        required: true
+      GCP_IMAGE_REPOSITORY:
+        required: true
+      GCP_DEPLOY_ACCOUNT:
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  REGION: asia-northeast3
+  SERVICE: ${{ inputs.service }}
+
+jobs:
+  verify:
+    name: 태그, CI, 이미지 확인
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      statuses: read
+    outputs:
+      sha: ${{ steps.verify.outputs.sha }}
+      digest: ${{ steps.verify.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # DB 스키마 버전을 읽는 데 필요하다.
+      - name: plasurf-infra 서브모듈 받기
+        run: .github/scripts/fetch-infra-submodule.sh
+        env:
+          DEPLOY_KEY: ${{ secrets.PLASURF_INFRA_DEPLOY_KEY }}
+      - id: verify
+        run: .github/scripts/verify-release.sh "$GITHUB_REF_NAME" "$SERVICE"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  deploy:
+    name: 운영 배포
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      REPOSITORY: ${{ secrets.GCP_IMAGE_REPOSITORY }}
+    steps:
+      # 저장소 주소에 프로젝트 ID가 들어 있다. ID만 따로 찍혀도 공개 로그에서 가린다.
+      - run: echo "::add-mask::$(echo "$REPOSITORY" | cut -d/ -f2)"
+      # 승인을 기다리는 동안 태그가 옮겨져도 확인한 커밋의 스크립트를 쓴다.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          persist-credentials: false
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        id: auth
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOY_ACCOUNT }}
+          token_format: access_token
+          access_token_lifetime: 900s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: digest로 배포
+        run: .github/scripts/deploy.sh
+        env:
+          TOKEN: ${{ steps.auth.outputs.access_token }}
+          TAG: ${{ github.ref_name }}
+          SHA: ${{ needs.verify.outputs.sha }}
+          DIGEST: ${{ needs.verify.outputs.digest }}

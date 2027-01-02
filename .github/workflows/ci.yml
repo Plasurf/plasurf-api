@@ -1,9 +1,14 @@
 name: CI
 
+# main push에서는 image.yml이 이 파일을 불러 같은 실행에서 돌린다. 여기에 main을 더하면 두 번 돈다.
 on:
   pull_request:
   push:
-    branches: [main, dev]
+    branches: [dev]
+  workflow_call:
+    secrets:
+      PLASURF_INFRA_DEPLOY_KEY:
+        required: true
 
 permissions:
   contents: read
@@ -45,9 +50,19 @@ jobs:
   build:
     name: 빌드와 테스트
     runs-on: ubuntu-latest
+    # 지금 3~4분 걸린다. 빌드가 멈추면 GitHub 기본값(6시간)까지 기다리지 않고 끊는다.
+    timeout-minutes: 20
     steps:
+      # 본 레포만 받는다. checkout의 ssh-key 입력은 본 레포를 받을 때 쓰는 키라서 서브모듈에 쓰지 않는다.
       # 빌드에는 plasurf-docs(비공개 서브모듈)가 필요 없어서 받지 않는다.
       - uses: actions/checkout@v7.0.1
+      # 테스트가 plasurf-infra(비공개 서브모듈)의 migrations/sql을 PostgreSQL에 적용한다 (PostgresTestDatabase).
+      # plasurf-infra의 읽기 전용 배포 키로 이 서브모듈만 받는다.
+      # 주의: 포크에서 온 PR은 시크릿을 받지 못해 이 단계가 실패한다. 막지 않고 그대로 실패하게 둔다.
+      - name: plasurf-infra 서브모듈 받기
+        env:
+          DEPLOY_KEY: ${{ secrets.PLASURF_INFRA_DEPLOY_KEY }}
+        run: .github/scripts/fetch-infra-submodule.sh
       - uses: actions/setup-java@v6.3.0
         with:
           distribution: temurin

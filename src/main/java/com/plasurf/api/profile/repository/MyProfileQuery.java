@@ -1,0 +1,42 @@
+package com.plasurf.api.profile.repository;
+
+import com.plasurf.api.profile.dto.MyProfileResponse;
+import com.plasurf.api.profile.dto.ProfilePhoto;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+/**
+ * 내 프로필 한 건. 근거: plasurf-docs design/api/profiles.md "내 프로필 조회", "프로필 응답 형식"
+ * SQL로 읽는 이유: 프로필 열, 노출 제한, 관계 수를 한 번에 읽는다.
+ * 본인의 저장 장소와 관계 목록은 늘 볼 수 있어 두 canView 값은 true다.
+ * 관계 수는 다른 회원 기준 ProfileView와 같은 조각(ProfileViewSql)을 viewer = 본인으로 쓴다. 두 화면의 수가 같은 기준으로 세어지게 한다.
+ * 사진 미디어의 상태는 보지 않는다: ready인 미디어만 프로필에 연결된다. 열람 경로는 상태를 다시 확인한다.
+ */
+@Repository
+@RequiredArgsConstructor
+public class MyProfileQuery {
+
+    private static final String SQL = "SELECT p.id, p.username, p.nickname, p.bio, p.photo_media_id, p.visibility, p.is_default, "
+            + "p.content_version, " + VisibleProfileSql.restricted("p.id") + " AS restricted, "
+            + ProfileViewSql.followerCount("p.id", "p.id") + " AS follower_count, "
+            + ProfileViewSql.followingCount("p.id", "p.id") + " AS following_count "
+            + "FROM profiles p WHERE p.id = ? AND p.status = 'ACTIVE'";
+
+    private final JdbcTemplate jdbc;
+
+    public Optional<MyProfileResponse> findActive(UUID profileId) {
+        return jdbc.query(SQL, (rs, row) -> {
+            UUID id = rs.getObject("id", UUID.class);
+            UUID mediaId = rs.getObject("photo_media_id", UUID.class);
+            return new MyProfileResponse(id, rs.getString("username"), rs.getString("nickname"),
+                    mediaId == null ? null : ProfilePhoto.of(id, mediaId), rs.getString("bio"),
+                    rs.getString("visibility").toLowerCase(Locale.ROOT), true, true,
+                    rs.getLong("follower_count"), rs.getLong("following_count"), Long.toString(rs.getLong("content_version")),
+                    rs.getBoolean("is_default"), rs.getBoolean("restricted"));
+        }, profileId).stream().findFirst();
+    }
+}

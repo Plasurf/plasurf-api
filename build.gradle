@@ -20,6 +20,27 @@ repositories {
 dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    runtimeOnly 'org.postgresql:postgresql'
+    // 인증 코드 메일 SMTP 발송(infra/mail/SmtpEmailCodeSender)
+    implementation 'org.springframework.boot:spring-boot-starter-mail'
+    // SMTP 응답 코드를 읽는 예외 타입을 쓴다. 버전은 Spring Boot BOM이 정한다.
+    implementation 'org.eclipse.angus:angus-mail'
+    // 회원 비밀번호 Argon2id. Argon2PasswordEncoder가 Bouncy Castle의 구현을 쓴다.
+    // 근거: plasurf-docs design/authentication.md "비밀번호 설정과 재설정". Bouncy Castle은 Boot BOM에 없어 버전을 적는다.
+    implementation 'org.springframework.security:spring-security-crypto'
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.87'
+    // Access JWT 서명(HS256). 근거: design/authentication.md "회원 세션과 갱신". Boot BOM에 없어 버전을 적는다.
+    implementation 'com.nimbusds:nimbus-jose-jwt:10.10'
+    // 실행 환경의 서비스 계정(ADC)으로 Cloud Storage 읽기 토큰을 받는다(infra/storage/CloudStorageLegalDocuments). Boot BOM에 없어 버전을 적는다.
+    // 공식 클라이언트 google-cloud-storage는 넣지 않는다. 파일 하나를 읽는 데 jar 91개 57MB가 든다. 이 라이브러리는 21개 6MB다(2026-12-23 측정).
+    implementation 'com.google.auth:google-auth-library-oauth2-http:1.61.0'
+    // 앱 지표를 OTLP로 Google Telemetry API에 보낸다(infra/metrics). 연결 풀 지표를 Micrometer가 이미 세고, 형식이 OpenTelemetry라 보낼 곳을 바꿀 수 있다.
+    // actuator와 추적(tracing)은 넣지 않는다. 셋을 더하면 jar 15개(클래스 없는 starter 포함), 3.8MB가 는다(2026-12-28 측정). 버전은 Spring Boot BOM이 정한다.
+    // 근거: plasurf-docs infrastructure/operations.md "앱에서 보내는 지표", "수집 방식"
+    implementation 'org.springframework.boot:spring-boot-starter-micrometer-metrics'
+    implementation 'org.springframework.boot:spring-boot-opentelemetry'
+    implementation 'io.micrometer:micrometer-registry-otlp'
 
     compileOnly 'org.projectlombok:lombok'
     annotationProcessor 'org.projectlombok:lombok'
@@ -28,9 +49,17 @@ dependencies {
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'com.tngtech.archunit:archunit-junit5:1.5.1'
+    // 스키마는 plasurf-infra 서브모듈의 migrations/sql을 테스트에서 Flyway로 적용한다.
+    // 운영 마이그레이션은 plasurf-infra의 migrate Job이 하므로 앱 본체에는 Flyway를 넣지 않는다.
+    // 버전은 Spring Boot BOM이 고정한다.
+    testImplementation 'org.testcontainers:testcontainers-postgresql'
+    testImplementation 'org.flywaydb:flyway-core'
+    testImplementation 'org.flywaydb:flyway-database-postgresql'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
 tasks.named('test') {
     useJUnitPlatform()
+    // 테스트 이미지를 java.awt로 그린다. 맥에서는 이때 자바가 화면 있는 앱으로 등록돼 실행할 때마다 Dock에 아이콘이 뜬다.
+    systemProperty 'java.awt.headless', 'true'
 }
