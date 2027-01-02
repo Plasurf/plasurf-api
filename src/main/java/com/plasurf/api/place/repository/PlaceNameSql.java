@@ -11,7 +11,7 @@ public final class PlaceNameSql {
      * 함수를 다시 씌우지 않는다. 바깥 쿼리의 places 별칭은 pl이다.
      * 자바에서 식을 다시 적지 않고 함수를 부르는 이유: 인덱스 식과 조회 식이 다르면 인덱스를 쓰지 않는다.
      */
-    static final String NAME_KEY = "place_name_key(pl.name)";
+    static final String NAME_KEY = "place_search_name(pl.name)";
 
     /** 파라미터 :name에는 escapeLike한 값을 넣는다. ESCAPE를 적는 이유: 설정과 관계없이 escapeLike와 짝이 맞는 것을 드러낸다. */
     private static final String CONTAINS_NAME = " ILIKE '%' || :name || '%' ESCAPE '\\'";
@@ -25,7 +25,7 @@ public final class PlaceNameSql {
     /**
      * 이름 조각 인덱스로 후보를 좁힌다. 맞는지는 NAME_MATCHES가 정하므로 함께 쓴다.
      * 파라미터 :nameText에는 escapeLike하지 않은 검색어를 넣는다. 조각은 글자 그대로 비교해서, escape한 값을 넣으면 %, _, 역슬래시가 든 검색이 빈 결과가 된다.
-     * 식은 plasurf-infra 마이그레이션의 인덱스 식(name_grams(place_name_key(name)))과 같아야 한다. 다르면 인덱스를 쓰지 않는다.
+     * 식은 plasurf-infra 마이그레이션의 인덱스 식(name_grams(place_search_name(name)))과 같아야 한다. 다르면 인덱스를 쓰지 않는다.
      */
     static final String NAME_GRAMS_MATCH = "name_grams(" + NAME_KEY + ") @> name_grams(:nameText)";
 

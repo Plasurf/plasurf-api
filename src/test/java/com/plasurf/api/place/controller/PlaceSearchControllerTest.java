@@ -132,14 +132,14 @@ class PlaceSearchControllerTest {
 
     /** 검색어는 자바가, 장소 이름은 DB 함수가 정리한다. 지우는 문자가 하나라도 다르면 찾지 못하는 이름이 생긴다. */
     @Test
-    @DisplayName("모든 코드 포인트에서 검색어 정리와 place_name_key가 지우는 문자가 같다")
+    @DisplayName("모든 코드 포인트에서 검색어 정리와 place_search_name가 지우는 문자가 같다")
     void javaAndDatabaseRemoveSameCharacters() {
         List<Integer> java = IntStream.rangeClosed(1, Character.MAX_CODE_POINT)
                 .filter(codePoint -> codePoint < Character.MIN_SURROGATE || codePoint > Character.MAX_SURROGATE)
                 .filter(codePoint -> PlaceNameTerm.of(Character.toString(codePoint)) == null)
                 .boxed().toList();
         List<Integer> database = jdbc.queryForList("SELECT cp FROM generate_series(1, ?) AS cp WHERE cp NOT BETWEEN ? AND ? "
-                + "AND place_name_key(chr(cp)) = '' ORDER BY cp", Integer.class,
+                + "AND place_search_name(chr(cp)) = '' ORDER BY cp", Integer.class,
                 Character.MAX_CODE_POINT, (int) Character.MIN_SURROGATE, (int) Character.MAX_SURROGATE);
 
         assertThat(java).containsExactlyElementsOf(WHITE_SPACE);
