@@ -50,7 +50,9 @@ class MetricsDisabledTest {
                 .containsOnly("plasurf.mail.sends", "plasurf.mail.rate_limited", "plasurf.mail.provider_limit_exceeded",
                         "plasurf.login.blocks", "plasurf.oauth.interruptions",
                         "hikaricp.connections.active", "hikaricp.connections.pending",
-                        "hikaricp.connections.acquire", "hikaricp.connections.timeout");
+                        "hikaricp.connections.acquire", "hikaricp.connections.timeout",
+                        // 구간을 정한 타이머는 메모리 레지스트리(SimpleMeterRegistry)가 구간마다 이 이름을 더한다. 켠 앱이 보내는 이름은 늘지 않는다(MetricsExportTest).
+                        "hikaricp.connections.acquire.histogram");
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/actuator/health")).build();
         assertThat(HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(404);
     }

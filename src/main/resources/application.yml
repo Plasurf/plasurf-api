@@ -42,6 +42,11 @@ management:
       "[plasurf.login.blocks]": true
       "[plasurf.oauth.interruptions]": true
       "[plasurf.media.conversion_failures]": true
+    distribution:
+      slo:
+        # 이유: 경계가 없으면 Google 분포 형식(경계 하나 이상)에 맞지 않는다. 운영에서 이 지표만 거절됐다(2027-01-02, #184).
+        # 값의 근거: plasurf-docs infrastructure/operations.md "앱에서 보내는 지표"
+        "[hikaricp.connections.acquire]": 1ms, 5ms, 10ms, 50ms, 100ms, 500ms, 1s, 2s, 5s, 30s
   otlp:
     metrics:
       export:
