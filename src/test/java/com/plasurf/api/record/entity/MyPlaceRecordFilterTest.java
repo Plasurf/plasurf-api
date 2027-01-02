@@ -34,7 +34,7 @@ class MyPlaceRecordFilterTest {
 
         assertThat(filter).isEqualTo(new MyPlaceRecordFilter(RecordView.ALL, VisitStatus.NONE, RecordVisibility.CLOSE_FRIENDS, "카페"));
         assertThat(filter.cursorConditions())
-                .isEqualTo(Map.of("view", "all", "visitStatus", "unset", "visibility", "closeFriends", "q", "카페"));
+                .isEqualTo(Map.of("view", "all", "visitStatus", "unset", "visibility", "closeFriends", "nameKey", "카페"));
     }
 
     @Test
@@ -46,14 +46,14 @@ class MyPlaceRecordFilterTest {
     }
 
     @Test
-    @DisplayName("검색어는 앞뒤 공백을 지우고 NFC로 정규화한다. 안쪽 공백은 그대로 둔다")
+    @DisplayName("검색어는 NFC로 정규화하고 위치에 관계없이 공백을 지운다")
     void normalizesPlaceName() {
         String raw = "\t " + Normalizer.normalize("성수  카페", Normalizer.Form.NFD) + "\n";
 
         MyPlaceRecordFilter filter = MyPlaceRecordFilter.parse("all", null, null, raw);
 
-        assertThat(filter.placeName()).isEqualTo("성수  카페");
-        assertThat(filter.cursorConditions()).containsEntry("q", "성수  카페");
+        assertThat(filter.placeName()).isEqualTo("성수카페");
+        assertThat(filter.cursorConditions()).containsEntry("nameKey", "성수카페");
     }
 
     @ParameterizedTest
@@ -63,7 +63,7 @@ class MyPlaceRecordFilterTest {
         MyPlaceRecordFilter filter = MyPlaceRecordFilter.parse("all", null, null, q);
 
         assertThat(filter.placeName()).isNull();
-        assertThat(filter.cursorConditions()).doesNotContainKey("q");
+        assertThat(filter.cursorConditions()).doesNotContainKey("nameKey");
     }
 
     @ParameterizedTest
