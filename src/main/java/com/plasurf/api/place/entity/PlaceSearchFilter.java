@@ -39,7 +39,7 @@ public record PlaceSearchFilter(String name, String categoryCode) {
     public Map<String, String> cursorConditions() {
         Map<String, String> conditions = new HashMap<>();
         if (name != null) {
-            conditions.put("q", name);
+            conditions.put(PlaceNameTerm.CURSOR_CONDITION, name);
         }
         if (categoryCode != null) {
             conditions.put("categoryCode", categoryCode);

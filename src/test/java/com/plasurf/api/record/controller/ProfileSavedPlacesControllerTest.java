@@ -2,6 +2,7 @@ package com.plasurf.api.record.controller;
 
 import static com.plasurf.api.social.controller.SocialFixture.NOW;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
 import com.plasurf.api.support.FixedTestClock;
 import com.plasurf.api.support.PostgresTestDatabase;
@@ -11,6 +12,7 @@ import java.net.URLEncoder;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
@@ -174,6 +176,51 @@ class ProfileSavedPlacesControllerTest {
     }
 
     @Test
+    @DisplayName("검색어와 장소 이름의 띄어쓰기 차이를 무시한다")
+    void ignoresSpacing() throws Exception {
+        UUID gangnam = saved(target, "공차 강남점", "PUBLIC", NOW.minusSeconds(2));
+        UUID hongdae = saved(target, "공 차 홍대점", "PUBLIC", NOW.minusSeconds(1));
+
+        List<UUID> spaced = ids(me, target, "?q=" + enc("공 차"));
+        List<UUID> joined = ids(me, target, "?q=" + enc("공차"));
+        List<UUID> branch = ids(me, target, "?q=" + enc("공차강남점"));
+
+        assertSoftly(softly -> {
+            softly.assertThat(spaced).as("공 차").containsExactly(hongdae, gangnam);
+            softly.assertThat(joined).as("공차").containsExactly(hongdae, gangnam);
+            softly.assertThat(branch).as("공차강남점").containsExactly(gangnam);
+        });
+    }
+
+    @Test
+    @DisplayName("띄어쓰기만 다른 검색어에 커서를 이어 쓸 수 있고, 조회 조건이 q인 예전 커서는 400 INVALID_CURSOR다")
+    void cursorOfSpacedAndOldSearch() throws Exception {
+        saved(target, "공차 1", "PUBLIC", NOW.minusSeconds(1));
+        UUID older = saved(target, "공 차 2", "PUBLIC", NOW.minusSeconds(2));
+        String cursor = f.body(get(me, target, "?limit=1&q=" + enc("공차"))).get("nextCursor").asString();
+        String old = new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8).replace("\"nameKey\"", "\"q\"");
+        assertThat(old).contains("\"q\":\"공차\"");
+
+        JsonNode next = f.body(get(me, target, "?limit=1&q=" + enc("공 차") + "&cursor=" + cursor)).get("items");
+
+        assertThat(next).extracting(item -> item.get("place").get("id").asString()).containsExactly(older.toString());
+        f.assertError(get(me, target, "?limit=1&q=" + enc("공차") + "&cursor="
+                + Base64.getUrlEncoder().withoutPadding().encodeToString(old.getBytes(StandardCharsets.UTF_8))), 400, "INVALID_CURSOR");
+    }
+
+    @Test
+    @DisplayName("검색어 없이 받은 커서의 조회 조건은 비어 있고 이어서 읽는다")
+    void cursorWithoutSearchTermIsUnchanged() throws Exception {
+        saved(target, "가", "PUBLIC", NOW.minusSeconds(1));
+        saved(target, "나", "PUBLIC", NOW.minusSeconds(2));
+
+        String cursor = f.body(get(me, target, "?limit=1")).get("nextCursor").asString();
+
+        assertThat(new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8)).contains("\"c\":{}");
+        assertThat(get(me, target, "?limit=1&cursor=" + cursor).statusCode()).isEqualTo(200);
+    }
+
+    @Test
     @DisplayName("인증, limit, q, cursor, 프로필 순서로 검사하고 커서는 프로필과 q에 묶인다")
     void checksInOrderAndBindsCursor() throws Exception {
         UUID unknown = UUID.randomUUID();
@@ -191,5 +238,9 @@ class ProfileSavedPlacesControllerTest {
         f.assertError(get(me, target, "?q=caf&cursor=" + cursor), 400, "INVALID_CURSOR");
         f.assertError(get(me, target, "?cursor=" + cursor), 400, "INVALID_CURSOR");
         f.assertError(get(me, other, "?q=cafe&cursor=" + cursor), 400, "INVALID_CURSOR");
+    }
+
+    private static String enc(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 }

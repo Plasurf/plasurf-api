@@ -1,6 +1,7 @@
 package com.plasurf.api.record.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
 import com.plasurf.api.common.token.AccessTokenIssuer;
 import com.plasurf.api.support.FixedTestClock;
@@ -376,7 +377,7 @@ class MyPlaceRecordsControllerTest {
         }
 
         @Test
-        @DisplayName("앞뒤 공백(탭, 줄바꿈 포함)을 지우고 찾으며, 공백만 있거나 빈 값이면 조건 없이 모두 준다")
+        @DisplayName("공백(탭, 줄바꿈 포함)을 위치와 관계없이 지우고 찾으며, 공백만 있거나 빈 값이면 조건 없이 모두 준다")
         void trimsAndIgnoresBlank() throws Exception {
             UUID cafe = savedPlace(1, "성수 카페");
             UUID park = savedPlace(2, "서울숲");
@@ -384,6 +385,31 @@ class MyPlaceRecordsControllerTest {
             assertThat(placeIds(get(bearer(me), "view=saved&q=" + encode(" \t카페\n ")))).containsExactly(cafe);
             assertThat(placeIds(get(bearer(me), "view=saved&q=" + encode(" \t ")))).containsExactly(park, cafe);
             assertThat(placeIds(get(bearer(me), "view=saved&q="))).containsExactly(park, cafe);
+        }
+
+        @Test
+        @DisplayName("검색어와 장소 이름의 띄어쓰기 차이를 무시한다")
+        void ignoresSpacing() throws Exception {
+            UUID gangnam = savedPlace(1, "공차 강남점");
+            UUID hongdae = savedPlace(2, "공 차 홍대점");
+
+            List<UUID> spaced = placeIds(get(bearer(me), "view=saved&q=" + encode("공 차")));
+            List<UUID> joined = placeIds(get(bearer(me), "view=saved&q=" + encode("공차")));
+            List<UUID> branch = placeIds(get(bearer(me), "view=saved&q=" + encode("공차강남점")));
+
+            assertSoftly(softly -> {
+                softly.assertThat(spaced).as("공 차").containsExactly(hongdae, gangnam);
+                softly.assertThat(joined).as("공차").containsExactly(hongdae, gangnam);
+                softly.assertThat(branch).as("공차강남점").containsExactly(gangnam);
+            });
+        }
+
+        @Test
+        @DisplayName("자모로 나눠 저장한 이름도 띄어쓰기와 관계없이 찾는다")
+        void matchesDecomposedName() throws Exception {
+            UUID cafe = savedPlace(1, Normalizer.normalize("성수 카페", Normalizer.Form.NFD));
+
+            assertThat(placeIds(get(bearer(me), "view=saved&q=" + encode("성수카페")))).containsExactly(cafe);
         }
 
         @Test
@@ -471,14 +497,25 @@ class MyPlaceRecordsControllerTest {
         }
 
         @Test
-        @DisplayName("같은 조건이면 필터 순서와 검색어 앞뒤 공백이 달라도 커서를 받는다")
+        @DisplayName("같은 조건이면 필터 순서와 검색어 띄어쓰기가 달라도 커서를 받는다")
         void acceptsSameConditions() throws Exception {
             String cursor = nextCursor("view=all&visitStatus=visited&visibility=private&q=" + encode("카페") + "&limit=1");
 
-            HttpResponse<String> res = get(bearer(me), "visibility=private&q=" + encode("  카페 ") + "&view=all&visitStatus=visited&limit=1&cursor=" + cursor);
+            HttpResponse<String> res = get(bearer(me), "visibility=private&q=" + encode(" 카 페 ") + "&view=all&visitStatus=visited&limit=1&cursor=" + cursor);
 
             assertThat(res.statusCode()).isEqualTo(200);
             assertThat(placeIds(res)).containsExactly(id(2));
+        }
+
+        @Test
+        @DisplayName("조회 조건이 q인 예전 커서는 400 INVALID_CURSOR")
+        void rejectsCursorOfOldSearchRule() throws Exception {
+            String cursor = nextCursor("view=all&q=" + encode("카페") + "&limit=1");
+            String old = new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8).replace("\"nameKey\"", "\"q\"");
+            assertThat(old).contains("\"q\":\"카페\"");
+
+            assertError(get(bearer(me), "view=all&limit=1&q=" + encode("카페") + "&cursor="
+                    + Base64.getUrlEncoder().withoutPadding().encodeToString(old.getBytes(StandardCharsets.UTF_8))), 400, "INVALID_CURSOR");
         }
 
         @Test
@@ -599,7 +636,7 @@ class MyPlaceRecordsControllerTest {
 
         /**
          * 널 문자는 공백 제거와 NFC를 그대로 통과하지만 PostgreSQL text 값에 넣을 수 없어 쿼리 실행에서 500이 났다(PR #59 리뷰).
-         * 앞뒤 공백 사이에 있어도 지워지지 않는다.
+         * 공백 사이에 있어도 지워지지 않는다.
          */
         @Test
         @DisplayName("q에 널 문자가 있으면 위치와 관계없이 400 VALIDATION_FAILED")
